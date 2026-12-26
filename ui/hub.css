@@ -116,6 +116,8 @@ body.library {
 #library #libresults h2{margin:20px 0 13px}
 #library #libstats{margin-top:6px}
 #library :is(#hub-hits,.hub-modal){margin-bottom:26px}
+#hub-hits:not([hidden])+#hub-catalog .libempty{display:none}
+#hub-hits :is(button,a):focus-visible{outline:2px solid var(--focus);outline-offset:-2px;background:var(--hover)}
 #hub-hits :is(button,a){display:flex;gap:18px;flex-wrap:wrap;min-height:48px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;width:100%;overflow-wrap:anywhere}
 #library .hub-modal{margin:auto;padding:26px;color:var(--ink);background:var(--surface);width:min(460px,93vw);max-height:85dvh;border:1px solid var(--line);border-radius:16px}
 #library .hub-toggle{display:flex;justify-content:space-between;align-items:center;gap:24px;min-height:55px;border-bottom:1px solid var(--line);cursor:pointer}

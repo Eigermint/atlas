@@ -10,7 +10,7 @@ On return, the dashboard shows the most recent screen and its variant when avail
 
 ![A returning developer can resume the shared canvas or compare the current variant](images/dashboard.png)
 
-- **Command-K** focuses search. Search for a project, screen, flow, section or recent activity. Type `/` to see commands for creating, importing, joining and opening settings. A matching frame takes you to its position on the canvas.
+- **Command-K** focuses search. Search for a project, screen, flow, section, control label, recent discussion or assistant task. Try a frame number like `#04`, a control ID like `#submit`, or the beginning of a task ID. Use the arrow keys to select a result and press Enter to open it. Type `/` to see commands for creating, importing, joining and opening settings. A matching frame takes you to its position on the canvas.
 - **Projects** and **All artifacts** provide list and grid views. A canvas holds a collection of screens. A standalone artifact opens as an individual HTML document and can also become a screen in a canvas.
 - **Inbox** collects requests and unread project activity. **Assistant tasks** shows work in progress and recent results. Open a row to return to the project.
 - **Project Trash** supports restore, permanent deletion and emptying the trash. Emptying applies to the whole confirmed selection, even with a search active. Items added or restored after the confirmation opens are spared. Deleting a disk-backed item from the library leaves its original source file on disk.

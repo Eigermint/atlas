@@ -2,6 +2,7 @@
 from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,8 @@ def run(case, root):
     script = ROOT / ('macOS' if name.startswith('check-') else 'checks') / (name + '.cjs')
     out = Path(os.environ.get('ATLAS_SHOTS', root)).resolve() / case
     out.mkdir(exist_ok=True, parents=True)
-    env = dict(os.environ, ATLAS_TESTING='1', ATLAS_PYTHON=sys.executable, ATLAS_SHOTS=str(out), ATLAS_STATE_DIR=str(root/'state'))
+    env = dict(os.environ, ATLAS_TESTING='1', ATLAS_PYTHON=sys.executable, ATLAS_SHOTS=str(out),
+               ATLAS_STATE_DIR=str(root/'state'), ATLAS_CHECK_DIR=str(root))
     args = []
     with ExitStack() as stack:
         if case in ('host-hub', 'motion', 'workbench-shell', 'scale') or case.startswith('project-'):
@@ -56,7 +58,19 @@ def run(case, root):
                 args = [origin]
             else:
                 args = [origin, out, ENGINE]
-        return subprocess.run(['node', script, *args], cwd=ROOT, env=env, timeout=160).returncode
+        # У теста могут быть собственные процессы локальных служб.
+        with subprocess.Popen(['node', script, *args], cwd=ROOT, env=env, start_new_session=True) as process:
+            try:
+                return process.wait(timeout=160)
+            except BaseException:
+                if process.poll() is not None:
+                    raise
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                raise
 
 
 if __name__ == '__main__':
@@ -71,7 +85,8 @@ if __name__ == '__main__':
             try:
                 if run(case, Path(folder)):
                     failed.append(case)
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as error:
+                print(f'{case} ({ENGINE}) не завершился за {error.timeout} с', file=sys.stderr, flush=True)
                 failed.append(case)
     print(f'Пройдено {len(cases)-len(failed)} из {len(cases)}. Ошибки: {failed}', flush=True)
     sys.exit(bool(failed))

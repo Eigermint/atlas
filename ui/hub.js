@@ -135,11 +135,19 @@ window.createAtlasHub = function (hub) {
       } else if(e.key==='Escape'){
         if(hub.classList.contains('rail-open')){closeRail();drawer.focus();}
         else if(files.open){files.open=false;files.querySelector('summary').focus();}
-        else if(api.query.value){api.query.value='';api.render();}
+        else if(api.query.value){api.query.value='';api.render();api.query.focus();}
       }
     });
     api.query.onkeydown=e=>{
-      if(e.key==='Enter'){e.preventDefault();(hits.querySelector('button,a')||byId('libresults').querySelector('.libcard[href]'))?.click();}
+      const first=hits.querySelector('button,a')||byId('libresults').querySelector('.libcard[href]');
+      if(e.key==='Enter'){e.preventDefault();first?.click();}
+      if(e.key==='ArrowDown'&&api.query.value&&first){e.preventDefault();first.focus();}
+    };
+    hits.onkeydown=e=>{
+      const target=e.target.closest('button,a');
+      if(!target||!['ArrowUp','ArrowDown'].includes(e.key))return;
+      e.preventDefault();
+      (e.key==='ArrowUp'?target.previousElementSibling||api.query:target.nextElementSibling||target).focus();
     };
     document.addEventListener('click',e=>{
       if(!files.contains(e.target)||e.target.closest('#hub-imports button'))files.open=false;
@@ -224,7 +232,31 @@ window.createAtlasHub = function (hub) {
     if(rest.length)title.append(' · ',rawNode('span','',rest.join(' · ')));
     return title;
   }
+  const controlCache=new WeakMap();
+  function controlsFor(screen,html){
+    if(controlCache.has(screen))return controlCache.get(screen);
+    // Detached templates keep scripts, resource loading and form values out of the index.
+    const template=document.createElement('template');
+    template.innerHTML=html;
+    const entries=[];
+    for(const n of template.content.querySelectorAll('button,a[href],label,input,select,textarea,[role=button],[role=link]')){
+      if(n.closest('[hidden],[aria-hidden=true]')||n.matches('input[type=hidden],input[type=password]'))continue;
+      const title=n.getAttribute('aria-label')||n.getAttribute('placeholder')||
+        (n.matches('button,a,label,[role]')?[...n.childNodes].filter(c=>c.nodeType===3).map(c=>c.textContent).join(' '):'');
+      const name=title.trim().replace(/\s+/g,' ').slice(0,120);
+      if(name||n.id)entries.push({name:name||'#'+n.id,id:n.id});
+    }
+    controlCache.set(screen,entries);return entries;
+  }
+  function jobScope(item){
+    const row=api.byKey().find(r=>key(r)===item.board);
+    const target=(row?.index||pkg(row)?.screens||[]).find(s=>s.id===item.screen);
+    const owner=window.atlasLanguage.t(item.remote?'На Mac коллеги':'Этот Mac');
+    return [row?.title||item.project,target?.title||item.screen,owner].filter(Boolean).join(' · ');
+  }
+  let scanTimer;
   function filter(q,filterKind,rows) {
+    clearTimeout(scanTimer);
     kind=filterKind;const term=q.trim().toLocaleLowerCase();
     hits.replaceChildren();hits.hidden=true;
     if(!term){switchTo(section);return;}
@@ -232,25 +264,72 @@ window.createAtlasHub = function (hub) {
     if(kind==='trash')return;
     function hit(label,context,node,command=false) {
       if(hits.children.length>=15)return;
-      const detail=command||node.tagName==='A'?el:rawNode;
+      const detail=command?el:rawNode;
       node.append(label instanceof Node?label:(command?el:rawNode)('strong','',label),detail('small','',context));hits.append(node);
     }
     const commands=[['/создать','Создать холст',()=>api.openForm(null)],['/импорт','Импорт HTML',()=>byId('libfiles').click()],['/проекты','Все проекты',()=>navigate('folder')]];
     if(window.atlasHost)commands.push(['/задачи','Задачи ИИ',()=>navigate('work')],['/войти','Войти по приглашению',()=>teamPage('join')],['/настройки','Настройки',()=>teamPage('settings')]);
     for(const [code,label,fn] of commands)if(code.startsWith(term)||window.atlasLanguage.t(code).startsWith(term))hit(label,code,button('',fn),true);
+    const number=/^(?:#|№)?0*([1-9]\d*)$/.exec(term);
+    const matchesText=value=>typeof value==='string'&&value.toLocaleLowerCase().includes(term);
+    const pending=[];
     for(const row of rows.filter(r=>!r.trashed&&(kind==='all'||r.kind===kind))) {
-      for(const screen of row.index||pkg(row)?.screens||[]) {
+      const pack=pkg(row);
+      const frames=row.metaId?pack?.screens:row.index||pack?.screens;
+      for(const [index,screen] of (frames||[]).entries()) {
         const label=screen.title||screen.id||screen.file;
-        if(![label,screen.id,screen.flow,screen.section,screen.page].join(' ').toLocaleLowerCase().includes(term))continue;
-        hit(label,'Экран · '+row.title,link('',api.href(row)+'#frame='+encodeURIComponent(screen.id)));
+        const id=screen.id||screen.file?.split('/').pop().replace(/\.html?$/i,'');
+        const ordinal=String(index+1).padStart(2,'0');
+        const url=api.href(row)+'#frame='+encodeURIComponent(id);
+        const scope=' · '+ordinal+' · '+row.title;
+        if((number&&Number(number[1])===index+1)||[label,id,screen.flow,screen.section,screen.page].some(matchesText)){
+          hit(label,window.atlasLanguage.t('Экран')+scope,link('',url));
+        }else if(!number&&!term.startsWith('/')&&term.length>=2&&row.kind==='board'){
+          const src=row.index&&!row.metaId?pack?.screens.find(s=>s.id===id):screen;
+          const html=pack?.files?.[src?.file];
+          if(html)pending.push({src,html,url,label,scope});
+        }
       }
     }
-    for(const item of team.activity||[]) {
-      const label=eventTitle(item);
-      const translated=label.translate?window.atlasLanguage.t(label.firstChild?.textContent):'';
-      if([item.title,translated].some(value=>value?.toLocaleLowerCase().includes(term)))hit(label,item.source,button('',()=>teamPage('event',item)));
+    if(kind!=='artifact'){
+      const matched=new Set();
+      for(const job of team.jobs||[]){
+        const scope=jobScope(job);
+        if(![job.title,job.label,job.step,window.atlasLanguage.t(job.step),job.screen,job.id,scope].some(matchesText))continue;
+        const label=rawNode('strong','',job.title);
+        hit(label,[job.label,window.atlasLanguage.t(job.step),scope].join(' · '),button('',()=>teamPage('event',job)));
+        matched.add(job.request);
+      }
+      for(const item of team.activity||[]) {
+        if(item.kind==='job'||matched.has(item.id))continue;
+        const label=eventTitle(item);
+        const translated=label.translate?window.atlasLanguage.t(label.firstChild?.textContent):'';
+        if([item.title,translated,item.element,item.selector].some(matchesText)){
+          hit(label,[item.source,item.element].filter(Boolean).join(' · '),button('',()=>teamPage('event',item)));
+        }
+      }
     }
     hits.hidden=!hits.children.length;
+    let cursor=0;
+    function scan(){
+      const until=performance.now()+6;
+      while(cursor<pending.length&&hits.children.length<15){
+        const {src,html,url,label,scope}=pending[cursor++];
+        if(!controlCache.has(src)&&!html.toLocaleLowerCase().includes(term.replace(/^#/,''))){
+          if(performance.now()>=until)break;
+          continue;
+        }
+        for(const target of controlsFor(src,html)){
+          if(!matchesText(target.name)&&!matchesText('#'+target.id))continue;
+          const hash=target.id?'element='+encodeURIComponent('#'+CSS.escape(target.id)):'control='+encodeURIComponent(target.name);
+          hit(target.name,label+scope,link('',url+'&'+hash));break;
+        }
+        if(performance.now()>=until)break;
+      }
+      hits.hidden=!hits.children.length;
+      if(cursor<pending.length&&hits.children.length<15)scanTimer=setTimeout(scan,0);
+    }
+    if(pending.length)scanTimer=setTimeout(scan,75);
   }
   function titleRow(title,action) {
     const h=el('div','hub-title');h.append(el('h2','',title));if(action)h.append(action);return h;
@@ -317,7 +396,8 @@ window.createAtlasHub = function (hub) {
       const info=el('span','hub-copy');info.append(eventTitle(item));
       if(item.action==='job'){
         const source=el('small');
-        source.append(rawNode('span','',item.label),' · ',item.step);info.append(source);
+        source.append(rawNode('span','',item.label),' · ',item.step);
+        info.append(source,rawNode('small','',jobScope(item)));
       }else{
         const route=window.atlasPreferences?.internet;
         info.append(rawNode('small','',route?.isInternet(item.source)?window.atlasLanguage.t('Через интернет')+' · '+route.ownerId(item.source):item.source));

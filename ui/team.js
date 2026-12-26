@@ -49,7 +49,7 @@ window.atlasCollab=(()=>{
     const {board,path}=context(row);
     const snap=await host.api('project',{action:'current',board_id:board,path});
     const history=await host.api('project',{action:'list',board_id:board,path});
-    const {room,feed}=await call('state',{board});
+    const {room,feed,repository}=await call('state',{board});
     const modal=dialog('Обзор проекта','at-project'),body=el('div','at-project-grid');
     const stack=el('div','at-vstack'),side=el('div','at-vstack');
     const title=raw(snap.title,'h3','at-project-title');
@@ -69,6 +69,7 @@ window.atlasCollab=(()=>{
     side.append(el('h3','','Работа с проектом'),button('Пригласить коллегу',()=>{modal.close();open('share',row);},'at-line'),
       configure('Репозиторий и инструменты','repository'),configure('Правила решений','decisions'),
       configure('Права помощников','access'));
+    side.append(el('small','',repository.configured?'Исходников на этом Mac: '+repository.files:'Исходники на этом Mac не выбраны.'));
     const last=feed.filter(e=>['decision','vote','proposal'].includes(e.kind)).at(-1);
     if(last)side.append(el('h3','','Последнее решение'),last.kind==='decision'?raw(last.text,'p'):el('p','',last.text));
     side.append(el('h3','','История версий'));

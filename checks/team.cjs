@@ -249,6 +249,17 @@ async function shot(page,id) {
     await page.locator('#versions[open] .version-row.at-found').waitFor();
     assert.equal(await page.locator('#versions .at-found').getAttribute('data-version-id'),v1.id);
     assert.ok(await page.locator('#versions .at-found').evaluate(n=>n.contains(document.activeElement)));
+    await page.keyboard.press('Escape');
+    await page.locator('#libraryHome').click();
+    const jobId=(await a.team('state',{board})).jobs.find(j=>j.title==='Specific review').id;
+    await page.locator('#libquery').fill(jobId.slice(0,12));
+    const match=page.locator('#hub-hits').getByRole('button',{name:/Specific review/});
+    await match.waitFor();
+    assert.match(await match.innerText(),/Northwind/);
+    await match.click();
+    await page.locator('.team-dialog .at-log').waitFor();
+    assert.ok((await page.locator('.team-dialog').innerText()).includes('Keep both addresses in the UI.'));
+    await page.keyboard.press('Escape');
     // Capture only the native hook in a background test window. No system alerts.
     await page.evaluate(async()=>{
       window.captured=[];

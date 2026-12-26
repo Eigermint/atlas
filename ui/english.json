@@ -1582,5 +1582,7 @@
   "Вы": "You",
   "Коллега": "Teammate",
   "Выбрать вариант…": "Select variant…",
-  "Только просмотр": "View only"
+  "Только просмотр": "View only",
+  "Исходников на этом Mac: {0}": "Source files on this Mac: {0}",
+  "Исходники на этом Mac не выбраны.": "No source files selected on this Mac."
 }

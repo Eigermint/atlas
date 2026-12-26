@@ -95,6 +95,9 @@ class Team:
         job_list,requests=self.jobs.dashboard(db)
         cards=self.projects(db)
         labels={r['board']:r['title'] for r in cards}
+        for job in job_list:
+            job['project']=labels.get(job['board']) or title_of(db,job['board']) or ''
+            job['remote']=job['executor']!=self.store.actor(db,job['board'])
         inbox=[]
         rooms=[]
         for (board,) in db.execute('SELECT board FROM team_rooms'):
@@ -113,7 +116,9 @@ class Team:
             if not label:continue
             title=e.get('text') or e.get('title') or ''
             if not title:continue
+            anchor=e.get('anchor') or {}
             card=dict(board=bid,title=title[:175],source=label+' · '+e['name'],id=e['id'],
+                      element=anchor.get('label',''),selector=anchor.get('selector',''),
                       action='message',kind=e['kind'],at=e['at'])
             activity.append(card)
             if e['kind'] in ('message','clarification','conflict','decision','vote','answer','consensus','proposal') and (
@@ -136,7 +141,9 @@ class Team:
         conflict_status(db,board,entries)
         for e in entries:
             if e['kind']=='ask':e.pop('context',None)
+        repo=local(db,'repo:'+board,{})
         return dict(board=board,room=info,profile=team_settings.profile(db),actor=actor,feed=entries,
+                    repository=dict(configured=bool(repo.get('root')),files=len(repo.get('paths',[]))),
                     rules=local(db,'rules:'+board,SETTINGS),jobs=self.jobs.list(db,board),
                     models=self.jobs.choices(db,board),rev=self.store.serial,
                     more=bool(entries and db.execute('SELECT 1 FROM team_feed WHERE board=? AND seq<?',

@@ -49,7 +49,7 @@ async function home(browser,web){
   await select(bar,'Язык интерфейса').selectOption('en');
   await search.fill('');
   await search.fill('stopwatch');
-  await byRole(page.locator('#hub-hits'),'link','Stopwatch Screen · Three live tools').waitFor();
+  await byRole(page.locator('#hub-hits'),'link','Stopwatch Screen · 02 · Three live tools').waitFor();
   await search.fill('');
   await page.reload();
   await select(bar,'Interface language').waitFor();
