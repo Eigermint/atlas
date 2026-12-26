@@ -62,6 +62,7 @@ window.atlasAppearance=(()=>{
 <style id="atlas-locale-layout">
 html[lang="en"] .shield::after{content:"Preview · Click to run"}
 #library .liblanguage{display:inline-flex;align-items:center;margin:0;font-size:14px}
+#library #hub-files summary .ico{display:none}
 @media(max-width:635px){
   #library .liblanguage{justify-self:end;width:min(114px,100%);min-width:0}
   #library .libbar:has(.liblanguage){grid-template-columns:37px minmax(0,1fr) minmax(0,1fr) auto auto;gap:6px}
@@ -72,6 +73,9 @@ html[lang="en"] .shield::after{content:"Preview · Click to run"}
 @media(max-width:360px){
   #library .libbar:has(.liblanguage){padding-inline:8px;gap:4px}
   #library .libbar:has(#libnew):has(.liblanguage) :is(select,#hub-files summary){font-size:13px;padding-inline:3px}
+  #library .libbar:has(.liblanguage) #hub-files summary{width:39px}
+  #library .libbar:has(.liblanguage) #hub-files summary span{display:none}
+  #library .libbar:has(.liblanguage) #hub-files summary .ico{display:block}
 }
 </style>
 <style>:root{--ink:#282931;--muted:#525767;--quiet:#65697a;--line:#d7d9e1;--rail:#faf9f7;--paper:#f0efed;--base:#f8f7f5;--surface:#fffefd;--field:#ffffff;--accent:#555d97;--on-accent:#ffffff;--accent-hover:#464f86;--tint:#e9eaf6;--tint-hover:#dedff0;--focus:#5965ab;--hover:#f0eff3;--pressed:#e5e5ec;--selection:#d9ddfa;--edge:#747b98;--grid:#c6c6d0;--frame-line:#c4c6cf;--cover:#e7e8ee;--cover-alt:#ebe8e3;--badge:#eeeef3;--shadow:#26294412;--backdrop:#24263652;--toast-bg:#303447;--toast-ink:#ffffff;--warning:#875120;--source-glow:#6672be25}
@@ -1268,7 +1272,7 @@ function source(s, live=false, project=data, forImport=false) {
     helper.textContent='('+liveControls.toString()+')('+(s===standaloneArtifact)+','+!!s.card+');';
     if(s!==standaloneArtifact && window.atlasReview)helper.textContent+=window.atlasReview.liveScript;
     if(annotationAPI?.isActive)helper.textContent+=';('+annotationFrameListener.toString()+')('+annotationSnapshot.toString()+');';
-    if(isNote && !s.historical)helper.textContent+=';('+notebookControls.toString()+')();';
+    if(isNote && !s.historical)helper.textContent+=';('+notebookControls.toString()+')('+xmlSafe(JSON.stringify(noteLabels()))+');';
     doc.head.insertBefore(helper,csp.nextSibling);
   }
   return '<!doctype html>\n'+doc.documentElement.outerHTML;
@@ -1394,7 +1398,20 @@ setInterval(syncNotebooks,1800);
 window.addEventListener('beforeunload',e=>{
   if([...notebooks.values()].some(n=>n.draft!==null)){e.preventDefault();e.returnValue='';}
 });
-function notebookControls(){
+function noteLabels(){
+  const t=window.atlasLanguage.t;
+  return {
+    loading:t('Открываем заметку…'),saved:t('Сохранено'),saving:t('Сохранение…'),
+    conflict:t('Текст изменился в другом окне. Какую версию оставить?'),changed:t('Текст изменился в другом окне.'),
+    'load-error':t('Не удалось открыть заметку.'),'save-error':t('Не удалось сохранить заметку.'),
+    keep:t('Оставить мой текст'),retry:t('Повторить'),discard:t('Загрузить сохранённый')
+  };
+}
+window.addEventListener('atlas-language',()=>{
+  const labels=noteLabels();
+  for(const s of noteScreens())if(s.notebook)s.live?.contentWindow?.postMessage({atlasNote:'labels',labels},'*');
+});
+function notebookControls(labels){
   document.addEventListener('DOMContentLoaded',()=>{
     const field=document.querySelector('textarea[data-atlas-note]');if(!field)return;
     const counter=document.querySelector('#chars'),bar=document.createElement('div'),status=document.createElement('span');
@@ -1404,24 +1421,30 @@ function notebookControls(){
     bar.append(status,retry,discard);(counter||field).after(bar);
     let seq=0,rev=0;
     const send=(action,body={})=>parent.postMessage({atlasNote:action,seq:++seq,rev,...body},'*');
-    field.readOnly=true;status.textContent='Открываем заметку…';
+    field.readOnly=true;status.textContent=labels.loading;
     field.addEventListener('input',()=>{
-      status.textContent=discard.hidden?'Сохранение…':'Текст изменился в другом окне.';
+      status.textContent=discard.hidden?labels.saving:labels.changed;
       send('input',{text:field.value});
     });
     let mode='loading';
     retry.onclick=()=>send(mode==='load-error'?'reload':'retry');
     discard.onclick=()=>send('discard');
+    function feedback(){
+      status.textContent=labels[mode];
+      retry.textContent=mode==='conflict'?labels.keep:labels.retry;
+      discard.textContent=labels.discard;
+    }
     window.addEventListener('message',e=>{
-      const m=e.data;if(e.source!==parent || m?.atlasNote!=='state' || m.ack<seq)return;
+      const m=e.data;if(e.source!==parent)return;
+      if(m?.atlasNote==='labels'){labels=m.labels;feedback();return;}
+      if(m?.atlasNote!=='state' || m.ack<seq)return;
       rev=m.rev;mode=m.state;
       if(typeof m.text==='string' && field.value!==m.text)field.value=m.text;
       if(counter)counter.textContent='Символов: '+Array.from(field.value).length;
       field.readOnly=mode==='loading'||mode==='load-error';
-      status.textContent=({loading:'Открываем заметку…',saved:'Сохранено',saving:'Сохранение…',conflict:'Текст изменился в другом окне. Какую версию оставить?','load-error':'Не удалось открыть заметку.','save-error':'Не удалось сохранить заметку.'})[mode];
+      feedback();
       retry.hidden=!['conflict','save-error','load-error'].includes(mode);
-      retry.textContent=mode==='conflict'?'Оставить мой текст':'Повторить';
-      discard.hidden=mode!=='conflict';discard.textContent='Загрузить сохранённый';
+      discard.hidden=mode!=='conflict';
     });
     parent.postMessage({atlasNote:'ready'},'*');
   });

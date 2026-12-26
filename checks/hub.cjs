@@ -18,7 +18,39 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
     const nav = page.getByRole('navigation',{name:'Рабочее пространство'});
     await nav.waitFor();
     await page.getByRole('heading',{name:'Проверьте идею до первой правки в коде'}).waitFor();
+    const checkBrand=async tone=>{
+      const light=tone==='light';
+      const results=await page.evaluate(async()=>{
+        const load=async selector=>{
+          const style=getComputedStyle(document.querySelector(selector));
+          const url=style.backgroundImage.match(/url\("([^"]+)"\)/)?.[1];
+          if(!url)throw new Error('No art for '+selector);
+          const pic=new Image();pic.src=url;await pic.decode();
+          return {url,w:pic.naturalWidth,color:style.color};
+        };
+        return Promise.all([load('.hub-welcome'),load('.hub-brand .mark')]);
+      });
+      const [art,icon]=results;
+      assert.ok(art.url.endsWith(light?'ridge-light.png':'ridge.png'),art.url);
+      assert.ok(icon.url.endsWith('atlas-'+tone+'.png'));
+      assert.equal(icon.w,1024);assert.ok(art.w>1600);
+      assert.equal(art.color,light?'rgb(17, 40, 75)':'rgb(255, 255, 255)');
+    };
+    await checkBrand('light');
     await capture('welcome');
+    const showEnglish=async name=>{
+      await page.evaluate(()=>window.atlasLanguage.set('en'));
+      await page.getByRole('heading',{name:'Test your idea before you change the code'}).waitFor();
+      if(process.argv[2])await page.locator('#hub-profile').getByText('My profile',{exact:true}).waitFor();
+      await capture(name);
+      await page.evaluate(()=>window.atlasLanguage.set('system'));
+    };
+    await showEnglish('welcome-en');
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.locator('html[data-atlas-color=dark]:not(.atlas-theme-change)').waitFor();
+    await checkBrand('dark');await capture('welcome-night');
+    await showEnglish('welcome-night-en');
+    await page.emulateMedia({colorScheme:'light'});
     await button('Создать холст').click();
     const name = 'Рабочий проект с длинным именем для проверки раскладки';
     await page.locator('#libdialog input').fill(name);

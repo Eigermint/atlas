@@ -158,7 +158,11 @@
   for(const [type,title] of [['board','Холсты'],['artifact','HTML-артефакты']]){
     const heading=el('h2','',title),grid=el('div','libgrid');results.append(heading,grid);groups.set(type,{heading,grid});
   }
-  let renderedRows=null,renderedMode='';
+  let renderedMode='';
+  function fingerprint(row){
+    return JSON.stringify([row.metaId||row.id,row.title,row.time,row.count,row.trashed,row.ticket,
+      shell.cover(row),shell.privateView,shell.pinned(row)]);
+  }
   covers=new IntersectionObserver(entries=>{
     for(const e of entries){if(!shell.privateView && e.isIntersecting&&!e.target.childElementCount)showCover(e.target,e.target._row);else if(!e.isIntersecting)e.target.replaceChildren();}
   },{rootMargin:'120px'});
@@ -179,9 +183,9 @@
     emptyMessage.hidden=!!found.length;
     emptyMessage.textContent=query.value?'По этому запросу ничего не найдено.':kind==='trash'?'Корзина пуста.':!active.length?'Создайте первый холст, откройте папку с HTML или импортируйте сохранённый проект.':'Здесь пока нет элементов этого типа.';
     for(const [type,{heading,grid}] of groups){
-      const group=found.filter(r=>r.kind===type),wanted=new Set(group.map(r=>r.id));
+      const group=found.filter(r=>r.kind===type),wanted=new Map(group.map(r=>[r.id,fingerprint(r)]));
       for(const entry of [...grid.children]){
-        if(renderedRows!==rows || !wanted.has(entry.dataset.key)){covers.unobserve(entry.querySelector('.libcover'));entry.remove();}
+        if(wanted.get(entry.dataset.key)!==entry._stamp){covers.unobserve(entry.querySelector('.libcover'));entry.remove();}
       }
       heading.hidden=grid.hidden=!group.length;grid.className='libgrid '+mode;
       const kept=new Map([...grid.children].map(n=>[n.dataset.key,n]));let next=grid.firstElementChild;
@@ -193,7 +197,7 @@
           if(renderedMode!==mode){const cover=prev.querySelector('.libcover');cover.replaceChildren();covers.unobserve(cover);covers.observe(cover);}
           continue;
         }
-        const entry=el('article','libentry'),card=el(row.trashed?'div':'a','libcard');entry.dataset.key=row.id;card.dataset.kind=row.kind;
+        const entry=el('article','libentry'),card=el(row.trashed?'div':'a','libcard');entry.dataset.key=row.id;entry._stamp=wanted.get(row.id);card.dataset.kind=row.kind;
         if(!row.trashed){card.href=href(row);card.setAttribute('aria-label','Открыть '+row.title);}
         const cover=el('div','libcover');cover.setAttribute('aria-hidden','true');cover.inert=true;cover._row=row;
         const meta=el('div','libmeta'),details=el('small');
@@ -223,7 +227,7 @@
         grid.insertBefore(entry,next);covers.observe(cover);
       }
     }
-    renderedRows=rows;renderedMode=mode;
+    renderedMode=mode;
     if(moving){
       for(const entry of results.querySelectorAll('.libentry')){
         const r=entry.getBoundingClientRect();if(!nearView(r))continue;

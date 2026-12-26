@@ -1,3 +1,4 @@
+@import url("brand.css");
 :root{--atlas-primary:#115dd8;--at-ok:#087563;--at-active:#e4effe;--at-action:#115bb8;--at-muted:#586882;--at-danger:#973609;--at-code:#f1f5fa}
 :root[data-atlas-color=dark]{--at-ok:#78dccc;--at-active:#243b58;--at-action:#90cdff;--at-muted:#b7c3d6;--at-danger:#ffbe83;--at-code:#10151d}
 :is(.team-panel,.team-dialog,.team-panel button,.team-dialog button,.team-panel input,.team-dialog input,.team-panel textarea,.team-dialog textarea,.team-dialog select){font:500 15px/1.48 "Avenir Next",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}

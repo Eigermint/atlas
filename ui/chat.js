@@ -139,7 +139,7 @@ window.createTeamChat=function (root,ui) {
       event.mode==='both'?'Два независимых мнения':'Задание помощнику'));
     if(event.kind==='summary')body.append(hint('Проект общего ответа. Ждём двух подтверждений.'));
     if(event.kind==='consensus')body.append(el('strong','at-success','Обе модели согласны'));
-    if(event.kind==='agree')body.append(hint(event.approved?'Подтвердил итог':'Есть возражение'));
+    if(event.kind==='agree'&&!event.approved)body.append(hint('Есть возражение'));
     if(event.kind==='proposal')body.append(hint('Предложение · Исходник сохранён'));
     if(event.kind==='vote')body.append(hint('Решение участника'));
     if(event.text)body.append(['vote','auto','rules','proposal','rejected','conflict'].includes(event.kind)?el('p','',event.text):raw(event.text,'p'));
@@ -359,8 +359,11 @@ window.createTeamChat=function (root,ui) {
       }));
       let count=0;
       const events=before.concat(state.feed);
+      const finished=new Set(events.filter(e=>e.kind==='consensus').map(e=>e.request));
       for(const event of events){
         if(['job','cancel'].includes(event.kind))continue;
+        if(finished.has(event.request)&&['summary','answer','agree'].includes(event.kind))continue;
+        if(event.kind==='agree'&&event.approved)continue;
         if(thread&&event.id!==thread&&event.thread!==thread)continue;
         scroller.append(eventNode(event));count++;
       }

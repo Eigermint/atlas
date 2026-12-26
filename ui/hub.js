@@ -50,7 +50,7 @@ window.createAtlasHub = function (hub) {
         <label class="search"><input id="libquery" type="search" aria-label="Поиск по названию" placeholder="Найти проект, экран, задачу или команду"><kbd>⌘ K</kbd></label>
         <label class="libappearance"><select data-atlas-appearance aria-label="Тема интерфейса"><option value="system">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
         <label class="liblanguage"><select data-atlas-language aria-label="Язык интерфейса"><option value="system">Авто</option><option value="ru" lang="ru" translate="no">Русский</option><option value="en" lang="en" translate="no">English</option></select></label>
-        <details id="hub-files"><summary>Открыть…</summary><div id="hub-imports"><button id="libimport">Импорт HTML</button></div></details>
+        <details id="hub-files"><summary aria-label="Открыть…" title="Открыть…"><span>Открыть…</span></summary><div id="hub-imports"><button id="libimport">Импорт HTML</button></div></details>
         <button id="libnew" class="primary" aria-label="Создать холст"><span>Создать</span></button>
       </header>
       <div class="libwrap">
@@ -70,6 +70,7 @@ window.createAtlasHub = function (hub) {
   const home=hub.querySelector('#hub-home'), hits=hub.querySelector('#hub-hits'), catalog=hub.querySelector('#hub-catalog');
   if(window.atlasHost)hub.querySelector('.liblanguage').remove();
   const files=hub.querySelector('#hub-files'), rail=hub.querySelector('.hub-rail'),drawer=hub.querySelector('#hub-drawer');
+  files.querySelector('summary').prepend(toolIcon('folder-open'));
   const sections=[['home','Главная'],['inbox','Входящие'],['work','Задачи ИИ'],['folder','Проекты'],['file','Все артефакты'],['trash','Корзина проектов']];
   const filters={folder:'all',file:'artifact',trash:'trash'};
   const matches=(row,q)=>row.title.toLocaleLowerCase().includes(q.trim().toLocaleLowerCase());
@@ -158,9 +159,12 @@ window.createAtlasHub = function (hub) {
   }
   function updateProfile() {
     if(!window.atlasHost)return;
-    const name=team.profile?.name||'Мой профиль',profile=byId('hub-profile');
-    const info=el('span','hub-copy');info.append((team.profile?.name?rawNode:el)('strong','',name),el('small','','Этот Mac'));
-    profile.replaceChildren(el('span','hub-avatar',name[0]),info,icon('next'));
+    const name=team.profile?.name,custom=name&&name!=='Этот Mac',profile=byId('hub-profile');
+    const info=el('span','hub-copy');
+    info.append(custom?rawNode('strong','',name):el('strong','','Мой профиль'),el('small','','Этот Mac'));
+    const avatar=el('span','hub-avatar',custom?Array.from(name)[0]:'A');
+    avatar.setAttribute('aria-hidden','true');
+    profile.replaceChildren(avatar,info,icon('next'));
     for(const id of ['work','inbox']) {
       const nav=hub.querySelector('[data-nav="'+id+'"]');
       const count=id==='work'?team.jobs.filter(j=>!j.finished).length:team.inbox.length;
@@ -368,5 +372,5 @@ window.createAtlasHub = function (hub) {
       } catch {tell('Не удалось восстановить положение в библиотеке.');}
     }
   }
-  return {start,populate,switchTo,actions,filter,matches,cover:r=>covers[key(r)],get privateView(){return !!prefs.privacy;}};
+  return {start,populate,switchTo,actions,filter,matches,pinned:r=>pinned.has(key(r)),cover:r=>covers[key(r)],get privateView(){return !!prefs.privacy;}};
 };

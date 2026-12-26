@@ -44,6 +44,7 @@ private func atlasLink(_ input: URL, origin: URL) -> URL? {
 }
 
 final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    private var iconVariant = ""
     private var service: Process?
     private var lifetime: Pipe?
     private var stopping = false
@@ -69,7 +70,18 @@ final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         if !isTesting { UNUserNotificationCenter.current().delegate = self }
     }
 
+    func applyIcon(_ mode: String) {
+        let systemDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let variant = mode == "dark" || (mode == "system" && systemDark) ? "dark" : "light"
+        guard iconVariant != variant,
+              let file = Bundle.main.resourceURL?.appendingPathComponent("ROOT/ui/atlas-\(variant).png"),
+              let image = NSImage(contentsOf: file) else { return }
+        NSApp.applicationIconImage = image
+        iconVariant = variant
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        applyIcon("system")
         buildMenu()
         newWindow()
         startService()
@@ -439,8 +451,9 @@ final class AtlasWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate
         case "light": window?.appearance = NSAppearance(named: .aqua)
         case "dark": window?.appearance = NSAppearance(named: .darkAqua)
         case "system": window?.appearance = nil
-        default: break
+        default: return
         }
+        atlas?.applyIcon(mode)
     }
     func windowWillClose(_ notification:Notification){
         web.configuration.userContentController.removeScriptMessageHandler(forName:"atlasAppearance")

@@ -1,0 +1,164 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const http=require('node:http');
+const {once}=require('node:events');
+const {randomUUID}=require('node:crypto');
+const path=require('node:path');
+const os=require('node:os');
+const {client,services}=require('./clients.cjs');
+const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
+const engine=process.env.ATLAS_ENGINE||'chromium';
+
+function screen(title,choice) {
+  return `<!doctype html><meta charset="utf-8"><title>${title}</title><style>
+    *{box-sizing:border-box}body{font:18px/1.5 system-ui;color:#12213a;background:#fff;margin:0}
+    header{display:flex;padding:22px 35px;gap:26px;border-bottom:1px solid #dfe6f2;font-size:16px;align-items:center}
+    strong{color:#1854d7;font-size:21px}section{display:flex;gap:44px;margin:17px 37px}
+    article{width:53%}aside{width:42%;align-self:center;background:#f2f6fe;padding:27px;border-radius:16px}
+    h1{font-size:30px;line-height:1.15;letter-spacing:-.7px}small{color:#526783}
+    button{display:block;color:white;background:#225ce2;padding:12px 19px;font:550 16px system-ui;border:none;border-radius:8px;margin-top:24px}
+    label{display:block;border:1px solid #d1d8e6;border-radius:9px;padding:12px;margin:12px 0}
+    .new{border-color:#5389ed;background:#f2f7ff}</style>
+    <header><strong>Northwind</strong> Workspace setup</header>
+    <section><article><h1>${title}</h1><p>Confirm your office address.</p>
+    <label class="new"><input type="radio" name="address" checked> 42 Hudson Street</label>
+    ${choice?'<label><input type="radio" name="address"> 42A Hudson Street</label>':'<small>The directory lists a different address.</small>'}
+    <button id="submit">Continue</button></article><aside><b>Customer preview</b><p>Northwind Studio</p>
+    <small>Billing address</small><br>42 Hudson Street<br>New York, NY</aside></section>`;
+}
+async function seed(owner) {
+  const id=randomUUID(),title='Northwind · Workspace setup';
+  const screens=[['start','Workspace'],['company','Organization'],['address','Office address'],['alternate','Confirm address']].map(([id,title],i)=>
+    ({id,title,file:id+'.html',width:818,height:500,flow:i>1?'Data review':'Onboarding',...(i===3?{variantOf:'address'}:{})}));
+  const files=Object.fromEntries(screens.map(s=>[s.file,screen(s.title,s.id==='alternate')]));
+  await owner.api('items?id='+id,{rev:0,value:{id,title,package:{name:title,schema:1,key:id,screens,files},time:Date.now(),count:4,kind:'board'}});
+  return id;
+}
+const button=(p,name)=>p.getByRole('button',{name,exact:true});
+async function shot(page,id) {
+  if(process.env.ATLAS_SHOTS) {
+    await page.evaluate(()=>document.fonts.ready);
+    await page.screenshot({path:path.join(process.env.ATLAS_SHOTS,engine+'-'+id+'.png'),animations:'disabled'});
+  }
+}
+
+(async()=>{
+  const temp=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atlas-chat-')));
+  let relay,a,b,browser,page,peer;
+  const calls=[];
+  const models=http.createServer(async(req,res)=>{
+    let body='';
+    for await(const chunk of req)body+=chunk;
+    const q=JSON.parse(body),prompt=q.messages[0].content;
+    calls.push(q.model);
+    let response=q.model==='Design'?'Present both addresses and highlight what changed.':'Keep the original address until the user confirms.';
+    if(prompt.includes('ATLAS_DRAFT'))response='Show both addresses. Keep the entered value selected until the user confirms the change.';
+    if(prompt.includes('ATLAS_REVIEW'))response='APPROVE';
+    if(prompt.includes('ATLAS_PROPOSE_HTML'))response=screen('Choose your address',true);
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({choices:[{message:{content:response}}]}));
+  });
+  const errors=[];
+  try {
+    models.listen(0,'127.0.0.1');await once(models,'listening');
+    relay=await services(temp);await relay.start();
+    a=await client(path.join(temp,'left'));b=await client(path.join(temp,'right'));
+    const source=await seed(a),pair=JSON.parse(relay.pair());
+    await a.team('profile',{name:'Alex'});await b.team('profile',{name:'Morgan'});
+    await a.team('pair',pair);
+    const {board,link}=await a.team('share',{board:source,role:'editor',server:pair.url});
+    const pending=await b.team('join',{link});
+    browser=await pw[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE||undefined});
+    const opts={locale:'ru-RU',viewport:{width:1512,height:936},colorScheme:'dark',reducedMotion:'reduce'};
+    page=await browser.newPage(opts);peer=await browser.newPage({...opts,colorScheme:'light'});
+    for(const p of [page,peer]){
+      p.setDefaultTimeout(10500);
+      p.on('pageerror',e=>errors.push(e.message));
+    }
+    await page.goto(a.origin+'/library.html');
+    await page.locator('#hub-home').waitFor();
+    const start=Date.now();
+    const pendingChanges=async()=>{
+      const s=await a.team('state',{board});
+      if(s.room.pending)return s;
+      await a.team('watch',{rev:s.rev});return null;
+    };
+    while(!(await pendingChanges())){if(Date.now()-start>12000)throw Error('Missing pending device');}
+    const {room}=await a.team('state',{board});
+    await a.team('accept',{board,device:room.pending,words:pending.words});
+    await peer.goto(b.origin+'/library.html');
+    await peer.locator('#hub-catalog .libentry').filter({hasText:'Northwind'}).first().waitFor();
+    for(const [client,name] of [[a,'Design'],[b,'Review']]){
+      const {id}=await client.team('model_save',{config:{kind:'openai',name,model:name,url:'http://127.0.0.1:'+models.address().port+'/v1'}});
+      await client.team('permission',{board,model:id,policy:{initiator:'team',reply:'allow',variant:'allow'}});
+    }
+    const route='/index.html?item='+board;
+    await page.goto(a.origin+route);await peer.goto(b.origin+route);
+    for(const p of [page,peer]){
+      await p.locator('#teamToggle').click();
+      await p.locator('#teamPanel').waitFor();
+      await p.locator('#teamServer').waitFor();
+    }
+    const composer=page.getByLabel('Сообщение команде');
+    await page.locator('.navscreen[data-id="alternate"]').click();
+    await composer.fill('Which version should we keep?');await composer.press('Enter');
+    await peer.getByText('Which version should we keep?',{exact:true}).waitFor();
+    await peer.getByLabel('Сообщение команде').fill('Compare the two options.');
+    await peer.getByLabel('Сообщение команде').press('Enter');
+    await page.getByText('Compare the two options.',{exact:true}).waitFor();
+    await composer.fill('Unsent draft');
+    await page.locator('#at-element').click();
+    await page.locator('.at-tree button').filter({hasText:'Continue'}).last().click();
+    await page.locator('.at-properties').waitFor();
+    await shot(page,'properties');
+    await page.locator('#at-chat').click();
+    assert.equal(await composer.inputValue(),'Unsent draft');
+    assert.equal(calls.length,0);
+    await page.locator('.at-composer .at-line').filter({hasText:'Спросить ИИ'}).click();
+    const modal=page.locator('.at-ask');
+    await modal.getByLabel('Формат').selectOption('consensus');
+    await modal.getByLabel('Вопрос или задание').fill('How should we handle a mismatched address?');
+    await button(modal,'Проверить запрос').click();
+    await button(modal,'Отправить запрос').waitFor();
+    assert.equal(calls.length,0);
+    await button(modal,'Отправить запрос').click();
+    await peer.getByText('Обе модели согласны').waitFor();
+    await page.locator('#at-chat').click();
+    await page.getByText('Обе модели согласны').waitFor();
+    assert.equal(calls.length,5);
+    await composer.fill('');
+    await page.locator('#fit').click();
+    await page.locator('#navtoggle').click();
+    await page.locator('#fit').click();
+    await page.evaluate(()=>window.atlasLanguage.set('en'));
+    await page.locator('html[lang=en]').waitFor();
+    await shot(page,'discussion');
+    await page.locator('#at-jobs').click();
+    await page.locator('.at-feed .at-job').first().waitFor();
+    await shot(page,'jobs');
+    await page.locator('#libraryHome').click();
+    await page.locator('#hub-home h1').waitFor();
+    await shot(page,'studio');
+    await page.setViewportSize({width:390,height:844});
+    const isInside=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
+    assert.ok(await isInside());
+    await page.goto(a.origin+route+'#panel=chat');
+    await page.locator('#teamPanel').waitFor();
+    await shot(page,'phone');
+    assert.ok(await isInside());
+    await page.getByRole('button',{name:'Close panel'}).click();
+    assert.equal(await page.locator('#teamPanel').isVisible(),false);
+    assert.deepEqual(errors,[]);
+    console.log('PASS team: two Mac profiles, text, inspector, draft, model preview, dual confirmation, English, mobile');
+  }catch(error){
+    if(page)await shot(page,'failed');
+    if(peer)await shot(peer,'peer-failed');
+    console.error(errors);
+    throw error;
+  }finally{
+    await browser?.close();
+    await Promise.all([a?.stop(),b?.stop(),relay?.stop()]);
+    models.close();
+    await fs.rm(temp,{recursive:true,force:true});
+  }
+})().catch(err=>{console.error(err);process.exitCode=1;});

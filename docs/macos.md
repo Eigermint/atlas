@@ -25,23 +25,26 @@ Replace only the application bundle. The local library remains in Application Su
 
 ## Build from a trusted checkout
 
-Use a Mac with Xcode Command Line Tools, Git, Go as specified in `server/go.mod`, and Python 3.11 or later. Python 3.13 is a suitable choice if its embedded runtime and native wheels support macOS 14. A package manager can supply a newer runtime that requires the build machine’s OS version, even if the Swift executable targets macOS 14.
+Use a Mac with Xcode Command Line Tools, Git, and the Go version specified in `server/go.mod`. Intel builds also need a current stable Rust compiler and Cargo. The build downloads a private CPython runtime, so it requires network access and leaves the system Python installation untouched.
 
 From the repository root, create a private build environment and a fresh output directory.
 
 ```sh
 work=$(mktemp -d)
-python3.13 -m venv "$work/venv"
-"$work/venv/bin/python" -m pip install -r requirements-build.txt
-export ATLAS_PYTHON="$work/venv/bin/python"
+macOS/build-python.sh "$work/atlas-python"
+export ATLAS_PYTHON="$work/atlas-python/venv/bin/python"
 out="$work/release"
 macOS/build.sh "$out"
 macOS/dmg.sh "$out"
 ```
 
-The first script compiles the Swift shell and Go helper, collects the local service and dependencies with [PyInstaller](https://pyinstaller.org/en/stable/usage.html), and verifies the signatures and minimum OS versions of the Mach-O files. The second packages the app with an Applications shortcut and verifies the image. Neither script installs the app.
+The first script verifies the SHA-256 digest of the architecture-specific [CPython 3.13.18 archive](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215). It installs hash-pinned Python packages and checks the resulting environment against `requirements-build.txt`. Give it a fresh directory on each run. Keep both `python/` and `venv/` there until packaging is complete.
 
-For a reproducible architecture choice, run the build under the intended CPU architecture with matching Python, Swift, and Go tools. Use an isolated output directory. A repeat build replaces the previous generated bundle and image there.
+On Apple silicon the build uses a precompiled wheel for [cryptography 51.0.1](https://pypi.org/project/cryptography/51.0.1/#files). That release has no macOS Intel wheel. On Intel the script verifies the package source and [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10), builds OpenSSL for macOS 14, then [links it statically](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos). This avoids importing Homebrew libraries that depend on the runner’s newer macOS version. The first Intel build can take several minutes.
+
+`macOS/build.sh` compiles the Swift shell and Go helper, collects the local service and dependencies with [PyInstaller](https://pyinstaller.org/en/stable/usage.html), and verifies signatures and the minimum OS versions of the Mach-O files. `macOS/dmg.sh` packages the app with an Applications shortcut and verifies the image. Neither script installs the app.
+
+Run the build on a Mac with the target CPU architecture and matching Swift and Go tools. Use an isolated output directory. A repeat build replaces the previous generated bundle and image there. When updating dependencies, update the corresponding hash pins in `macOS/build-python.sh` and verify both architectures. Do not edit the minimum OS values in a compiled binary to make it pass the compatibility check.
 
 ### Bundle layout
 

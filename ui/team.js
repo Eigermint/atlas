@@ -2,6 +2,12 @@
 window.atlasCollab=(()=>{
   const host=window.atlasHost;
   const call=(action,args={})=>host.api('team',{action,...args});
+  const favicon=el('link');favicon.rel='icon';favicon.type='image/png';
+  function paintIcon(){
+    favicon.href='/ui/atlas-'+(document.documentElement.dataset.atlasColor==='dark'?'dark':'light')+'.png';
+  }
+  paintIcon();document.head.append(favicon);
+  new MutationObserver(paintIcon).observe(document.documentElement,{attributes:true,attributeFilter:['data-atlas-color']});
   const qs=new URLSearchParams(location.search);
   const onHub=qs.has('library');
   const current=()=>onHub?'':currentCatalogKey();
@@ -105,13 +111,13 @@ window.atlasCollab=(()=>{
     }
     seen=true;
   }
-  async function dashboard() {
+  async function dashboard(force=true) {
     const box=await call('dashboard');
     const changed=overview && JSON.stringify(overview.projects)!==JSON.stringify(box.projects);
     const hash=JSON.stringify([box.profile,box.jobs,box.inbox,box.activity,box.projects,box.status]);
     overview=box;
     profile(box.profile);notify(box);
-    if(hash!==dashboard.last) {
+    if(force||hash!==dashboard.last) {
       dashboard.last=hash;
       window.dispatchEvent(new CustomEvent('atlas-dashboard',{detail:box}));
     }
@@ -324,7 +330,7 @@ window.atlasCollab=(()=>{
         const result=await call('watch',{rev});
         if(result.rev!==rev){
           rev=result.rev;
-          if(onHub||document.hidden)await dashboard();
+          if(onHub||document.hidden)await dashboard(false);
           if(!onHub)await updateBoard();
         }
         notified=false;

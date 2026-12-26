@@ -13,13 +13,8 @@ const button = (scope,name) => byRole(scope,'button',name);
 const select = (scope,name) => byRole(scope,'combobox',name);
 const shot = async (page,label) => {
   if(!process.env.ATLAS_SHOTS)return;
-  await page.waitForFunction(()=>!document.documentElement.classList.contains('atlas-loading'));
-  await page.evaluate(async()=>{
-    await document.fonts.ready;
-    await window.atlasPageTransition?.finished;
-    await Promise.allSettled(document.getAnimations().filter(a=>a.effect?.getTiming().iterations===1).map(a=>a.finished));
-  });
-  await page.screenshot({path:path.join(process.env.ATLAS_SHOTS,engine+'-'+label+'.png')});
+  await page.waitForFunction(()=>!document.documentElement.classList.contains('atlas-loading')&&document.fonts.status==='loaded');
+  await page.screenshot({path:path.join(process.env.ATLAS_SHOTS,engine+'-'+label+'.png'),animations:'disabled'});
 };
 function watch(page){
   const errors=[];
@@ -86,6 +81,26 @@ async function home(browser,web){
   await byRole(page,'link','Continue · Сохранить').waitFor();
   assert.equal(await page.locator('.libmeta strong').filter({hasText:/^Сохранить$/}).count(),1);
   await shot(page,'home-en');
+  const shared='shared-'+'a'.repeat(32);
+  await page.evaluate(async id=>{
+    const pkg={schema:1,key:id,name:'Тест',files:{'one.html':'<p>First</p>'},screens:[{id:'one',file:'one.html'}]};
+    await entryIO('put',{id,title:'Тест',count:1,kind:'board',package:pkg,time:Date.now()});
+  },shared);
+  await page.goto(pathToFileURL(path.join(web,'index.html')).href+'?item='+shared+'#frame=late');
+  await page.getByText('Waiting for the linked screen to sync.',{exact:true}).waitFor();
+  await page.evaluate(()=>{
+    const update=structuredClone(data);
+    update.screens.push({id:'late',page:'Second',file:'late.html'});
+    update.files['late.html']='<title>Second</title>';
+    loadBoard(update,normalize(update));
+  });
+  await page.waitForFunction(()=>window.atlasCanvas.selection().id==='late');
+  assert.equal(await page.evaluate(()=>window.atlasCanvas.selection().page),'Second');
+  await page.evaluate(()=>{
+    window.atlasCanvas.focus('one');
+    loadBoard(data,normalize(data));
+  });
+  assert.equal(await page.evaluate(()=>window.atlasCanvas.selection().id),'one');
   assert.deepEqual(errors,[]);
   await page.close();
 }
@@ -123,6 +138,17 @@ async function canvas(browser,web){
   assert.equal(await page.evaluate(()=>window.beforeLocale.frame===document.querySelector('iframe.live-frame')&&window.beforeLocale.view===document.querySelector('#world').style.transform),true);
   assert.deepEqual(await page.evaluate(()=>window.changes),[{mode:'ru',lang:'ru'},{mode:'en',lang:'en'}]);
   await shot(page,'canvas-en');
+  await page.goto(local+'#frame=note');
+  const note=page.locator('.card[data-id="note"]');
+  await note.locator('.run-inline').click();
+  const notebook=note.frameLocator('iframe.live-frame');
+  const draft=notebook.getByLabel('Текст заметки');
+  await draft.fill('Сохранить · Комментарии');
+  await notebook.getByText('Saved',{exact:true}).waitFor();
+  await page.evaluate(()=>window.atlasLanguage.set('ru'));
+  await notebook.getByText('Сохранено',{exact:true}).waitFor();
+  assert.equal(await draft.inputValue(),'Сохранить · Комментарии');
+  await page.evaluate(()=>window.atlasLanguage.set('en'));
   await menu.locator('summary').click();
   const download=page.waitForEvent('download');
   await button(menu,'Download HTML for presentation').click();
