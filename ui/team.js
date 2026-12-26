@@ -226,7 +226,9 @@ window.atlasCollab=(()=>{
       label.hidden=false;
       const title=info.state==='revoked'?'Доступ отозван':info.error?'Нет связи':info.state!=='active'?'Подключение':
         info.queued?'В очереди: '+info.queued:info.connection==='online'?'Синхронизировано':'Соединяемся…';
-      setText(label,title);label.title=info.error||info.server;
+      setText(label,title);
+      const route=window.atlasPreferences.internet;
+      label.title=info.error||(route.isInternet(info.server)?window.atlasLanguage.t('Через интернет')+' · '+route.ownerId(info.server):info.server);
       label.classList.toggle('at-alert',!!info.error||!!info.queued);
       updatePeer(info);
       if(!document.hidden){await host.syncBoard(true);await host.sharedChoices();}
@@ -324,10 +326,15 @@ window.atlasCollab=(()=>{
   async function watch() {
     if(watching)return;
     watching=true;
-    let rev=0,notified=false;
+    let rev=0,pointer=0,notified=false;
     while(!dead){
       try{
-        const result=await call('watch',{rev});
+        const board=current();
+        const result=await call('watch',{rev,board,pointer});
+        if(board!==current()){pointer=0;rev=0;continue;}
+        if(result.pointer!==undefined&&result.pointer!==pointer&&peer){
+          pointer=result.pointer;updatePeer(result);
+        }
         if(result.rev!==rev){
           rev=result.rev;
           if(onHub||document.hidden)await dashboard(false);

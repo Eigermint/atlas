@@ -96,6 +96,13 @@
 .atlas-preferences small,.atlas-preferences .ap-note {color:var(--muted);font-size:13px;line-height:1.55}
 .atlas-preferences .ap-note {font-size:14px}
 .atlas-preferences .ap-note:empty,.atlas-preferences .ap-status:empty {display:none}
+.atlas-preferences .ap-internet-notice,.atlas-connect .ap-internet-notice {
+  display:grid;gap:7px;margin:6px 0 16px;padding:14px 16px;background:var(--tint);
+  border-radius:9px;color:var(--ink);font-size:14px;line-height:1.45;
+}
+.atlas-preferences .ap-internet-notice p,.atlas-connect .ap-internet-notice p.ap-note {margin:0;color:var(--ink);font-size:14px;line-height:1.45}
+.atlas-preferences .ap-internet-notice p.ap-note:not(:first-child) {margin:0}
+.ap-internet-name {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .atlas-preferences .ap-note:not(:first-child),.atlas-preferences .ap-note+button {margin-top:16px}
 .atlas-preferences .ap-row>select {width:clamp(172px,32%,295px);text-overflow:ellipsis}
 .atlas-preferences .ap-row>input[type=number] {width:130px;text-align:right;font-variant-numeric:tabular-nums}

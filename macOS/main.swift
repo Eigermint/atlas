@@ -128,7 +128,8 @@ final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         guard let binaries = Bundle.main.executableURL?.deletingLastPathComponent(),
               let root = Bundle.main.resourceURL?.appendingPathComponent("ROOT"),
               files.isExecutableFile(atPath: binaries.appendingPathComponent("atlas-host").path),
-              files.isExecutableFile(atPath: binaries.appendingPathComponent("atlas-sync").path)
+              files.isExecutableFile(atPath: binaries.appendingPathComponent("atlas-sync").path),
+              files.isExecutableFile(atPath: binaries.appendingPathComponent("atlas-internet").path)
         else { showFailure(label("В приложении отсутствуют встроенные службы. Проверьте комплект.", "The built-in services are missing. Check the app bundle.")); return }
         let standardState = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AtlasCanvas")
@@ -149,6 +150,7 @@ final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         var env = environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["ATLAS_RELAY_BINARY"] = binaries.appendingPathComponent("atlas-sync").path
+        env["ATLAS_INTERNET_BINARY"] = binaries.appendingPathComponent("atlas-internet").path
         child.environment = env
         child.currentDirectoryURL = root
         child.standardInput = input

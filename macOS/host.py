@@ -442,4 +442,10 @@ def main():
     finally:
         server.team.close()
         server.server_close()
-if __name__=='__main__':main()
+if __name__=='__main__':
+    if sys.argv[1:2]==['tools']:
+        if not getattr(sys,'frozen',False):sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        import team_tools
+        team_tools.main(sys.argv[2:])
+    else:
+        main()

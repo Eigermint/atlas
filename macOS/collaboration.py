@@ -8,7 +8,8 @@ import projects
 import team_settings
 import transport
 import variants
-from team_changes import action_anchor, path_for, select_primary, snapshot
+from team_changes import (action_anchor, apply_resolution, conflict_status, path_for, resolve,
+                          select_primary, snapshot)
 from team_store import (PREFIX, SETTINGS, Store, board_id, board_url, by_event, check_event, feed,
                         get_version, local, may_edit, now, packed, remember_version, require,
                         room, save_local, store_event, text, uid)
@@ -61,6 +62,8 @@ class Team:
             db.execute(f'DELETE FROM {name} WHERE board=?',(board,))
         for key in ('permit:','repo:','rules:','remote-models:','source:'):
             db.execute('DELETE FROM team_local WHERE k=?',(key+board,))
+        prefix='edit:'+board+':'
+        db.execute('DELETE FROM team_local WHERE substr(k,1,length(?))=?',(prefix,prefix))
 
     def room_info(self,db,board):
         info=room(db,board)
@@ -71,7 +74,7 @@ class Team:
             result['words']=transport.words(info['project'],self.store.vault.open(info['invite']),info['owner'],member)
         result['queued']=db.execute('SELECT count(*) FROM team_outbox WHERE board=?',(board,)).fetchone()[0]
         result['connection'],result['error']=self.sync.status.get(board,('waiting',''))
-        present=self.sync.presence.get(board)
+        present=self.store.points.get(board)
         if present and time.monotonic()-present[0]<10:result['presence']=present[1]
         return result
 
@@ -130,6 +133,7 @@ class Team:
         if board.startswith(PREFIX):require(info,'Проект не найден.')
         actor=self.store.actor(db,board)
         entries=feed(db,board,200,args.get('before',0))
+        conflict_status(db,board,entries)
         for e in entries:
             if e['kind']=='ask':e.pop('context',None)
         return dict(board=board,room=info,profile=team_settings.profile(db),actor=actor,feed=entries,
@@ -201,7 +205,8 @@ class Team:
             for item in models:
                 require(re.fullmatch('[a-f0-9]{32}',item['id']),'Неверная модель.')
                 safe.append(dict(id=item['id'],name=text(item['name'],80),model=text(item['model'],160),
-                                 actions=[a for a in ('reply','variant','read','write') if a in item.get('actions',[])]))
+                                 actions=[a for a in ('reply','variant','read','write','neighbors','attachments')
+                                          if a in item.get('actions',[])]))
             save_local(db,'remote-models:'+board,safe)
             db.execute('UPDATE team_rooms SET peer_name=? WHERE board=?',(text(event['name'],80),board))
             return
@@ -232,6 +237,8 @@ class Team:
                 else:event['text']='Голос относится к прежней версии.'
         if kind=='decision' and event.get('decision')=='return':
             team_settings.invalidate_votes(db,board,anchor['id'])
+        if kind=='decision' and event.get('decision')=='resolve':
+            apply_resolution(db,self.root,board,event)
         store_event(db,board,event)
         db.execute('UPDATE team_rooms SET peer_name=? WHERE board=?',(event['name'],board))
         if kind=='message':self.jobs.schedule(db,board,event)
@@ -242,8 +249,10 @@ class Team:
         action=args.get('action')
         require(isinstance(action,str),'Нужна команда.')
         if action in team_settings.ACTIONS:return team_settings.handle(self,action,args)
-        if action=='watch':return self.store.wait(args.get('rev'))
+        if action=='watch':return self.store.wait(args.get('rev'),args.get('board'),args.get('pointer',0))
         if action=='pair':return self.sync.pair(args['url'],args['code'])
+        if action=='internet_start':return self.sync.run_internet(args)
+        if action=='internet_stop':return self.sync.stop_internet()
         if action=='direct_start':return self.sync.run_direct(args)
         if action=='direct_stop':
             if self.sync.direct:self.sync.direct.stop()
@@ -254,7 +263,7 @@ class Team:
         if action=='peek':
             item=transport.parse_invite(args['link'])
             return {k:item[k] for k in ('url','owner','role','project')}
-        if action=='join':return self.sync.join(args['link'])
+        if action=='join':return self.sync.join(args['link'],args.get('consent'))
         if action in ('accept','reject','revoke'):return self.sync.control(action,args)
         if action=='dashboard':
             with self.store.db(False) as db:return self.dashboard(db)
@@ -274,8 +283,10 @@ class Team:
                     p=args['point']
                     require(isinstance(p,dict) and all(type(p.get(k)) in (int,float) and abs(p[k])<=100000000 for k in ('x','y')),
                             'Неверная позиция курсора.')
-                    self.sync.outgoing[board]=dict(x=p['x'],y=p['y'],page=text(p.get('page',''),160,True),
-                                                   name=team_settings.profile(db)['name'])
+                    point=dict(x=p['x'],y=p['y'],page=text(p.get('page',''),160,True),name=team_settings.profile(db)['name'])
+                    with self.store.changed:
+                        self.sync.outgoing[board]=(time.monotonic(),point)
+                        self.store.changed.notify_all()
                 return {'ok':True}
             if action=='previous':
                 prev=get_version(db,board,text(args['version'],64))
@@ -284,6 +295,7 @@ class Team:
                 return action_anchor(db,self.root,board,args['anchor'])
             if action=='message':result=self.message(db,board,args)
             elif action=='decision':result=self.decision(db,board,args)
+            elif action=='resolve':result=resolve(self,db,board,args)
             else:raise ValueError('Неизвестная команда.')
         self.store.notify()
         return result

@@ -46,8 +46,8 @@ function context(state,name='get_review_context',args={}){
           await card.locator('.run-inline').click();
           await clickTarget();
           await card.frameLocator('iframe').getByRole('button',{name:'Готово'}).waitFor();
-          await page.getByRole('button',{name:'Отключить холст от Codex'}).click();
-          await page.getByRole('button',{name:'Подключить холст к Codex'}).waitFor();
+          await page.getByRole('button',{name:'Отключить MCP от холста'}).click();
+          await page.getByRole('button',{name:'Подключить холст к MCP'}).waitFor();
           assert.deepEqual(context(state),{selected:null,board_id:null,comments:[]});
         }
         await page.locator('#reviewButton').click();
@@ -57,11 +57,11 @@ function context(state,name='get_review_context',args={}){
         await page.getByRole('button',{name:'Сохранить комментарий'}).click();
         await page.waitForFunction(count=>document.querySelectorAll('.review-pin').length===count,live?2:1);
       }
-      await page.getByRole('button',{name:'Подключить холст к Codex',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Подключить холст к MCP',exact:true}).waitFor();
       assert.equal(context(state).selected,null);
       assert.throws(()=>context(state,'get_review_context',{board_id:bound.id}));
-      await page.getByRole('button',{name:'Подключить холст к Codex',exact:true}).click();
-      await page.getByRole('button',{name:'Отключить холст от Codex',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Подключить холст к MCP',exact:true}).click();
+      await page.getByRole('button',{name:'Отключить MCP от холста',exact:true}).waitFor();
       expected=context(state);
       assert.equal(expected.selected.id,bound.id);assert.equal(expected.comments.length,2);
       assert.deepEqual(expected.comments.map(n=>[n.selector,n.label]),[['#submit','Сохранить'],['#submit','Готово']]);
@@ -71,7 +71,12 @@ function context(state,name='get_review_context',args={}){
         const source=call('read_board_screen',{screen_id:'review-target'});
         await card.getByRole('button',{name:'Создать вариант'}).click();
         const variant=page.locator('.card[data-id="review-target-v2"]');await variant.waitFor();
-        const srcRect=await card.boundingBox(),dstRect=await variant.boundingBox();
+        // A camera flight can move the world between two Playwright round trips.
+        const [srcRect,dstRect]=await page.locator('.card').evaluateAll(async cards=>{
+          const world=document.getElementById('world');
+          await Promise.allSettled([world,...cards].flatMap(n=>n.getAnimations().map(a=>a.finished)));
+          return ['review-target','review-target-v2'].map(id=>cards.find(n=>n.dataset.id===id).getBoundingClientRect().toJSON());
+        });
         assert.ok(dstRect.x>=srcRect.x+srcRect.width-1 && Math.abs(dstRect.y-srcRect.y)<2);
         await variant.locator('.run-inline').click();
         assert.equal(await variant.frameLocator('iframe').locator('#submit').innerText(),'Сохранить');

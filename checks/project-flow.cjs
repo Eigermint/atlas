@@ -23,7 +23,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
  await p.locator('#files').setInputFiles([{name:'home.html',mimeType:'text/html',buffer:Buffer.from(home)},{name:'finish.html',mimeType:'text/html',buffer:Buffer.from('<title>Готово</title><h1>Готово</h1><button data-proto-goto="home">Назад</button>')}]);
  const c=id=>p.locator('.card[data-id="'+id+'"]');
  await c('home').waitFor();assert.equal(await p.locator('#side h2').innerText(),'Экраны');assert.equal(await p.locator('.flowlabel').count(),0);
- await p.locator('.navscreen[data-id="home"]').click();await p.locator('#bridgeAction').click();await btn('Отключить холст от Codex').waitFor();
+ await p.locator('.navscreen[data-id="home"]').click();await p.locator('#bridgeAction').click();await btn('Отключить MCP от холста').waitFor();
  await p.locator('#reviewButton').click();await btn('Добавить комментарий').click();
  const f=c('home').locator('iframe'),bounds=await f.boundingBox(),dims=await f.evaluate(n=>[n.offsetWidth,n.offsetHeight]);
  const rect=await c('home').frameLocator('iframe').locator('#submit').evaluate(n=>n.getBoundingClientRect().toJSON());

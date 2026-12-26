@@ -53,7 +53,21 @@
 .at-location{justify-content:space-between}
 .at-location .at-line{color:var(--at-action);min-width:0}
 .at-composer{display:grid;gap:10px;padding:14px 18px 17px;border-top:1px solid var(--line)}
-.at-composer>.at-actions{justify-content:space-between}
+.at-composer>.at-actions>.at-more{margin-left:auto}
+.at-composer .at-mention{color:var(--at-action);font-size:19px;font-weight:600;line-height:1}
+.team-dialog button.at-line:has(>.at-hint){justify-content:space-between;gap:12px;flex-wrap:wrap}
+.team-dialog.at-ask{width:min(650px,94vw);scroll-padding:22px}
+.team-dialog.at-ask[open]{gap:14px}
+.at-ask .at-picks{grid-template-columns:repeat(auto-fit,minmax(min(204px,100%),1fr))}
+.at-ask .at-picks label{min-width:0;align-items:flex-start}
+.at-ask .at-picks input{flex-shrink:0}
+.at-ask .at-picks label>div{flex:1}
+.at-ask .at-picks label strong{overflow-wrap:anywhere}
+.at-brief{display:grid;gap:7px;background:var(--at-code);border-radius:11px;padding:14px}
+.at-brief>div{justify-content:flex-start}
+.team-dialog .at-extras[open]{display:grid;gap:12px}
+.team-dialog .at-extras input[type=file]{font:inherit;font-size:14px}
+.team-dialog .at-extras label:has(input:disabled){color:var(--at-muted);cursor:default}
 .at-input{border:1px solid var(--line);border-radius:11px;background:var(--field);padding:7px}
 .at-input:focus-within{border-color:var(--focus)}
 .at-input textarea{width:100%;border:none;background:none;min-height:36px;color:var(--ink);resize:none;max-height:135px;padding:6px 8px;outline:none}

@@ -31,10 +31,13 @@
   }
   const info = () => ({id:currentCatalogKey(),title:displayBoardName(),path:location.pathname+location.search,screen_id:activeId||''});
   function bridgeLabel(){
+    if(currentCatalogKey()?.startsWith('shared-')){
+      button.hidden=true;byId('bridgeMenu').hidden=true;return;
+    }
     const bound=selected===currentCatalogKey() && !!selected;
-    byId('bridgeText').textContent=bound?'Отключить холст от Codex':'Подключить холст к Codex';
-    const link=byId('bridgeMenu');link.hidden=false;link.textContent=bound?'Codex подключён · Отключить':'Подключить холст к Codex';link.onclick=()=>button.click();
-    button.title=bound?'Снять выбор холста. Комментарии сохранятся.':'Выбрать этот холст для работы с экранами и комментариями через Codex';
+    byId('bridgeText').textContent=bound?'Отключить MCP от холста':'Подключить холст к MCP';
+    const link=byId('bridgeMenu');link.hidden=false;link.textContent=bound?'MCP подключён · Отключить':'Подключить холст к MCP';link.onclick=()=>button.click();
+    button.title=bound?'Снять выбор холста. Комментарии сохранятся.':'Открыть доступ к экранам и комментариям для локального клиента MCP';
   }
   function apply(result) {
     if(result.board_id!==currentCatalogKey())return;
@@ -62,7 +65,7 @@
       const proposal=note.proposal;
       if(proposal){
         const state=note.proposal_state;
-        if(proposal.summary)row.append(el('p','','Ответ Codex · '+proposal.summary));
+        if(proposal.summary)row.append(el('p','','Ответ помощника · '+proposal.summary));
         const details=el('p','','Предложено: ');
         details.append(rawNode('span','',note.current_target_title||proposal.title));
         if(state==='missing')details.append(' · экран удалён');
@@ -80,7 +83,7 @@
             panel.close();openCompare({pkg:snap.package,notes:snap.notes,id:proposal.target_id,caption:note.status==='done'?'Принято':'Передано',locked:true},{pkg:current.package,notes:current.notes,id:proposal.target_id,caption:'Сейчас',locked:true},comparisonReturn);
           });
         }
-      }else if(note.status==='open')row.append(el('small','','После правки Codex передаст вариант на проверку.'));
+      }else if(note.status==='open')row.append(el('small','','После правки помощник сможет предложить вариант на проверку.'));
       if(note.decisions?.length){
         const log=el('details','review-log'),head=el('summary','','Решения по замечанию');log.append(head);
         for(const d of note.decisions){
@@ -139,7 +142,7 @@
     button.disabled=true;
     try{
       apply(await api(current.id,{...current,action:disconnect?'unbind':'bind'}));
-      tell(disconnect?'Холст отключён от Codex. Комментарии сохранены.':'Холст подключён к Codex');
+      tell(disconnect?'Доступ MCP отключён. Комментарии сохранены.':'Холст подключён к MCP');
     }finally{button.disabled=false;}
   });
   document.addEventListener('keydown',e=>{if(picking && e.key==='Escape'){mode(false);trigger.focus();}});

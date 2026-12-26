@@ -109,6 +109,7 @@ def smoke(app, dock):
         home.mkdir()
         env = {"ATLAS_TESTING": "1", "ATLAS_STATE_DIR": str(state),
                "ATLAS_RELAY_BINARY": str(contents / "MacOS/atlas-sync"),
+               "ATLAS_INTERNET_BINARY": str(contents / "MacOS/atlas-internet"),
                "HOME": str(home), "CFFIXED_USER_HOME": str(home), "TMPDIR": str(scratch) + "/",
                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8"}
         probe = build_probe(scratch, assets) if dock else None
@@ -124,6 +125,35 @@ def smoke(app, dock):
                             "Invalid packaged resource: " + name)
                     images.append(data)
                 require(images[0] != images[1], "Identical light and dark resources")
+            post = lambda action, **args: json.loads(request(origin, "/api/team", {"action": action, **args}))
+            # The packaged CLI and MCP share a task grant but never the full library.
+            board = "test-task"
+            package = dict(schema=1, key=board, name="Sample", files={"a.html":"<p>Preview</p>"},
+                           screens=[dict(id="a",file="a.html",title="Review")])
+            request(origin, "/api/items?id="+board, dict(rev=0,value=dict(
+                id=board, title="Sample", kind="board", count=1, time=1, package=package)))
+            post("repo_save",board=board,root="",paths=[],cli=True,mcp=True)
+            task = post("tool_issue",board=board,anchor={"id":"a"},channel="cli",text="Inspect preview")
+            tool = task["launcher"]
+            require(len(tool)==2 and Path(tool[0]).resolve()==(contents / "MacOS/atlas-host").resolve()
+                    and tool[1]=="tools","Unexpected task executable")
+            grant = dict(env,ATLAS_TASK_TOKEN=task["token"])
+            def invoke(args, data=b''):
+                return subprocess.run([*tool,*args],input=data,env=grant,cwd=scratch,
+                                      capture_output=True,check=True,timeout=12).stdout
+            require(json.loads(invoke(["context"]))["screens"][0]["id"]=="a","CLI context unavailable")
+            invoke(["claim"])
+            invoke(["complete"],b"Review ready")
+            init = dict(jsonrpc="2.0",method="initialize",id=1,params={"protocolVersion":"2025-11-25",
+                        "capabilities":{},"clientInfo":{"name":"AtlasSmoke","version":"1"}})
+            answer = json.loads(invoke(["mcp"],(json.dumps(init)+"\n").encode()))
+            require(answer["result"]["serverInfo"]["name"]=="atlas-team-tools","MCP initialization failed")
+            network = post("settings")["internet"]
+            require(network["available"] and not network["enabled"], "Invalid initial networking state")
+            post("internet_start", host=True, consent=True)
+            require(post("settings")["internet"].get("test_port"), "Missing isolated internet helper")
+            post("internet_stop")
+            require(not post("settings")["internet"]["running"], "Networking helper did not stop")
             if probe:
                 subprocess.run([probe, origin], env=env, cwd=scratch, check=True, timeout=50)
         for filename in ("library.sqlite3", "library-data.js", "Local/workspace/screens.json"):

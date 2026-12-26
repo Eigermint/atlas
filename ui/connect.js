@@ -1,6 +1,8 @@
 'use strict';
 
 window.atlasConnect = (() => {
+  const internet=window.atlasPreferences.internet;
+  const endpoint=url=>internet.isInternet(url)?internet.name(url):literal(new URL(url).host);
   const roles={owner:'Владелец',editor:'Редактор',viewer:'Наблюдатель'};
   const api=(action,fields={})=>window.atlasHost.api('team',{action,...fields});
   const refresh=()=>window.dispatchEvent(new Event('atlas-dashboard-refresh'));
@@ -147,7 +149,8 @@ window.atlasConnect = (() => {
     clearTimeout(pollTimer);
     ctx.generation=(ctx.generation||0)+1;
     const info=ctx.data.room,owner=info?.role==='owner';
-    const servers=ctx.data.servers.filter(s=>s.owner&&(!info||s.url===info.server)&&
+    const trial=ctx.data.internet?.available&&(!info||internet.isInternet(info.server));
+    const servers=ctx.data.servers.filter(s=>s.owner&&!s.internet&&!internet.isInternet(s.url)&&(!info||s.url===info.server)&&
       (!s.direct||ctx.data.direct.running&&ctx.data.direct.url===s.url));
     const copies=ctx.data.projects.filter(p=>p.source===ctx.board&&p.role==='owner');
     screen('Пригласить коллегу');
@@ -156,7 +159,10 @@ window.atlasConnect = (() => {
       const label=el('strong','','Общая копия уже есть');
       content.append(group('ac-existing',group('ac-copy',label,literal(copy.title)),existing));
     }
-    if(!servers.length){
+    if(!servers.length&&!trial){
+      if(internet.isInternet(info?.server)){
+        content.append(note('Для пробной связи нужен комплект Атласа с модулем интернет-соединения.'));return;
+      }
       content.append(el('h3','','Выберите способ обмена'),note('Личный проект останется на этом Mac. Для приглашения нужен подключённый сервер или прямая связь.'),
         item('Свой сервер',button('Настроить сервер',()=>settings('servers')),'Копия обновится, даже если вы работаете в разное время.'),
         item('Напрямую между Mac',button('Настроить связь',()=>settings('direct')),'Оба устройства должны быть доступны в частной сети.'));
@@ -182,22 +188,51 @@ window.atlasConnect = (() => {
     const permission=note('');
     role.onchange=()=>{permission.textContent=role.value==='viewer'?'Только просмотр общей копии.':'Можно обсуждать и создавать варианты. Доступ к коду и запуск помощников настраиваются отдельно.';};
     role.onchange();
-    const server=literal(picker(servers.map(s=>[s.url,new URL(s.url).host])));
+    const server=picker(servers.map(s=>[s.url,new URL(s.url).host]));
+    for(const option of server.options)literal(option);
+    if(trial)server.add(new Option(internet.label,'internet',true,true),0);
     if(servers.some(s=>s.url===ctx.service))server.value=ctx.service;
-    const mode=note('');
-    server.onchange=()=>{
-      mode.textContent=servers.find(s=>s.url===server.value).direct?'Прямая связь между Mac. Оба устройства должны быть в сети.':'Обмен через подключённую службу.';
-    };
-    server.onchange();
-    content.append(item('Роль',role),permission,item('Служба проекта',server),mode,
-      notice('Ссылка действует 15 минут и предназначена для одного Mac. Вы откроете доступ только после сверки четырёх слов.'));
-    footer.append(button('Отмена',()=>dialog.close()),primary(owner?'Обновить ссылку':'Создать ссылку',async()=>{
+    const mode=group('ac-mode');
+    const lifetime=notice('Ссылка действует 15 минут и предназначена для одного Mac. Вы откроете доступ только после сверки четырёх слов.');
+    const share=primary(owner?'Обновить ссылку':'Создать ссылку',async()=>{
+      const url=server.value==='internet'?ctx.data.internet?.url:server.value;
+      if(!url||share.hidden)return;
       message('Готовим приглашение…');
-      const result=await api('share',{board:ctx.board,path:ctx.path,server:server.value,role:role.value,
+      const result=await api('share',{board:ctx.board,path:ctx.path,server:url,role:role.value,
         include_comments:comments.field.checked,include_notes:notes.field.checked,include_history:history.field.checked});
       ctx.link=result.link;ctx.board=result.board;ctx.path=result.path;
       ctx.roomKey='';refresh();await track(ctx);
-    }));
+    });
+    const start=primary('Разрешить связь через iroh',async()=>{
+      if(server.value!=='internet'||start.hidden)return;
+      message('Запускаем пробную связь…');
+      const result=await api('internet_start',{consent:true,host:true});
+      ctx.data=await api('settings',{board:ctx.board});
+      if(!result.url||ctx.data.internet?.url!==result.url||!ctx.data.internet.running)throw Error('Не удалось запустить канал. Проверьте настройки связи.');
+      refresh();server.onchange();message('Канал запущен. Проверьте состав и роль перед созданием ссылки.');
+    });
+    server.onchange=()=>{
+      const online=server.value==='internet',state=ctx.data.internet;
+      const running=state?.running&&state.enabled&&state.url;
+      share.hidden=lifetime.hidden=online&&!running;start.hidden=!share.hidden;
+      mode.replaceChildren();message();
+      if(!online){
+        const direct=servers.find(s=>s.url===server.value)?.direct;
+        mode.append(note(direct?'Прямая связь между Mac. Оба устройства должны быть в сети.':'Обмен через подключённую службу.'));
+        return;
+      }
+      if(running)mode.append(item('ID владельца',literal(internet.ownerId(state.url))),note('Пробная связь через iroh разрешена. Оба Mac должны быть в сети.'));
+      else mode.append(internet.notice());
+      if(!owner){
+        const routes=group('ac-routes');
+        if(!servers.some(s=>!s.direct))routes.append(button('Настроить сервер',()=>settings('servers')));
+        if(!servers.some(s=>s.direct))routes.append(button('Частная сеть',()=>settings('direct')));
+        if(routes.childElementCount)mode.append(routes);
+      }
+    };
+    server.onchange();
+    content.append(item('Служба проекта',server),mode,item('Роль',role),permission,lifetime);
+    footer.append(button('Отмена',()=>dialog.close()),start,share);
   }
   function enterInvitation(ctx){
     const label=el('label','ac-field','Ссылка из сообщения');
@@ -212,18 +247,24 @@ window.atlasConnect = (() => {
     let info;
     try{info=await api('peek',{link});}
     catch(error){enterInvitation(ctx);throw error;}
-    const url=new URL(info.url),known=ctx.data.servers.some(s=>s.url===info.url);
-    const confirmation=checkbox('Я сверил адрес сервера с владельцем');
-    screen('Войти по приглашению',el('h3','','Проверьте адрес и роль'),
-      item('Сервер проекта',literal(url.host)),item('Ваша роль',roles[info.role]),
-      note('Название и содержимое проекта появятся после подтверждения вашего Mac владельцем. Доступ к другим проектам останется прежним.'),
-      hint(known?'Убедитесь, что владелец прислал приглашение именно на этот сервер.':'Первое подключение к этому серверу. Сверьте домен с владельцем по другому каналу.'),
-      confirmation.label);
-    const join=primary('Подключиться и сверить',async()=>{
+    const trial=internet.isInternet(info.url),known=ctx.data.servers.some(s=>s.url===info.url);
+    if(trial&&!ctx.data.internet?.available){
+      screen('Войти по приглашению',hint('Для пробной связи нужен комплект Атласа с модулем интернет-соединения.'));
+      footer.append(button('Другая ссылка',()=>enterInvitation(ctx)));return;
+    }
+    const confirmation=checkbox(trial?'Я согласен на пробную связь через iroh':'Я сверил адрес сервера с владельцем');
+    screen('Войти по приглашению',el('h3','',trial?'Проверьте приглашение через интернет':'Проверьте адрес и роль'),
+      trial?item('ID владельца',literal(internet.ownerId(info.url))):item('Сервер проекта',endpoint(info.url)),
+      item('Ваша роль',roles[info.role]),
+      note('Название и содержимое проекта появятся после подтверждения вашего Mac владельцем. Доступ к другим проектам останется прежним.'));
+    if(trial)content.append(internet.notice());
+    else content.append(hint(known?'Убедитесь, что владелец прислал приглашение именно на этот сервер.':'Первое подключение к этому серверу. Сверьте домен с владельцем по другому каналу.'));
+    content.append(confirmation.label);
+    const join=primary(trial?'Разрешить и подключиться':'Подключиться и сверить',async()=>{
       if(!confirmation.field.checked)return;
       message('Отправляем запрос владельцу…');
       let result;
-      try{result=await api('join',{link});}
+      try{result=await api('join',trial?{link,consent:true}:{link});}
       catch(error){
         confirmation.field.checked=false;join.disabled=true;
         content.append(hint('Если ссылка уже использована, отозвана или истекла, запросите новую у владельца.'));
@@ -256,7 +297,7 @@ window.atlasConnect = (() => {
     screen(owner?'Подтвердите новый Mac':'Сверьте устройства',el('h3','','Сверьте четыре слова с коллегой'),
       note('Сравните слова по телефону или при личной встрече. Если они отличаются, отклоните запрос.'),
       literal(group('ac-words',...words.map(text=>el('strong','',text)))),
-      item('Служба проекта',literal(new URL(room.server).host)),
+      item('Служба проекта',endpoint(room.server)),
       item(owner?'Роль коллеги':'Ваша роль',roles[owner?room.peer_role:room.role]));
     if(owner){
       content.append(item('Общий проект',literal(projectName(ctx)||'—')),
@@ -281,7 +322,8 @@ window.atlasConnect = (() => {
     await api('reject',{board:ctx.board});ctx.link='';refresh();await track(ctx);
   }
   function connectionMap(ctx,room){
-    const local=el('span','','Этот Mac'),host=literal(new URL(room.server).host);
+    const trial=internet.isInternet(room.server);
+    const local=el('span','','Этот Mac'),host=literal(trial?internet.ownerId(room.server):new URL(room.server).host);
     const peer=room.peer_name&&room.peer_name!=='Этот Mac'?literal(room.peer_name):el('span','','Второй Mac');
     const direct=ctx.data.servers.some(s=>s.url===room.server&&s.direct);
     function point(type,name,description){
@@ -289,7 +331,7 @@ window.atlasConnect = (() => {
       return group('ac-point',icon,name,note(description));
     }
     const map=group('ac-route',point('screen',local,roles[room.role]),
-      point('server',host,direct?'Прямая связь':'Служба проекта'),
+      point('server',host,trial?'Через интернет':direct?'Прямая связь':'Служба проекта'),
       point('screen',peer,room.presence?'Недавняя активность на доске':roles[room.peer_role]||'Участник'));
     map.classList.toggle('ac-connected',room.connection==='online');
     map.classList.toggle('ac-present',!!room.presence&&room.connection==='online');
@@ -300,7 +342,7 @@ window.atlasConnect = (() => {
     const owner=room.role==='owner',name=projectName(ctx);
     if(!room.pending&&room.state==='invited'&&owner){
       screen('Приглашение',el('h3','','Ждём подключения коллеги'),item('Общая копия',literal(name||'—')),
-        item('Роль коллеги',roles[room.peer_role]),item('Служба проекта',literal(new URL(room.server).host)),
+        item('Роль коллеги',roles[room.peer_role]),item('Служба проекта',endpoint(room.server)),
         note('Когда коллега откроет ссылку, сверьте четыре слова. Исходный проект остался на этом Mac.'));
       footer.append(button('Отменить приглашение',()=>cancelInvitation(ctx),'ac-danger'));
       if(ctx.link)linkField(ctx);
@@ -328,13 +370,15 @@ window.atlasConnect = (() => {
     screen('Обмен данными',el('h3','',state[room.connection]||'Проверяем соединение'),
       item('Общая копия',literal(name||'—')),connectionMap(ctx,room),
       item('Изменений в очереди',room.queued));
+    const trial=internet.isInternet(room.server);
     if(!connected){
       if(room.error)content.append(hint(room.error));
-      content.append(note('Изменения хранятся на этом Mac. После восстановления связи обмен продолжится автоматически.'));
+      content.append(note(trial?'Для обмена откройте Атлас на обоих Mac и разрешите пробную связь.':'Изменения хранятся на этом Mac. После восстановления связи обмен продолжится автоматически.'));
     }
     else content.append(notice(room.queued?'Передаём сохранённые изменения.':'Очередь пуста. Получение данных службой не подтверждает, что коллега их уже просмотрел.'));
     if(owner)footer.append(button('Участники и доступ',()=>settings('devices')));
-    footer.append(button('Проверить связь',async()=>{
+    if(trial)footer.append(button('Через интернет',()=>settings('internet')));
+    else footer.append(button('Проверить связь',async()=>{
       message('Проверяем связь…');
       const result=await api('server_check',{url:room.server});
       if(!result.ok)throw Error('Не удалось подтвердить связь со службой.');

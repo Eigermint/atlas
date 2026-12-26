@@ -81,6 +81,63 @@ class Jobs(unittest.TestCase):
         self.assertEqual(len(self.service.calls),5)
         self.assertEqual(len([v for v in s['feed'] if v['kind']=='answer']),2)
 
+    def test_preview_scopes_consent_to_one_joint_answer(self):
+        for model in self.models:self.permit(model,reply='ask')
+        opts=dict(board=self.board,anchor={'id':'one'},models=self.models,text='Check address',mode='consensus')
+        preview=self.api('preview',**opts)
+        with self.assertRaises(HTTPError):self.api('ask',confirmed=True,**opts)
+        with self.assertRaises(HTTPError):
+            self.api('ask',confirmed=True,version=preview['version'],**{**opts,'text':'Changed'})
+        self.api('ask',confirmed=True,version=preview['version'],**opts)
+        self.wait(lambda s:any(e['kind']=='consensus' for e in s['feed']))
+        self.assertEqual(len(self.service.calls),5)
+        self.ask()
+        self.wait(lambda s:any(j['state']=='permission' for j in s['jobs']))
+        self.assertEqual(len(self.service.calls),5)
+
+    def test_neighbors_attachments_and_revocation(self):
+        opts=dict(board=self.board,anchor={'id':'one'},models=self.models,text='Check address',mode='both')
+        preview=self.api('preview',**opts)
+        self.assertEqual([s['id'] for s in preview['context']['screens']],['one'])
+        file={'name':'brief.md','text':'  ## Project\n2026\n'}
+        self.permit(self.models[0],neighbors=True,attachments=True)
+        for option in ({'neighbors':True},{'attachment':file}):
+            with self.assertRaises(HTTPError):self.api('preview',**opts,**option)
+        self.permit(self.models[1],neighbors=True,attachments=True,reply='ask')
+        for bad in ({'name':'../private.md','text':'hi'},{'name':'x.json','text':'я'*35000},
+                    {'name':'x.txt','text':'a\x00b'},{'name':'.env','text':'no'}):
+            with self.assertRaises(HTTPError):self.api('preview',**opts,attachment=bad)
+        opts.update(neighbors=True,attachment=file)
+        preview=self.api('preview',**opts)
+        self.assertEqual(preview['context']['neighbors'],['two'])
+        self.assertEqual(preview['context']['attachment'],file)
+        self.assertEqual(self.service.calls,[])
+        with self.assertRaises(HTTPError):
+            self.api('ask',version=preview['version'],**{**opts,'attachment':{**file,'text':'Changed'}})
+        self.api('ask',version=preview['version'],**opts)
+        self.wait(lambda s:len(s['jobs'])==2 and {j['state'] for j in s['jobs']}=={'permission','completed'})
+        self.permit(self.models[1],neighbors=True,attachments=False)
+        self.wait(lambda s:any(j['state']=='declined' for j in s['jobs']))
+        self.assertEqual(len(self.service.calls),1)
+        self.assertIn('brief.md',self.service.calls[0]['messages'][0]['content'])
+
+    def test_auto_participation_is_scoped_and_limited(self):
+        send=lambda **kw:self.api('message',board=self.board,text='Can we revise this?',**kw)['id']
+        first=send()
+        opts=dict(board=self.board,thread=first,models=self.models[:1],limit=1,delay=5,language='en')
+        self.api('auto',enabled=True,**opts)
+        send()
+        send(thread=first)
+        send(thread=first)
+        self.wait(lambda s:any(j['state']=='completed' for j in s['jobs']))
+        self.assertEqual(len(self.service.calls),1)
+        self.assertIn('Reply in English.',self.service.calls[0]['messages'][0]['content'])
+        self.assertFalse(self.api('settings',board=self.board,thread=first)['auto']['enabled'])
+        self.api('auto',enabled=True,**opts)
+        send(thread=first)
+        self.api('auto',enabled=False,**opts)
+        self.assertEqual(len(self.service.calls),1)
+
     def test_disagree(self):
         self.service.disagree=True
         self.ask(both=True)
@@ -125,7 +182,7 @@ class Jobs(unittest.TestCase):
         self.api('repo_save',board=self.board,root='',paths=[],cli=True)
         ticket=self.api('tool_issue',board=self.board,anchor={'id':'one'},channel='cli',text='Уточнить',propose=True)
         def run(*args,body='',success=True):
-            cmd=[sys.executable,'-I',ROOT/'team_tools.py',*args]
+            cmd=[*ticket['launcher'],*args]
             r=subprocess.run(cmd,input=body,text=True,capture_output=True,env={**os.environ,
                     'ATLAS_STATE_DIR':str(self.client.path),'ATLAS_TASK_TOKEN':ticket['token']})
             self.assertEqual(r.returncode==0,success,r.stderr)
@@ -140,6 +197,27 @@ class Jobs(unittest.TestCase):
         run('complete',body='Готово')
         run('context',success=False)
         self.assertEqual(len(self.client.api('items')[0]['package']['screens']),3)
+
+
+class Lease(unittest.TestCase):
+    def test_renewal_and_lost_lease(self):
+        from unittest.mock import Mock,patch
+        sys.path.insert(0,str(ROOT/'macOS'))
+        import team_executor as ex
+        for fail in (True,False):
+            signal=threading.Event()
+            def renewed(*args,**kwargs):
+                signal.set()
+                if fail:raise ex.transport.RelayError('wrong_lease')
+            def waiting(*args):
+                self.assertTrue(signal.wait(3))
+                return 'done'
+            endpoint=Mock()
+            endpoint.call.side_effect=renewed
+            with patch.object(ex.providers,'ask',waiting):
+                result=ex.ask_with_lease((endpoint,{}),None,None,None,None,None,interval=.01)
+            self.assertEqual(result,('done',fail))
+            self.assertEqual(endpoint.call.call_count,1 if fail else 2)
 
 
 if __name__=='__main__':unittest.main()

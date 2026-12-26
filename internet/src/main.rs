@@ -1,0 +1,335 @@
+use std::{
+    io::{self, BufRead, Read, Write},
+    net::{Ipv4Addr, SocketAddr},
+    num::NonZeroU16,
+    process::ExitCode,
+    str::FromStr,
+    sync::Arc,
+    time::Duration,
+};
+
+use iroh::{
+    Endpoint, EndpointAddr, EndpointId, SecretKey,
+    endpoint::{
+        Connection, NetReportConfig, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream,
+        presets,
+    },
+};
+use serde::{Deserialize, Deserializer, de::Error};
+use serde_json::json;
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::{Mutex, Semaphore, oneshot},
+    task::JoinSet,
+    time::timeout,
+};
+use zeroize::Zeroizing;
+
+const ALPN: &[u8] = b"atlas/sync-tls/1";
+const SETUP: Duration = Duration::from_secs(12);
+const MAX_PEERS: usize = 16;
+const MAX_STREAMS: usize = 64;
+const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
+
+#[derive(Deserialize)]
+#[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
+enum Config {
+    Host {
+        #[serde(deserialize_with = "hex_key")]
+        secret: SecretKey,
+        port: NonZeroU16,
+        #[serde(default)]
+        test: bool,
+    },
+    Guest {
+        #[serde(deserialize_with = "hex_key")]
+        peer: EndpointId,
+        #[serde(default)]
+        test: bool,
+        test_port: Option<NonZeroU16>,
+    },
+}
+
+fn hex_key<'de, D: Deserializer<'de>, K: FromStr>(input: D) -> Result<K, D::Error> {
+    let value = <&str>::deserialize(input)?;
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return Err(D::Error::custom("invalid key"));
+    }
+    value.parse().map_err(|_| D::Error::custom("invalid key"))
+}
+
+fn config() -> Option<Config> {
+    let mut line = Zeroizing::new(Vec::new());
+    io::stdin()
+        .lock()
+        .take(1025)
+        .read_until(b'\n', &mut line)
+        .ok()?;
+    if line.len() > 1024 || line.last() != Some(&b'\n') {
+        return None;
+    }
+    serde_json::from_slice(&line).ok()
+}
+
+enum Route {
+    Host(SocketAddr),
+    Guest(TcpListener, EndpointAddr),
+}
+
+async fn start(config: Config) -> Option<(Endpoint, Route, serde_json::Value)> {
+    let (test, key, route) = match config {
+        Config::Host { secret, port, test } => {
+            (test, Some(secret), Route::Host((LOCAL, port.get()).into()))
+        }
+        Config::Guest {
+            peer,
+            test,
+            test_port,
+        } => {
+            if test != test_port.is_some() {
+                return None;
+            }
+            let mut addr = EndpointAddr::new(peer);
+            if let Some(port) = test_port {
+                addr = addr.with_ip_addr((LOCAL, port.get()).into());
+            }
+            let listener = TcpListener::bind((LOCAL, 0)).await.ok()?;
+            (test, None, Route::Guest(listener, addr))
+        }
+    };
+    let mut builder = if test {
+        Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr(SocketAddr::from((LOCAL, 0)))
+            .ok()?
+            .net_report_config(NetReportConfig::minimal())
+    } else {
+        Endpoint::builder(presets::N0)
+    };
+    let mut transport = QuicTransportConfig::builder().max_concurrent_uni_streams(0u32.into());
+    if let Some(secret) = key {
+        builder = builder.secret_key(secret).alpns(vec![ALPN.to_vec()]);
+        transport = transport.max_concurrent_bidi_streams((MAX_STREAMS as u32).into());
+    } else {
+        transport = transport.max_concurrent_bidi_streams(0u32.into());
+    }
+    let endpoint = builder
+        .portmapper_config(PortmapperConfig::Disabled)
+        .transport_config(transport.build())
+        .bind()
+        .await
+        .ok()?;
+    let mut ready = match &route {
+        Route::Host(_) => json!({"id": endpoint.id().to_string()}),
+        Route::Guest(socket, _) => json!({"port": socket.local_addr().ok()?.port()}),
+    };
+    if test {
+        let sockets = endpoint.bound_sockets();
+        let [socket] = sockets.as_slice() else {
+            return None;
+        };
+        if socket.ip() != LOCAL {
+            return None;
+        }
+        if matches!(route, Route::Host(_)) {
+            ready["port"] = json!(socket.port());
+        }
+    } else if matches!(route, Route::Host(_)) {
+        endpoint.online().await;
+    }
+    Some((endpoint, route, ready))
+}
+
+type Streams = (SendStream, RecvStream);
+
+async fn forward(mut tcp: TcpStream, (send, receive): Streams) {
+    // Preserve TCP half-closes and let the existing TLS service authenticate the bytes.
+    let mut quic = tokio::io::join(receive, send);
+    let _ = tokio::io::copy_bidirectional(&mut tcp, &mut quic).await;
+}
+
+async fn host_peer(connection: Connection, target: SocketAddr, capacity: Arc<Semaphore>) {
+    if connection.alpn() != ALPN {
+        return;
+    }
+    let mut requests = JoinSet::new();
+    loop {
+        tokio::select! {
+            Some(_) = requests.join_next() => {},
+            streams = connection.accept_bi() => {
+                let Ok(streams) = streams else { break };
+                let Ok(slot) = capacity.clone().try_acquire_owned() else { continue };
+                requests.spawn(async move {
+                    let _slot = slot;
+                    if let Ok(Ok(tcp)) = timeout(SETUP, TcpStream::connect(target)).await {
+                        forward(tcp, streams).await;
+                    }
+                });
+            }
+            _ = tokio::time::sleep(Duration::from_secs(60)), if requests.is_empty() => break,
+        }
+    }
+}
+
+async fn host(endpoint: &Endpoint, target: SocketAddr) {
+    let capacity = Arc::new(Semaphore::new(MAX_STREAMS));
+    let mut peers = JoinSet::new();
+    loop {
+        tokio::select! {
+            Some(_) = peers.join_next() => {},
+            offer = endpoint.accept() => {
+                let Some(offer) = offer else { break };
+                if peers.len() >= MAX_PEERS {
+                    offer.refuse();
+                    continue;
+                }
+                let slots = capacity.clone();
+                peers.spawn(async move {
+                    if let Ok(Ok(conn)) = timeout(SETUP, offer).await {
+                        host_peer(conn, target, slots).await;
+                    }
+                });
+            }
+        }
+    }
+}
+
+struct Remote {
+    peer: EndpointAddr,
+    endpoint: Endpoint,
+    session: Mutex<Option<Connection>>,
+}
+
+impl Remote {
+    async fn stream(&self) -> Option<Streams> {
+        let mut session = self.session.lock().await;
+        if let Some(conn) = session.as_ref()
+            && conn.close_reason().is_none()
+            && let Ok(streams) = conn.open_bi().await
+        {
+            return Some(streams);
+        }
+        // Only retry before handing the stream to the TLS client. Never replay a request.
+        let conn = self.endpoint.connect(self.peer.clone(), ALPN).await.ok()?;
+        let streams = conn.open_bi().await.ok()?;
+        *session = Some(conn);
+        Some(streams)
+    }
+}
+
+async fn guest(endpoint: &Endpoint, socket: TcpListener, peer: EndpointAddr) {
+    let remote = Arc::new(Remote {
+        endpoint: endpoint.clone(),
+        peer,
+        session: Mutex::new(None),
+    });
+    let mut requests = JoinSet::new();
+    loop {
+        tokio::select! {
+            Some(_) = requests.join_next() => {},
+            client = socket.accept(), if requests.len() < MAX_STREAMS => {
+                let Ok((tcp, _)) = client else { break };
+                let remote = remote.clone();
+                requests.spawn(async move {
+                    if let Ok(Some(streams)) = timeout(SETUP, remote.stream()).await {
+                        forward(tcp, streams).await;
+                    }
+                });
+            }
+        }
+    }
+}
+
+async fn run() -> bool {
+    let Some(config) = config() else { return false };
+    let (close, mut closing) = oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+        let _ = close.send(());
+    });
+    let started = tokio::select! {
+        result = timeout(SETUP, start(config)) => result,
+        _ = &mut closing => return true,
+    };
+    let Ok(Some((endpoint, route, ready))) = started else {
+        return false;
+    };
+    if writeln!(io::stdout().lock(), "{ready}").is_err() {
+        return false;
+    }
+    let serving = async {
+        match route {
+            Route::Host(addr) => host(&endpoint, addr).await,
+            Route::Guest(socket, peer) => guest(&endpoint, socket, peer).await,
+        }
+    };
+    let shutdown = tokio::select! {
+        _ = serving => false,
+        _ = closing => true,
+    };
+    let _ = timeout(Duration::from_secs(2), endpoint.close()).await;
+    shutdown
+}
+
+#[tokio::main(worker_threads = 2)]
+async fn main() -> ExitCode {
+    if run().await {
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("Atlas Internet unavailable");
+        ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn fresh_stream_after_quic_disconnect() {
+        let host = Config::Host {
+            secret: SecretKey::generate(),
+            port: NonZeroU16::MIN,
+            test: true,
+        };
+        let (server, _, info) = start(host).await.unwrap();
+        let guest = Config::Guest {
+            peer: server.id(),
+            test: true,
+            test_port: NonZeroU16::new(info["port"].as_u64().unwrap() as u16),
+        };
+        let (endpoint, Route::Guest(_, peer), _) = start(guest).await.unwrap() else {
+            unreachable!()
+        };
+        let remote = Remote {
+            peer,
+            endpoint,
+            session: Mutex::new(None),
+        };
+        for _ in 0..2 {
+            timeout(SETUP, async {
+                let accept = async {
+                    let connection = server.accept().await.unwrap().await.unwrap();
+                    let (_, mut reader) = connection.accept_bi().await.unwrap();
+                    assert_eq!(reader.read_to_end(4).await.unwrap(), b"test");
+                    connection.close(0u32.into(), b"end");
+                };
+                let send = async {
+                    let (mut writer, _) = remote.stream().await.unwrap();
+                    writer.write_all(b"test").await.unwrap();
+                    writer.finish().unwrap();
+                    remote.session.lock().await.as_ref().unwrap().closed().await;
+                };
+                tokio::join!(accept, send);
+            })
+            .await
+            .unwrap();
+        }
+        remote.endpoint.close().await;
+        server.close().await;
+    }
+}

@@ -20,7 +20,7 @@ TOOLS=library_mcp.specs(spec)+[
     spec('edit_screen_variant','Update only a variant on the linked board using its current hash.',{k:TEXT for k in ('board_id','screen_id','expected_sha256','html')},['board_id','screen_id','expected_sha256','html']),
     spec('mark_comment_ready','Mark an open comment on the linked board as ready for human review. Use board_id, note_id and revision from get_review_context. Supply variant_id to select the exact proposed screen and expected_sha256 from read_board_screen.',{k:TEXT for k in ('board_id','note_id','revision','variant_id','expected_sha256','summary')},['board_id','note_id','revision']),
     spec('get_review_context','Read the explicitly linked Atlas board and its element comments, even after the app closes. Optional board_id must match the linked board. File editing tools operate only on the configured workspace.',{'board_id':TEXT}),
-    spec('get_browser_url','Get the local URLs of the Atlas library, examples and Codex workspace. Starts the installed Mac app in the background if necessary.'),
+    spec('get_browser_url','Get the local URLs of the Atlas library, examples and the local workspace. Starts the installed Mac app in the background if necessary.'),
     spec('list_screens','List screen IDs, files, titles, flows and sections.'),
     spec('read_screen','Read a snapshot and its sha256 for an update.',{'id':TEXT},['id']),
     spec('put_screen','Create a snapshot or replace its HTML. Updating requires the sha256 from read_screen. Optional title, flow, section and url update its metadata.',{k:TEXT for k in ('id','html','title','flow','section','url','expected_sha256')},['id','html']),
@@ -31,11 +31,11 @@ TOOLS=library_mcp.specs(spec)+[
 ]
 def sha(text):return hashlib.sha256(text.encode()).hexdigest()
 def tool(name,args):
-    if str(args.get("board_id","")).startswith("shared-"):raise ValueError("Используйте доступ на срок задания.")
     spec_=next((t for t in TOOLS if t['name']==name),None)
     if not spec_:raise ValueError('Unknown tool')
     schema=spec_['inputSchema']
     if not isinstance(args,dict) or not set(schema['required'])<=set(args) or set(args)-set(schema['properties']) or any(k!="screens" and not isinstance(v,str) for k,v in args.items()):raise ValueError('Invalid tool arguments')
+    if str(args.get("board_id","")).startswith("shared-"):raise ValueError("Используйте доступ на срок задания.")
     if name.startswith('library_'):return library_mcp.call(ROOT,name,args)
     actions={'read_board_screen':'read','create_screen_variant':'create','edit_screen_variant':'edit'}
     if name in ('get_review_context','mark_comment_ready') or name in actions:
@@ -66,7 +66,7 @@ def tool(name,args):
                 return {'selected':None,'board_id':args.get('board_id'),'comments':[]}
             db.execute('BEGIN')
             result=reviews.context(db)
-            if args.get('board_id') and args['board_id']!=result['board_id']:raise ValueError('Этот холст не подключён к Codex.')
+            if args.get('board_id') and args['board_id']!=result['board_id']:raise ValueError('Этот холст не подключён к MCP.')
             if result.get('selected') and result['comments']:
                 from macOS import projects
                 projects.annotate(db,ROOT.parent,result,result['selected']['path'])

@@ -12,8 +12,8 @@ import team_settings
 import transport
 import variants
 from team_changes import action_anchor, after_package, path_for, snapshot
-from team_jobs import FINAL, MODES, STEPS, get_job, job_id, model_for
-from team_store import by_event, digest, local, may_edit, now, require, room, text, uid
+from team_jobs import FINAL, MODES, STEPS, attachment, get_job, job_id, model_for
+from team_store import by_event, digest, local, may_edit, now, packed, require, room, text, uid
 
 
 def results(db,board,request,kind):
@@ -49,6 +49,21 @@ def advance(jobs,db,board,request):
             anchor=request['anchor'],revision=version))
 
 
+def validate_context(event):
+    data=event['context']
+    require(isinstance(data,dict) and set(data)<={'messages','decisions','screens','comments','neighbors','attachment'}
+            and len(packed(data))<2<<20,'Неверный контекст задания.')
+    if 'attachment' in data:attachment(data['attachment'])
+    ids=event['anchor'].get('ids',[])
+    more=data.get('neighbors',[])
+    require(isinstance(more,list) and len(more)<=len(ids)*2 and isinstance(data['screens'],list)
+            and [s['id'] for s in data['screens']]==ids+more,'Неверный список экранов.')
+    require(event['task']=='reply' or len(ids)==1,'Выберите один экран.')
+    for item in data['screens']:
+        require(isinstance(item['html'],str) and variants.digest(item['html'])==item['sha256'],
+                'Контекст изменился. Откройте его заново.')
+
+
 def receive(jobs,db,info,e):
     board=info['board']
     kind=e['kind']
@@ -66,6 +81,7 @@ def receive(jobs,db,info,e):
         require(e['mode'] in MODES and len(targets)==MODES[e['mode']]==len(target_map(e)) and
                 isinstance(e['context'],dict) and e['at']<=now()+120000,'Неверный запрос.')
         require(task=='reply' or e['mode']!='consensus','Согласование только для ответов.')
+        validate_context(e)
         mine=jobs.store.actor(db,board)
         for t in targets:
             require(t['executor'] in (mine,info['peer']) and re.fullmatch('[a-f0-9]{32}',t['id']),
@@ -89,7 +105,11 @@ def receive(jobs,db,info,e):
         return
     phase={'answer':'initial','proposal':'initial','summary':'draft','agree':'check'}
     require(phase.get(kind)==job['phase'] and job['model']==e['model'],'Неверный ответ.')
-    if kind=='agree':require(type(e.get('approved')) is bool,'Нет явного решения.')
+    if kind=='agree':
+        draft=results(db,board,request['id'],'summary')
+        require(type(e.get('approved')) is bool and len(draft)==1 and e.get('revision')==digest(draft[0]['text']),
+                'Нет явного решения.')
+    if kind in ('answer','summary','agree'):require(job['task'] in ('reply','tool'),'Неверный ответ.')
     if kind in ('answer','summary','agree'):
         items=results(db,board,request['id'],kind)
         require(len([i for i in items if i['model']==job['model']])==1,'Ответ уже зарегистрирован.')
@@ -170,6 +190,7 @@ def finish(jobs,db,job,request,answer,source,stop):
         selected=request['context']['screens'][0]
         data=variant(jobs.team,db,board,request,selected,parse_body(text_result),job)
     elif job['task']=='code':
+        verify_approval(jobs,db,board,job,request)
         body=json.loads(parse_body(text_result))
         require(isinstance(body,dict) and isinstance(body.get('files'),dict),'Не получены изменения файлов.')
         repo=local(db,'repo:'+board)
@@ -192,6 +213,13 @@ def finish(jobs,db,job,request,answer,source,stop):
     jobs.status(db,job,'completed','Готово',json.dumps(data,ensure_ascii=False))
 
 
+def verify_approval(jobs,db,board,job,request):
+    sid=job['screen']
+    fresh=action_anchor(db,jobs.team.root,board,{'id':sid})
+    require(local(db,'approved:'+board+':'+sid)==request['anchor']['version']==fresh['version'],
+            'Согласуйте текущую версию перед изменением кода.')
+
+
 def reserve(jobs,job):
     board=job['board']
     if job['task']!='code':return None
@@ -207,6 +235,27 @@ def reserve(jobs,job):
     return client,lease
 
 
+def ask_with_lease(lock,model,secret,message,stop,step,interval=30):
+    done=threading.Event()
+    lost=threading.Event()
+    def renew():
+        while not done.wait(interval):
+            try:lock[0].call('lock',**lock[1])
+            except transport.RelayError:
+                lost.set()
+                break
+    worker=threading.Thread(target=renew,daemon=True,name='atlas-lease')
+    worker.start()
+    try:answer=providers.ask(model,secret,message,stop,step)
+    finally:
+        done.set()
+        worker.join()
+    if not lost.is_set():
+        try:lock[0].call('lock',**lock[1])
+        except transport.RelayError:lost.set()
+    return answer,lost.is_set()
+
+
 def execute(jobs,job,stop):
     board=job['board']
     lock=None
@@ -218,10 +267,7 @@ def execute(jobs,job,stop):
             model=model_for(db,job['model'])
             source=None
             if job['task']=='code':
-                sid=job['screen']
-                fresh=action_anchor(db,jobs.team.root,board,{'id':sid})
-                require(local(db,'approved:'+board+':'+sid)==q['anchor']['version']==fresh['version'],
-                        'Согласуйте текущую версию перед изменением кода.')
+                verify_approval(jobs,db,board,job,q)
                 repo=local(db,'repo:'+board)
                 source=sandbox_changes.context(repo['root'],repo['paths'])
             message=prompt(db,job,q,source)
@@ -235,15 +281,15 @@ def execute(jobs,job,stop):
                     check(jobs,db,job,stop)
                     jobs.status(db,job,'running',value)
                 jobs.store.notify()
-        answer=providers.ask(model,secret,message,stop,step)
         if lock:
-            try:lock[0].call('lock',**lock[1])
-            except transport.RelayError:
+            answer,lost=ask_with_lease(lock,model,secret,message,stop,step)
+            if lost:
                 with jobs.store.db() as db:
                     check(jobs,db,job,stop)
                     jobs.status(db,job,'interrupted','Связь прервана. Ответ сохранён на этом Mac без применения.',
                                 json.dumps(dict(unapplied=answer['text'],usage=answer['usage']),ensure_ascii=False))
                 return
+        else:answer=providers.ask(model,secret,message,stop,step)
         with jobs.store.db() as db:finish(jobs,db,job,q,answer,source,stop)
     except (ValueError,TypeError,KeyError,OSError,sqlite3.Error,IndexError) as error:
         with jobs.store.db() as db:

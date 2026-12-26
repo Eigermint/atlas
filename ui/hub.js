@@ -311,7 +311,10 @@ window.createAtlasHub = function (hub) {
       if(item.action==='job'){
         const source=el('small');
         source.append(rawNode('span','',item.label),' · ',item.step);info.append(source);
-      }else info.append(rawNode('small','',item.source));
+      }else{
+        const route=window.atlasPreferences?.internet;
+        info.append(rawNode('small','',route?.isInternet(item.source)?window.atlasLanguage.t('Через интернет')+' · '+route.ownerId(item.source):item.source));
+      }
       b.append(info,icon('next'));result.append(b);
     }
     if(work&&window.atlasHost) {

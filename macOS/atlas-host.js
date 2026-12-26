@@ -32,6 +32,10 @@ window.atlasHost=(()=>{
     const r=await api(route('layouts',key)),v=r.value||{};
     layoutReads.set(key,r.rev);layouts.set(key,structuredClone(v));return v;
   }
+  function moved(a,b){
+    return [...new Set([...Object.keys(a),...Object.keys(b)])].filter(id=>
+      a[id]?.x!==b[id]?.x||a[id]?.y!==b[id]?.y);
+  }
   async function saveLayout(key,v){
     const prior=layouts.get(key)||{}, patch={};
     for(const prop of ['kit','theme','showLinks','selected','flow'])if(prior[prop]!==v[prop])patch[prop]=v[prop];
@@ -39,9 +43,7 @@ window.atlasHost=(()=>{
     for(const key of new Set([...Object.keys(prior.primary||{}),...Object.keys(v.primary||{})]))
       if(prior.primary?.[key]!==v.primary?.[key])(patch.primary??=Object.create(null))[key]=v.primary?.[key]||null;
     const a=prior.positions||{},b=v.positions||{};
-    for(const id of new Set([...Object.keys(a),...Object.keys(b)])){
-      if(a[id]?.x!==b[id]?.x||a[id]?.y!==b[id]?.y)(patch.positions??=Object.create(null))[id]=b[id]||null;
-    }
+    for(const id of moved(a,b))(patch.positions??=Object.create(null))[id]=b[id]||null;
     if(Object.keys(patch).length)await api(route('layouts',key),patch);
     layouts.set(key,structuredClone(v));
     if(workspace&&document.hasFocus())await api('workspace/view',v);
@@ -92,36 +94,47 @@ window.atlasHost=(()=>{
     await syncBoard();
     return result.id;
   }
+  function sharedPositions(prior,incoming){
+    if(!prior)return;
+    const changed=moved(prior.positions||{},incoming);
+    if(!changed.length)return;
+    view=Object.fromEntries(Object.entries(incoming).filter(([,p])=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)));
+    relayout();
+    for(const screen of model)place(screen);
+    prior.positions=structuredClone(view);
+    // Undo must keep remote moves intact, including a return to automatic layout.
+    let newer=view;
+    for(let i=moveHistory.length-1;i>=0;i--){
+      const saved=moveHistory[i].positions;
+      for(const id of changed){
+        if(Object.hasOwn(view,id))Object.defineProperty(saved,id,{value:{...view[id]},enumerable:true,writable:true,configurable:true});
+        else delete saved[id];
+      }
+      if(moved(saved,newer).length)newer=saved;
+      else moveHistory.splice(i,1);
+    }
+    byId('undoLayout').disabled=!moveHistory.length;
+    schedule();
+  }
   let readingLayout=false;
   async function sharedChoices(){
     if(!data || document.hidden || readingLayout || !currentCatalogKey())return;
     const key=localKey+':view:'+data.key;
     readingLayout=true;
     try{
-      await saveQueue;
+      const pending=saveQueue;
+      await pending;
       const before=JSON.stringify(primary),r=await api(route('layouts',key)+'&since='+(layoutReads.get(key)||0));
       if(r.unchanged || key!==localKey+':view:'+data.key || JSON.stringify(primary)!==before)return;
-      if(dragging)return;
-      layoutReads.set(key,r.rev);
-      if(currentCatalogKey().startsWith('shared-')){
-        const next=r.value?.positions||{};
-        const old=layouts.get(key);
-        if(old && JSON.stringify(old.positions||{})!==JSON.stringify(next)){
-          old.positions=structuredClone(next);
-          view=Object.fromEntries(Object.entries(next).filter(([,p])=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)));
-          for(const [id,p] of Object.entries(view)){
-            const card=records.get(id);
-            if(card){card.x=p.x;card.y=p.y;place(card);}
-          }
-          schedule();
-        }
-      }
+      if(dragging||pending!==saveQueue)return;
+      if(currentCatalogKey().startsWith('shared-'))sharedPositions(layouts.get(key),r.value?.positions||{});
       const incoming=r.value?.primary||{};
       if(JSON.stringify(primary)!==JSON.stringify(incoming)){
         primary=Object.assign(Object.create(null),incoming);
         const old=layouts.get(key);if(old)old.primary={...primary};
         variantLabels();for(const pane of comparePanes)pane.go(pane.id,false);
       }
+      layoutReads.set(key,r.rev);
     }finally{readingLayout=false;}
   }
   setInterval(()=>sharedChoices().catch(report),1900);

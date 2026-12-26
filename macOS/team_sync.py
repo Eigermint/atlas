@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import direct
+from internet_link import Internet
 import projects
 import transport
 import variants
@@ -26,10 +27,10 @@ class Sync:
         self.store=team.store
         self.vault=self.store.vault
         self.direct=None
+        self.internet=Internet(self.store)
         self.threads={}
         self.lock=threading.Lock()
         self.status={}
-        self.presence={}
         self.outgoing={}
         self.clients={}
 
@@ -42,6 +43,7 @@ class Sync:
         self.store.stopping.set()
         self.store.notify()
         if self.direct:self.direct.stop()
+        self.internet.close()
 
     def wake(self,board):
         with self.lock:
@@ -61,18 +63,19 @@ class Sync:
             else:
                 require(create,'Сначала подключите сервер.')
                 token=secrets.token_hex(32)
-                client=transport.Relay(url,token,pin or '')
-                require(url==client.url,'Используйте точный адрес без пути.')
+                require(url==transport._origin(url,pin or ''),'Используйте точный адрес без пути.')
                 self.vault.seed(db)
                 db.execute('INSERT INTO team_servers VALUES(?,?,?,0)',(url,pin or '',self.vault.seal(token)))
-            client=self.clients.get((url,pin))
-            if not client:
-                client=transport.Relay(url,token,pin or '')
-                self.clients[(url,pin)]=client
-            return client
+        forwarded=self.internet.route(url) if url.startswith('iroh://') else None
+        key=(url,pin)
+        client=self.clients.get(key)
+        if not client or (forwarded is not None and client._port!=forwarded):
+            client=transport.Relay(url,token,pin or '',forward_port=forwarded)
+            self.clients[key]=client
+        return client
 
     def pair(self,url,code,pin=''):
-        url=transport.Relay(text(url,512).rstrip('/'),secrets.token_hex(32),pin).url
+        url=transport._origin(text(url,512).rstrip('/'),pin)
         client=self.client(url,pin,True)
         with self.store.db() as db:identity=transport.device(self.vault.seed(db))
         client.call('pair',code=text(code,64),device=identity)
@@ -80,6 +83,34 @@ class Sync:
             db.execute('UPDATE team_servers SET owner=1 WHERE url=?',(url,))
         self.store.notify()
         return {'ok':True,'url':url}
+
+    def run_internet(self,args):
+        require(args.get('consent') is True,'Подтвердите использование пробной сети iroh.')
+        self.internet.enable()
+        result={'ok':True}
+        if args.get('host') is True or self.internet.url:
+            endpoint=self.internet.serve()
+            url=endpoint['url']
+            with self.store.db(False) as db:
+                saved=db.execute('SELECT owner FROM team_servers WHERE url=?',(url,)).fetchone()
+            if saved and saved[0]:
+                self.client(url,endpoint['pin']).call('me')
+            else:
+                self.pair(url,self.internet.service.pair(),endpoint['pin'])
+            result['url']=url
+        self.start()
+        self.store.notify()
+        return result
+
+    def stop_internet(self):
+        self.internet.close(pause=True)
+        with self.store.db(False) as db:
+            for bid, in db.execute("SELECT board FROM team_rooms WHERE server LIKE 'iroh://%'"):
+                self.set_status(bid,'offline','Пробный обмен через интернет выключен на этом Mac.')
+                self.store.point(bid)
+                self.outgoing.pop(bid,None)
+        self.store.notify()
+        return {'ok':True}
 
     def run_direct(self,args):
         require(not self.direct,'Прямой обмен уже работает.')
@@ -161,18 +192,25 @@ class Sync:
         return {'link':transport.invite_link(server,project,invite,identity,role,auth['pin']),
                 'board':board,'path':board_url(board)}
 
-    def join(self,raw):
+    def join(self,raw,consent=False):
         data=transport.parse_invite(raw)
         project=data['project']
         board=PREFIX+project
-        client=self.client(data['url'],data['pin'],True)
+        internet=data['url'].startswith('iroh://')
+        require(not internet or consent is True,'Подтвердите использование пробной сети iroh.')
         with self.store.db() as db:
             identity=transport.device(self.vault.seed(db))
             require(identity!=data['owner'],'Ссылка предназначена для другого Mac.')
             existing=room(db,board)
             require(not existing or existing['state'] in ('denied','pending'),'Вы уже подключались к этому проекту.')
-        result=client.call('join',project=project,invite=data['invite'],device=identity)
-        require(result['owner']==data['owner'] and result['role']==data['role'],'Состав приглашения не совпадает.')
+        if internet:self.internet.enable()
+        try:
+            client=self.client(data['url'],data['pin'],True)
+            result=client.call('join',project=project,invite=data['invite'],device=identity)
+            require(result['owner']==data['owner'] and result['role']==data['role'],'Состав приглашения не совпадает.')
+        except (ValueError,OSError):
+            if internet:self.release_guest(data['url'])
+            raise
         with self.store.db() as db:
             db.execute("""INSERT OR REPLACE INTO team_rooms(board,project,server,owner,peer,role,
                        peer_role,invite,state) VALUES(?,?,?,?,?,?,'owner',?,'pending')""",
@@ -180,6 +218,12 @@ class Sync:
         self.wake(board)
         self.store.notify()
         return dict(board=board,words=transport.words(project,data['invite'],data['owner'],identity))
+
+    def release_guest(self,url):
+        if not url.startswith('iroh://'):return
+        with self.store.db(False) as db:
+            active=any(state in LIVE for state, in db.execute('SELECT state FROM team_rooms WHERE server=?',(url,)))
+        if not active:self.internet.forget(url)
 
     def control(self,action,args):
         board=board_id(args)
@@ -233,7 +277,9 @@ class Sync:
             db.execute("UPDATE team_rooms SET state=?,invite=NULL,pending='' WHERE board=?",(state,board))
             db.execute('DELETE FROM team_parts WHERE board=?',(board,))
             save_local(db,'remote-models:'+board,[])
-        self.presence.pop(board,None)
+            info=room(db,board)
+        if info:self.release_guest(info['server'])
+        self.store.point(board)
         self.outgoing.pop(board,None)
         self.store.notify()
 
@@ -331,9 +377,10 @@ class Sync:
         finally:
             db.execute('RELEASE receive_packet')
 
-    def deliver(self,board,client,project):
+    def deliver(self,board,client,project,done):
         changed=False
         for _ in range(32):
+            if done.is_set() or self.store.stopping.is_set():break
             with self.store.db(False) as db:
                 info=room(db,board)
                 packet=db.execute('SELECT op,data FROM team_outbox WHERE board=? ORDER BY seq LIMIT 1',(board,)).fetchone()
@@ -356,44 +403,69 @@ class Sync:
             self.store.notify()
             if response['events'][-1]['seq']>=response['latest']:return
 
+    def sending(self,board,client,current,seed,done,failures):
+        project=current['project']
+        updated=0
+        try:
+            with client.sending():
+                while not done.is_set() and not self.store.stopping.is_set():
+                    with self.store.changed:
+                        self.store.changed.wait_for(lambda:done.is_set() or self.store.stopping.is_set() or
+                            self.store.serial!=updated or board in self.outgoing)
+                        if done.is_set() or self.store.stopping.is_set():return
+                        serial=self.store.serial
+                        cursor=self.outgoing.pop(board,None)
+                    if serial!=updated:
+                        self.deliver(board,client,project,done)
+                        updated=serial
+                    if cursor and time.monotonic()-cursor[0]<2 and not done.is_set():
+                        body=transport.pack_presence(seed,current['peer'],project,current['epoch'],cursor[1])
+                        client.call('presence',project=project,epoch=current['epoch'],body=body)
+        except (ValueError,TypeError,KeyError,AttributeError,sqlite3.Error,OSError,IndexError) as error:
+            failures.append(error)
+
     def connected(self,board,client,project):
         # Subscribe before pulling, so no change can fall into the gap.
         with client.stream(project) as stream:
             self.pull(board,client,project)
             self.set_status(board,'online','')
-            updated=0
-            next_check=time.monotonic()+12
             with self.store.db(False) as db:
                 current=room(db,board)
                 seed=self.vault.seed(db)
-            while not self.store.stopping.is_set():
-                if self.store.serial!=updated:
-                    updated=self.store.serial
-                    self.deliver(board,client,project)
-                payload=self.outgoing.pop(board,None)
-                if payload:
-                    body=transport.pack_presence(seed,current['peer'],project,current['epoch'],payload)
-                    client.call('presence',project=project,epoch=current['epoch'],body=body)
-                try:notification=json.loads(stream.recv(timeout=0.07))
-                except TimeoutError:notification={}
-                kind=notification.get('type')
-                if kind=='presence':
-                    if notification.get('device')==current['peer']:
-                        obj=transport.unpack_presence(seed,current['peer'],project,current['epoch'],notification['body'])
-                        self.presence[board]=(time.monotonic(),obj)
+            done,failures=threading.Event(),[]
+            sender=threading.Thread(target=self.sending,args=(board,client,current,seed,done,failures),
+                                    name='atlas-send',daemon=True)
+            sender.start()
+            try:self.listen(board,client,current,seed,stream,failures)
+            finally:
+                done.set()
+                with self.store.changed:self.store.changed.notify_all()
+                sender.join()
+
+    def listen(self,board,client,current,seed,stream,failures):
+        project=current['project']
+        next_check=time.monotonic()+12
+        while not self.store.stopping.is_set():
+            if failures:raise failures[0]
+            try:notification=json.loads(stream.recv(timeout=.6))
+            except TimeoutError:notification={}
+            kind=notification.get('type')
+            if kind=='presence':
+                if notification.get('device')==current['peer']:
+                    obj=transport.unpack_presence(seed,current['peer'],project,current['epoch'],notification['body'])
+                    self.store.point(board,obj)
+            elif kind=='event':
+                with self.store.db() as db:
+                    info=room(db,board)
+                    if info['state'] not in ('active','receiving'):return
+                    if notification.get('seq')==info['cursor']+1:
+                        self.replay(db,info,notification)
                         self.store.notify()
-                elif kind=='event':
-                    with self.store.db() as db:
-                        info=room(db,board)
-                        if info['state'] not in ('active','receiving'):return
-                        if notification.get('seq')==info['cursor']+1:
-                            self.replay(db,info,notification)
-                            self.store.notify()
-                        elif notification.get('seq',0)>info['cursor']+1:next_check=0
-                if kind=='changed' or next_check<=time.monotonic():
-                    if not self.status_for(board,client,client.call('status',project=project)):return
-                    self.pull(board,client,project)
-                    next_check=time.monotonic()+12
+                    elif notification.get('seq',0)>info['cursor']+1:next_check=0
+            if kind=='changed' or next_check<=time.monotonic():
+                if not self.status_for(board,client,client.call('status',project=project)):return
+                self.pull(board,client,project)
+                next_check=time.monotonic()+12
 
     def set_status(self,board,mode,message):
         value=(mode,message)
@@ -409,6 +481,11 @@ class Sync:
                 with self.store.db(False) as db:
                     info=room(db,board)
                     if not info or info['state'] not in LIVE:return
+                if info['server'].startswith('iroh://') and not self.internet.enabled:
+                    self.set_status(board,'offline','Пробный обмен через интернет выключен на этом Mac.')
+                    with self.store.changed:
+                        self.store.changed.wait_for(lambda:self.store.stopping.is_set() or self.internet.enabled,12)
+                    continue
                 if info['state']=='inviting':
                     if self.store.stopping.wait(.5):return
                     continue

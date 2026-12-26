@@ -1,7 +1,7 @@
 """Подписанные пакеты Атласа, приглашения и соединения с узлом доставки."""
 
 import base64
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -14,6 +14,7 @@ import secrets
 import socket
 import ssl
 import struct
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -271,6 +272,12 @@ def _origin(url, pin):
         host = parts.hostname
         if not host or parts.path not in ("", "/") or parts.netloc.endswith(":") or parts.port == 0:
             raise ValueError
+        if parts.scheme == "iroh":
+            _hex(pin, 64)
+            _hex(host, 64)
+            if not parts.port or url != f"iroh://{host}:{parts.port}":
+                raise ValueError
+            return url
         try:
             address = ip_address(host)
         except ValueError:
@@ -446,12 +453,38 @@ class _Incoming:
 
 
 class Relay:
-    def __init__(self, url: str, token: str, pin: str = ""):
+    def __init__(self, url: str, token: str, pin: str = "", *, forward_port=None):
         _hex(token, 64)
         self.url = _origin(url, pin)
         self._target = urlsplit(self.url)
+        # QUIC routes terminate only at a local Atlas helper. TLS authenticates the
+        # owner's certificate before either the HTTP token or the upgrade is sent.
+        if self._target.scheme == 'iroh':
+            if type(forward_port) is not int or not 1 <= forward_port <= 65535:
+                raise RelayError('invalid_url')
+            self._target = urlsplit(f'https://127.0.0.1:{self._target.port}')
+        elif forward_port is not None:
+            raise RelayError('invalid_url')
+        self._port = forward_port or self._target.port
+        self._channel = threading.local()
         self._auth = {"Authorization": f"Bearer {token}"}
         self._ssl = _tls(self._target.hostname, pin) if self._target.scheme == "https" else None
+
+    def _connection(self):
+        if self._ssl:
+            return http.client.HTTPSConnection(self._target.hostname, self._port, timeout=TIMEOUT, context=self._ssl)
+        return http.client.HTTPConnection(self._target.hostname, self._port, timeout=TIMEOUT)
+
+    @contextmanager
+    def sending(self):
+        # Reuse the TLS session for this sender only. The durable outbox retries
+        # unacknowledged packets if the peer or a proxy closes the idle socket.
+        with closing(self._connection()) as session:
+            self._channel.session = session
+            try:
+                yield
+            finally:
+                del self._channel.session
 
     def call(self, action: str, **kwargs) -> dict:
         try:
@@ -463,11 +496,8 @@ class Relay:
         body = _encode(kwargs)
         if len(body) > MAX_JSON:
             raise RelayError("too_large")
-        host, port = self._target.hostname, self._target.port
-        if self._ssl:
-            client = http.client.HTTPSConnection(host, port, timeout=TIMEOUT, context=self._ssl)
-        else:
-            client = http.client.HTTPConnection(host, port, timeout=TIMEOUT)
+        session = getattr(self._channel, 'session', None)
+        client = session or self._connection()
         client.set_debuglevel(0)
         headers = {**self._auth, "Host": self._target.netloc, "Content-Type": "application/json"}
         try:
@@ -479,13 +509,14 @@ class Relay:
         except (OSError, http.client.HTTPException, ValueError) as exc:
             raise _failure(exc) from None
         finally:
-            client.close()
+            if session is None:
+                client.close()
 
     @contextmanager
     def stream(self, project):
         _hex(project)
         scheme = "wss" if self._ssl else "ws"
-        address = (self._target.hostname, self._target.port or (443 if self._ssl else 80))
+        address = (self._target.hostname, self._port or (443 if self._ssl else 80))
         uri = f"{scheme}://{self._target.netloc}/v1/stream?project={project}"
         sock = None
         try:

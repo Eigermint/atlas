@@ -2,16 +2,19 @@
 import copy
 import json
 import math
+import re
 from pathlib import PurePosixPath
 
 import projects
 import variants
-from team_store import (PREFIX, board_url, digest, get_version, layout_key, local, may_edit,
-                        now, packed, public_snapshot, remember_version, require, room,
+from team_store import (PREFIX, board_url, by_event, digest, layout_key, local, may_edit,
+                        now, packed, remember_version, require, room,
                         save_local, save_package, screen_anchor, store_event, text, uid)
 
 FIELDS = ('name','pages','themes','kits','css')
-MISSING = digest(None)
+RESOLVABLE = ('positions','primary','fields','notes')
+STALE = 'Конфликт устарел. Обновите проект.'
+INVALID = 'Некорректное решение конфликта.'
 
 
 def path_for(board, path=''):
@@ -51,6 +54,33 @@ def patch(old,new):
             'order':list(b) if list(a)!=list(b) else []}
 
 
+def revision_key(board,section,key):
+    return 'edit:'+board+':'+digest([section,key])
+
+
+def enqueue(store,db,board,event,section,keys):
+    # A fresh edit ID distinguishes undo followed by the same value from a replay.
+    event['edit_id']=uid()
+    for key in keys:
+        slot=revision_key(board,section,key)
+        pending=local(db,slot,{}).get('pending')
+        if pending:event.setdefault('supersedes',{})[key]=pending
+        save_local(db,slot,{'edit':event['edit_id']})
+    store.queue(db,board,event)
+
+
+def superseded(db,board,section,event):
+    # A subsequent manual edit supersedes an offline choice about that exact pair.
+    result=set()
+    tags=event.get('supersedes',{})
+    require(isinstance(tags,dict),INVALID)
+    for key,pair in tags.items():
+        require(isinstance(pair,str) and re.fullmatch('[a-f0-9]{64}',pair),INVALID)
+        marker=local(db,revision_key(board,section,key),{})
+        if pair in (marker.get('pending'),marker.get('resolved')):result.add(key)
+    return result
+
+
 def after_package(store,db,board,before,after):
     if not board.startswith(PREFIX):
         return
@@ -58,7 +88,8 @@ def after_package(store,db,board,before,after):
     require(before is not None and after.get('key')==board,'Неизвестный общий проект.')
     projects.checked_snapshot(dict(package=after,title=after.get('name'),layout={},notes={},comments=[]))
     updates=patch(before,after)
-    if any(updates.values()):store.queue(db,board,{'kind':'patch','changes':updates})
+    if any(updates.values()):
+        enqueue(store,db,board,{'kind':'patch','changes':updates},'fields',updates['fields'])
 
 
 def split_conflict(items,files,key,left,right):
@@ -73,23 +104,69 @@ def split_conflict(items,files,key,left,right):
     return name
 
 
-def merge_map(dest,changes,conflicts,section):
+def merge_map(db,board,dest,changes,conflicts,section,replaced=()):
     for key,(old,value) in changes.items():
         prev=dest.get(key)
-        if digest(prev)!=old and prev!=value:
+        if section in RESOLVABLE and key not in replaced and digest(prev)==old:
+            marker=local(db,revision_key(board,section,key),{})
+            if marker.get('pending'):
+                # The displayed provisional value can be the first of several offline edits.
+                prior=issue_for(by_event(db,board,marker['event']),section,key)
+                if prior['theirs']==prev:prev=prior['ours']
+        if digest(prev)!=old and prev!=value and key not in replaced:
             conflicts.append({'section':section,'key':key,'ours':prev,'theirs':value})
             # Keep both candidates in the version history. Both devices display the same provisional choice.
-            if digest(prev)<digest(value):continue
+            if digest(prev)<digest(value):value=prev
         if value is None:dest.pop(key,None)
         else:dest[key]=value
 
 
-def conflict(db,board,who,details):
-    store_event(db,board,dict(kind='conflict',actor=who,name='Атлас',id=uid(),at=now(),
+def conflict(db,board,who,details,identifier=None):
+    store_event(db,board,dict(kind='conflict',actor=who,name='Атлас',id=identifier or uid(),at=now(),
                               text='Совпали изменения. Сравните сохранённые версии.',details=details))
 
 
-def apply_patch(db,root,board,actor,changes):
+def target_revision(pkg,issue):
+    section,key=issue['section'],issue['key']
+    if section=='fields':return digest([section,key])
+    rows=projects.screen_index(pkg)
+    if key not in rows:return None
+    ids={key}
+    if section=='primary':
+        ids.update(s for s in (issue['ours'],issue['theirs']) if s is not None)
+        if any(s not in rows or projects.family(rows,s)!=key for s in ids):return None
+    return digest([(s,rows[s],projects.visual_key(pkg,rows[s])) for s in sorted(ids)])
+
+
+def track_incoming(db,board,actor,section,keys,current,revision,issues,version=None):
+    if revision is not None:
+        require(isinstance(revision,str) and re.fullmatch('[0-9a-f]{32}',revision),INVALID)
+    identifier=uid()
+    by_key={i['key']:i for i in issues if i['section']==section}
+    pkg=variants.record(db,'items',board)['package'] if by_key else None
+    for key in keys:
+        slot=revision_key(board,section,key)
+        state={'edit':revision}
+        issue=by_key.get(key)
+        if issue:
+            previous=local(db,slot,{})
+            own=previous.get('edit')
+            if own and revision:
+                # The two Macs see opposite sides and assign different local feed IDs.
+                versions=sorted([(own,digest(issue['ours'])),(revision,digest(issue['theirs']))])
+                state=dict(edit=own,event=identifier)
+                issue.update(pair=digest([section,key,versions]),expected=digest(current.get(key)),
+                             target=target_revision(pkg,issue))
+                state['pending']=issue['pair']
+            else:issue['stale']=True
+        save_local(db,slot,state)
+    if issues:
+        details={'items':issues}
+        if version:details['version']=version
+        conflict(db,board,actor,details,identifier)
+
+
+def apply_patch(db,root,board,actor,changes,revision=None,replaced=()):
     prior=snapshot(db,root,board)
     pkg=copy.deepcopy(prior['package'])
     current=screen_states(pkg)
@@ -99,8 +176,8 @@ def apply_patch(db,root,board,actor,changes):
             set(changes['fields'])<=set(FIELDS),'Некорректная правка проекта.')
     require(isinstance(changes['order'],list) and all(isinstance(s,str) for s in changes['order']),
             'Неверный порядок экранов.')
-    merge_map(pkg,changes['fields'],conflicts,'fields')
-    merge_map(files,changes['assets'],conflicts,'assets')
+    merge_map(db,board,pkg,changes['fields'],conflicts,'fields',replaced)
+    merge_map(db,board,files,changes['assets'],conflicts,'assets')
     for key,(base,incoming) in changes['screens'].items():
         text(key,512)
         current_item=current.get(key)
@@ -128,10 +205,9 @@ def apply_patch(db,root,board,actor,changes):
         if file in taken and taken[file]!=s['html']:
             raise ValueError('Несколько редакций претендуют на один файл.')
         files[file]=taken[file]=s['html']
-    if conflicts:
-        vid=projects.save_version(db,board,'До объединения изменений','conflict',prior)
-        conflict(db,board,actor,{'items':conflicts,'version':vid})
+    vid=projects.save_version(db,board,'До объединения изменений','conflict',prior) if conflicts else None
     save_package(db,board,pkg)
+    track_incoming(db,board,actor,'fields',changes['fields'],pkg,revision,conflicts,vid)
 
 
 def layout_changed(store,db,board,before,after):
@@ -142,7 +218,7 @@ def layout_changed(store,db,board,before,after):
         if field=='primary':
             require(local(db,'rules:'+board,{}).get('accept','any')=='any',
                     'Для этого проекта нужно согласование. Используйте «Обсудить».')
-        store.queue(db,board,dict(kind='layout',field=field,values=changed))
+        enqueue(store,db,board,dict(kind='layout',field=field,values=changed),field,changed)
 
 
 def record_change(store,db,space,key,before,after):
@@ -157,8 +233,9 @@ def record_change(store,db,space,key,before,after):
         board,sid=json.loads(key)
         if board.startswith(PREFIX):
             info=may_edit(db,board)
-            if info['share_notes']:
-                store.queue(db,board,dict(kind='note',screen=sid,base=digest((before or {}).get('text')),text=after['text']))
+            if info['share_notes'] and (before or {}).get('text')!=after['text']:
+                event=dict(kind='note',screen=sid,base=digest((before or {}).get('text')),text=after['text'])
+                enqueue(store,db,board,event,'notes',[sid])
     if space=='library-meta' and key.startswith(PREFIX) and (before or {}).get('title')!=after.get('title'):
         store.queue(db,key,dict(kind='rename',title=text(after.get('title'),160)))
 
@@ -168,8 +245,8 @@ def apply_layout(db,board,actor,event):
     require(field in ('positions','primary'),'Неверное поле раскладки.')
     if field=='primary':
         if local(db,'rules:'+board,{}).get('accept','any')!='any':
-            conflict(db,board,actor,dict(items=[dict(section='primary',key=key,theirs=value)
-                                                 for key,value in event['values'].items()]))
+            conflict(db,board,actor,dict(items=[dict(section='primary',key=key,theirs=value,blocked=True)
+                                                 for key,(_,value) in event['values'].items()]))
             return
     updates=event['values']
     for sid,(_,v) in updates.items():
@@ -182,15 +259,15 @@ def apply_layout(db,board,actor,event):
     key=layout_key(board)
     layout=variants.record(db,'layouts',key) or {}
     conflicts=[]
-    merge_map(layout.setdefault(field,{}),updates,conflicts,field)
+    merge_map(db,board,layout.setdefault(field,{}),updates,conflicts,field,superseded(db,board,field,event))
     variants.write(db,'layouts',key,layout)
-    if conflicts:conflict(db,board,actor,{'items':conflicts})
+    track_incoming(db,board,actor,field,updates,layout[field],event.get('edit_id'),conflicts)
 
 
 def receive_edit(db,root,board,actor,e):
     kind=e['kind']
     if kind=='patch':
-        apply_patch(db,root,board,actor,e['changes'])
+        apply_patch(db,root,board,actor,e['changes'],e.get('edit_id'),superseded(db,board,'fields',e))
     elif kind=='layout':
         apply_layout(db,board,actor,e)
     elif kind=='note':
@@ -201,10 +278,12 @@ def receive_edit(db,root,board,actor,e):
         old=variants.record(db,'notes',k) or {}
         body=e['text']
         require(isinstance(body,str) and len(body)<=2000000,'Некорректная заметка.')
-        if digest(old.get('text'))!=e['base'] and old.get('text')!=body:
-            conflict(db,board,actor,dict(items=[dict(section='notes',key=sid,ours=old.get('text'),theirs=body)]))
+        conflicts=[]
+        if digest(old.get('text'))!=e['base'] and old.get('text')!=body and sid not in superseded(db,board,'notes',e):
+            conflicts.append(dict(section='notes',key=sid,ours=old.get('text'),theirs=body))
         else:
             variants.write(db,'notes',k,dict(text=body,writer=actor,seq=old.get('seq',0)+1))
+        track_incoming(db,board,actor,'notes',[sid],{sid:old.get('text')},e.get('edit_id'),conflicts)
     elif kind=='rename':
         meta=variants.record(db,'library-meta',board) or {'id':board}
         variants.write(db,'library-meta',board,{**meta,'title':text(e['title'],160)})
@@ -225,6 +304,112 @@ def receive_edit(db,root,board,actor,e):
     return True
 
 
+def issue_for(event,section,key):
+    require(event.get('kind')=='conflict' and section in RESOLVABLE,INVALID)
+    issue=next((i for i in event['details']['items'] if (i['section'],i['key'])==(section,key)),None)
+    require(issue and 'ours' in issue and 'theirs' in issue and not issue.get('blocked'),INVALID)
+    return issue
+
+
+def current_issue(db,board,event,issue,package=None):
+    slot=revision_key(board,issue['section'],issue['key'])
+    if local(db,slot,{}).get('event')!=event['id'] or not issue.get('target'):return False
+    if issue['section']=='primary' and db.execute("""SELECT 1 FROM team_feed
+        WHERE board=? AND kind='rules' AND seq>(SELECT seq FROM team_feed WHERE board=? AND id=?) LIMIT 1""",
+        (board,board,event['id'])).fetchone():return False
+    package=package or variants.record(db,'items',board)['package']
+    return issue['target']==target_revision(package,issue)
+
+
+def conflict_status(db,board,events):
+    info=room(db,board)
+    can_choose=info and info['state']=='active' and info['role'] in ('owner','editor')
+    package=None
+    for event in events:
+        if event['kind']!='conflict':continue
+        for issue in event['details']['items']:
+            section=issue['section']
+            if section not in RESOLVABLE or issue.get('resolved'):continue
+            if not can_choose or section=='primary' and local(db,'rules:'+board,{}).get('accept','any')!='any':
+                issue['blocked']=True
+            if not issue.get('blocked'):
+                if package is None:package=variants.record(db,'items',board)['package']
+                if not current_issue(db,board,event,issue,package):issue['stale']=True
+
+
+def apply_choice(db,board,snap,issue,value,actor):
+    section,key=issue['section'],issue['key']
+    if section=='notes':
+        require(isinstance(value,str) and len(value)<=2000000,'Некорректная заметка.')
+        note=packed([board,key]).decode()
+        old=variants.record(db,'notes',note) or {}
+        variants.write(db,'notes',note,dict(text=value,writer=actor,seq=old.get('seq',0)+1))
+        return
+    fields=section=='fields'
+    dest=snap['package'] if fields else snap['layout'].setdefault(section,{})
+    if value is None:dest.pop(key,None)
+    else:dest[key]=value
+    if fields:
+        require(key in FIELDS and 'name' in dest,INVALID)
+        if key=='pages' and value is not None:
+            require(isinstance(value,list) and all(text(s,160) for s in value),'Некорректный список страниц.')
+        save_package(db,board,dest)
+    else:
+        projects.checked_snapshot(snap)
+        variants.write(db,'layouts',layout_key(board),snap['layout'])
+
+
+def apply_resolution(db,root,board,decision):
+    section,key=decision['section'],text(decision['key'],512)
+    require(section in RESOLVABLE,INVALID)
+    info=may_edit(db,board)
+    require(info and info['state']=='active','Нет права менять этот проект.')
+    if section=='primary':
+        require(local(db,'rules:'+board,{}).get('accept','any')=='any',
+                'Для этого проекта нужно согласование. Используйте «Обсудить».')
+    if section=='notes':require(info['share_notes'],'Обмен заметками выключен.')
+    slot=revision_key(board,section,key)
+    marker=local(db,slot,{})
+    require(marker.get('event'),STALE)
+    event=by_event(db,board,marker['event'])
+    issue=issue_for(event,section,key)
+    require(current_issue(db,board,event,issue) and issue['pair']==decision['pair']
+            and issue['target']==decision['target'],STALE)
+    side=next((s for s in ('ours','theirs') if digest(issue[s])==decision['selected']),None)
+    require(side,INVALID)
+    snap=snapshot(db,root,board)
+    current=(snap['package'] if section=='fields' else snap['notes'] if section=='notes'
+             else snap['layout'].get(section,{})).get(key)
+    require(digest(current)==issue['expected'],STALE)
+    actor=decision['actor']
+    if issue.get('resolved'):
+        require(issue['decider']!=actor,STALE)
+        if issue['resolved']!=side:
+            # Opposite concurrent choices form a new pair. Neither silently wins.
+            fresh=dict(section=section,key=key,ours=current,theirs=issue[side])
+            track_incoming(db,board,actor,section,[key],{key:current},decision['id'],[fresh])
+        return
+    version=projects.save_version(db,board,'До разрешения конфликта','conflict',snap)
+    apply_choice(db,board,snap,issue,issue[side],actor)
+    issue.update(resolved=side,decider=actor,version=version,expected=decision['selected'])
+    db.execute('UPDATE team_feed SET body=? WHERE board=? AND id=?',(packed(event),board,event['id']))
+    save_local(db,slot,{'edit':decision['id'],'event':event['id'],'resolved':issue['pair']})
+
+
+def resolve(team,db,board,args):
+    require(set(args)=={'action','board','id','key','section','field'} and args['field'] in ('ours','theirs'),INVALID)
+    may_edit(db,board)
+    event=by_event(db,board,text(args['id'],32))
+    issue=issue_for(event,args['section'],text(args['key'],512))
+    require(not issue.get('resolved'),'Этот конфликт уже разрешён.')
+    require(current_issue(db,board,event,issue),STALE)
+    decision=team.store.event(db,board,'decision',decision='resolve',text='Конфликт разрешён.',
+                              section=issue['section'],key=issue['key'],pair=issue['pair'],
+                              target=issue['target'],selected=digest(issue[args['field']]))
+    apply_resolution(db,team.root,board,decision)
+    return {'ok':True,'id':decision['id']}
+
+
 def action_anchor(db,root,board,data):
     if not data:return {}
     snap=snapshot(db,root,board)
@@ -243,6 +428,7 @@ def select_primary(db,root,board,anchor):
     key=variants.run(db,root,board,path_for(board),{'action':'package'})[1]
     layout=snap['layout']
     layout.setdefault('primary',{})[parent]=sid
+    if board.startswith(PREFIX):save_local(db,revision_key(board,'primary',parent),{'edit':uid()})
     variants.write(db,'layouts',key,layout)
     projects.save_version(db,board,'Принято · '+str(rows[sid].get('title',sid))[:128],
                           'accepted',{**snap,'layout':layout})

@@ -9,6 +9,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,8 +111,8 @@ class Exchange(unittest.TestCase):
     def wait(self, who, cond):
         return eventually(lambda:who.call('state',board=self.board),cond)
 
-    def share(self, role='editor'):
-        result=self.a.call('share', board=self.left,path='/index.html?item='+self.left,server=self.url,role=role)
+    def share(self, role='editor', **options):
+        result=self.a.call('share', board=self.left,path='/index.html?item='+self.left,server=self.url,role=role,**options)
         self.board = result['board']
         pending=self.b.call('join',link=result['link'])
         self.assertNotEqual(self.board,self.left)
@@ -126,6 +127,24 @@ class Exchange(unittest.TestCase):
         self.assertEqual(len(self.b.api('items')),1)
         self.assertIn('Только для друзей',self.b.api('items')[0]['package']['files']['one.html'])
         return result
+
+    def test_cursor_on_a_separate_channel(self):
+        self.share()
+        ready=lambda s:s['room']['connection']=='online' and not s['room']['queued']
+        self.wait(self.a,ready)
+        other=self.wait(self.b,ready)
+        self.a.call('presence',board=self.board,point={'x':27,'y':31,'page':'First'})
+        result=self.b.call('watch',board=self.board,rev=other['rev'],pointer=0)
+        if not result.get('presence'):
+            result=self.b.call('watch',board=self.board,rev=result['rev'],pointer=0)
+        self.assertEqual(result['presence'],{'x':27,'y':31,'page':'First','name':'Никита'})
+        self.a.call('presence',board=self.board,point={'x':101,'y':39,'page':'First'})
+        again=self.b.call('watch',board=self.board,rev=result['rev'],pointer=result['pointer'])
+        self.assertEqual(again['rev'],result['rev'])
+        self.assertEqual(again['presence']['x'],101)
+        self.assertNotEqual(again['pointer'],result['pointer'])
+        self.assertEqual(self.b.call('state',board=self.board)['feed'],other['feed'])
+        self.assertIsNone(self.b.call('watch',board='shared-'+'0'*32,rev=0)['presence'])
 
     def test_delivery_offline_and_revocation(self):
         invitation=self.share()
@@ -161,6 +180,8 @@ class Exchange(unittest.TestCase):
             self.b.api('items?id='+self.board,source)
         with self.assertRaises(urllib.error.HTTPError):
             self.b.api('review',{'action':'bind','id':self.board,'path':'/index.html?item='+self.board,'title':'Подмена'})
+        with self.assertRaises(urllib.error.HTTPError):
+            self.b.call('resolve',board=self.board,id='a'*32,section='positions',key='one',field='ours')
 
     def test_concurrent_edits(self):
         self.share()
@@ -181,6 +202,179 @@ class Exchange(unittest.TestCase):
         self.assertEqual(merged(self.a),merged(self.b))
 
 
+
+    def layout(self):
+        return 'layouts?id='+quote('atlas-library-view:/index.html:'+self.board+':view:'+self.board)
+
+    def issue(self, client, section, key='one', skip=None, resolved=False):
+        def find():
+            state=client.call('state',board=self.board)
+            for event in reversed(state['feed']):
+                if event['kind']!='conflict' or event['id']==skip:continue
+                for item in event['details']['items']:
+                    if (item['section'],item['key'])==(section,key) and bool(item.get('resolved'))==resolved:
+                        return event['id'],item
+        return eventually(find,bool)
+
+    def choose(self,client,pair,side,**extra):
+        identifier,issue=pair
+        return client.call('resolve',board=self.board,id=identifier,section=issue['section'],
+                           key=issue['key'],field=side,**extra)
+
+    def test_conflicts_converge_without_overwriting_local_camera(self):
+        self.share(include_notes=True)
+        layout=self.layout()
+        note='notes?id='+quote(json.dumps([self.board,'one']))
+        route='items?id='+self.board
+        self.stop()
+        for who,x,name in ((self.a,10,'Автор'),(self.b,20,'Редактор')):
+            who.api(layout,{'positions':{'one':{'x':x,'y':0}},'camera':{'x':x+5,'y':10,'k':2}})
+            who.api(note,dict(rev=0,value=dict(writer=name,seq=1,text='  '+name+'\n')))
+            data=who.api(route)
+            data['value']['package']['name']=data['value']['title']=name
+            who.api(route,data)
+        self.start()
+        for section,key,side in [('positions','one','ours'),('notes','one','theirs'),('fields','name','ours')]:
+            ours=self.issue(self.a,section,key)
+            theirs=self.issue(self.b,section,key)
+            self.assertEqual(ours[1]['ours'],theirs[1]['theirs'])
+            with self.assertRaises(urllib.error.HTTPError):self.choose(self.a,ours,side,value='подмена')
+            self.assertTrue(self.choose(self.a,ours,side)['ok'])
+            self.assertEqual(self.issue(self.b,section,key,resolved=True)[0],theirs[0])
+            with self.assertRaises(urllib.error.HTTPError):self.choose(self.a,ours,side)
+            with self.assertRaises(urllib.error.HTTPError):self.choose(self.b,theirs,side)
+        for client,personal in ((self.a,15),(self.b,25)):
+            view=client.api(layout)['value']
+            self.assertEqual(view['positions']['one'],{'x':10,'y':0})
+            self.assertEqual(view['camera']['x'],personal)
+            self.assertEqual(client.api(note)['value']['text'],'  Редактор\n')
+            self.assertEqual(client.api(route)['value']['package']['name'],'Автор')
+            query=dict(board_id=self.board,path='/index.html?item='+self.board)
+            history=client.api('project',dict(action='list',**query))
+            copies=[h for h in history if h['title']=='До разрешения конфликта']
+            self.assertEqual(len(copies),3)
+            restored=client.api('project',dict(action='restore',version_id=copies[0]['id'],**query))
+            self.assertNotEqual(restored['id'],self.board)
+            self.assertEqual(client.api(route)['value']['package']['name'],'Автор')
+
+    def test_stale_conflict_and_simultaneous_resolutions(self):
+        self.share()
+        layout=self.layout()
+        self.stop()
+        for who,x in ((self.a,10),(self.b,20)):
+            who.api(layout,{'positions':{'one':{'x':x,'y':10},'two':{'x':x,'y':15}}})
+        self.start()
+        ours=self.issue(self.a,'positions')
+        theirs=self.issue(self.b,'positions')
+        stale=self.issue(self.a,'positions','two')
+        self.stop()
+        self.a.api(layout,{'positions':{'two':{'x':55,'y':12}}})
+        with self.assertRaises(urllib.error.HTTPError):self.choose(self.a,stale,'theirs')
+        self.assertEqual(self.a.api(layout)['value']['positions']['two']['x'],55)
+        self.choose(self.a,ours,'ours')
+        self.choose(self.b,theirs,'ours')
+        self.start()
+        fresh=self.issue(self.a,'positions',skip=ours[0])
+        other=self.issue(self.b,'positions',skip=theirs[0])
+        self.assertNotEqual(fresh[0],ours[0])
+        with self.assertRaises(urllib.error.HTTPError):self.choose(self.a,ours,'theirs')
+        self.choose(self.a,fresh,'theirs')
+        self.wait(self.b,lambda state:any(e['id']==other[0] and e['details']['items'][0].get('resolved') for e in state['feed']))
+        for client in (self.a,self.b):
+            self.assertEqual(client.api(layout)['value']['positions']['one'],{'x':20,'y':10})
+
+    def primary_conflict(self):
+        item=self.a.api('items?id='+self.left)
+        pkg=item['value']['package']
+        pkg['screens'].append({'id':'other','file':'other.html','variantOf':'one'})
+        pkg['files']['other.html']='<p>Вариант</p>'
+        self.a.api('items?id='+self.left,item)
+        self.share()
+        self.stop()
+        self.a.api(self.layout(),{'primary':{'one':'one'}})
+        self.b.api(self.layout(),{'primary':{'one':'other'}})
+        self.start()
+        ours=self.issue(self.a,'primary')
+        theirs=self.issue(self.b,'primary')
+        return ours,theirs
+
+    def test_primary_conflict_obeys_current_rules(self):
+        ours,theirs=self.primary_conflict()
+        self.a.call('rules',board=self.board,accept='both',develop='both')
+        self.wait(self.b,lambda state:state['rules']['accept']=='both')
+        for who,pair in ((self.a,ours),(self.b,theirs)):
+            with self.assertRaises(urllib.error.HTTPError):self.choose(who,pair,'theirs')
+            self.assertTrue(self.issue(who,'primary')[1]['blocked'])
+
+    def test_primary_conflict_checks_both_candidate_revisions(self):
+        ours,theirs=self.primary_conflict()
+        item=self.a.api('items?id='+self.board)
+        item['value']['package']['files']['other.html']='<p>Другая редакция</p>'
+        self.a.api('items?id='+self.board,item)
+        eventually(lambda:self.issue(self.b,'primary')[1],lambda value:value.get('stale'))
+        for who,pair in ((self.a,ours),(self.b,theirs)):
+            self.assertTrue(self.issue(who,'primary')[1]['stale'])
+            with self.assertRaises(urllib.error.HTTPError):self.choose(who,pair,'ours')
+
+    def test_primary_choice_reaches_peer(self):
+        ours,theirs=self.primary_conflict()
+        self.choose(self.b,theirs,'ours')
+        self.assertEqual(self.issue(self.a,'primary',resolved=True)[0],ours[0])
+        for who in (self.a,self.b):
+            self.assertEqual(who.api(self.layout())['value']['primary']['one'],'other')
+
+    def test_multiple_offline_moves_keep_the_latest_candidates(self):
+        from macOS.projects import signature
+        self.share()
+        layout=self.layout()
+        first,peer,last=sorted(({'x':x,'y':1} for x in (11,22,33)),key=signature)
+        cursor=self.b.call('state',board=self.board)['room']['cursor']
+        self.stop()
+        for who,point in ((self.a,first),(self.a,last),(self.b,peer)):
+            who.api(layout,{'positions':{'one':point}})
+        self.start()
+        for who in (self.a,self.b):
+            self.wait(who,lambda state:state['room']['cursor']>=cursor+3)
+        ours=self.issue(self.a,'positions')
+        theirs=self.issue(self.b,'positions')
+        self.assertEqual((ours[1]['ours'],ours[1]['theirs']),(last,peer))
+        self.assertEqual((theirs[1]['ours'],theirs[1]['theirs']),(peer,last))
+        self.assertFalse(theirs[1].get('stale'))
+        self.choose(self.b,theirs,'theirs')
+        self.issue(self.a,'positions',resolved=True)
+        for who in (self.a,self.b):self.assertEqual(who.api(layout)['value']['positions']['one'],last)
+
+    def test_position_reset_and_stale_peer_choice(self):
+        self.share()
+        layout=self.layout()
+        point={'x':40,'y':70}
+        self.a.api(layout,{'positions':{'one':point,'two':point}})
+        eventually(lambda:self.b.api(layout)['value'],lambda v:v.get('positions',{}).get('one')==point)
+        self.stop()
+        self.a.api(layout,{'positions':{'one':None,'two':{'x':20,'y':10}}})
+        self.b.api(layout,{'positions':{'one':{'x':10,'y':11},'two':{'x':50,'y':90}}})
+        self.start()
+        reset=self.issue(self.b,'positions')
+        other=self.issue(self.b,'positions','two')
+        self.issue(self.a,'positions','two')
+        self.choose(self.b,reset,'theirs')
+        self.issue(self.a,'positions',resolved=True)
+        for who in (self.a,self.b):
+            self.assertNotIn('one',who.api(layout)['value']['positions'])
+        before=self.a.call('state',board=self.board)['room']['cursor']
+        self.stop()
+        newer={'x':99,'y':7}
+        self.a.api(layout,{'positions':{'two':newer}})
+        applied=self.b.api(layout)['value']['positions']['two']
+        self.choose(self.b,other,'theirs' if applied==other[1]['ours'] else 'ours')
+        self.start()
+        for who in (self.a,self.b):
+            state=self.wait(who,lambda s:s['room']['cursor']>=before+2)
+            active=[i for e in state['feed'] if e['kind']=='conflict' for i in e['details']['items']
+                    if not i.get('stale') and not i.get('resolved')]
+            self.assertEqual(active,[])
+            self.assertEqual(who.api(layout)['value']['positions']['two'],newer)
+        self.assertEqual(self.a.api(layout)['value']['positions']['two'],newer)
 
     def test_two_owners_choose_consensus_and_limit_access(self):
         from checks.test_jobs import Model

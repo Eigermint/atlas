@@ -54,13 +54,16 @@ cat > "$resources/ru.lproj/InfoPlist.strings" <<'RU'
 "NSLocalNetworkUsageDescription" = "Прямой обмен с другим Mac в выбранном общем проекте.";
 RU
 CGO_ENABLED=0 go build -C server -mod=readonly -trimpath -buildvcs=false -o "$bin/atlas-sync" ./cmd/atlas-sync
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$stage/rust-target}"
+cargo build --locked --release --manifest-path internet/Cargo.toml
+install -m 755 "$CARGO_TARGET_DIR/release/atlas-internet" "$bin/atlas-internet"
 xcrun --sdk macosx swiftc -swift-version 5 -O -module-cache-path "$stage/module-cache" \
     -target "$(uname -m)-apple-macos14.0" -framework AppKit -framework WebKit -framework UserNotifications \
     "$src/main.swift" -o "$bin/Atlas"
 
 plutil -lint "$bundle/Contents/Info.plist" "$resources"/{en,ru}.lproj/InfoPlist.strings
 find "$bundle/Contents" -type f \( -name '*.dylib' -o -name '*.so' -o -name Python \
-    -o -name Atlas -o -name atlas-host -o -name atlas-sync \) -print0 |
+    -o -name Atlas -o -name atlas-host -o -name atlas-sync -o -name atlas-internet \) -print0 |
     xargs -0 xcrun otool -arch "$(uname -m)" -l |
     awk '
         /^\// {path=$0}
@@ -73,7 +76,8 @@ find "$bundle/Contents" -type f \( -name '*.dylib' -o -name '*.so' -o -name Pyth
         }
         END {if (bad || n<4) exit 1; print "Совместимых заголовков Mach-O:", n}
     '
-for executable in "$bin/atlas-host" "$bin/atlas-sync"; do
+for executable in "$bin/atlas-host" "$bin/atlas-sync" "$bin/atlas-internet"; do
+    xcrun lipo -verify_arch "$(uname -m)" "$executable"
     codesign --force --sign - --timestamp=none "$executable"
 done
 codesign --force --sign - --timestamp=none "$bundle"
@@ -81,4 +85,3 @@ codesign --verify --deep --strict "$bundle"
 if [[ -d "$app" ]]; then mv "$app" "$stage/previous.app"; fi
 mv "$bundle" "$app"
 printf '%s\n' "$app"
-

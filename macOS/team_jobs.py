@@ -53,7 +53,17 @@ def cloud(config):
     return config['kind'] in ('codex','claude') or urlsplit(config.get('url','')).hostname not in ('127.0.0.1','localhost','::1')
 
 
-def context_for(db,root,board,thread,anchor,paths=''):
+def attachment(value):
+    require(isinstance(value,dict) and set(value)=={'name','text'},'Проверьте вложение.')
+    name=text(value['name'],160)
+    body=value['text']
+    require(not re.search(r'[/\\\x00-\x1f]',name) and name.lower().endswith(('.txt','.md','.csv','.json'))
+            and isinstance(body,str) and body.strip() and '\0' not in body and len(body.encode('utf-8'))<=65536,
+            'Выберите текстовый файл UTF-8 до 64 КБ.')
+    return dict(name=name,text=body)
+
+
+def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None):
     entries=feed(db,board)
     messages=[event['text'][:2500] for event in entries if event['kind'] in ('message','answer','consensus')
               and (event.get('thread','')==thread or event['id']==thread)]
@@ -62,13 +72,23 @@ def context_for(db,root,board,thread,anchor,paths=''):
     if anchor:
         snap=snapshot(db,root,board,paths)
         rows=projects.screen_index(snap['package'])
-        for sid in anchor['ids']:
+        ids=list(anchor['ids'])
+        if neighbors:
+            ordered=list(rows)
+            for sid in anchor['ids']:
+                i=ordered.index(sid)
+                for other in ordered[max(i-1,0):i+2]:
+                    if other not in ids and rows[other].get('page')==rows[sid].get('page'):
+                        ids.append(other)
+            result['neighbors']=ids[len(anchor['ids']):]
+        for sid in ids:
             screen=rows[sid]
             source=snap['package']['files'][screen['file']]
             result['screens'].append(dict(id=sid,title=screen.get('title',sid),html=source,
                                           sha256=variants.digest(source)))
         result['comments']=[{'label':item['label'],'text':item['text']} for item in snap['comments']
-                            if item.get('screen_id') in anchor['ids']][-20:]
+                            if item.get('screen_id') in ids][-20:]
+    if file is not None:result['attachment']=attachment(file)
     require(len(packed(result))<2<<20,'Слишком много данных для запроса. Выберите меньше экранов.')
     return result
 
@@ -119,7 +139,7 @@ class Jobs:
 
     def choices(self,db,board):
         mine=[dict(id=m['id'],name=m['name'],model=m['model'],kind=m['kind'],remote=False,
-                   external=cloud(m),actions=['reply','variant','read','write'])
+                   external=cloud(m),actions=team_settings.capabilities(team_settings.policy(db,board,m['id'])))
               for m in local(db,'models',{}).values()]
         return mine+[{**m,'remote':True} for m in team_settings.remote_models(db,board)]
 
@@ -157,13 +177,21 @@ class Jobs:
                     'Сначала согласуйте передачу этой редакции в разработку.')
         thread=text(args.get('thread') or '',64,True)
         if thread:by_event(db,board,thread)
-        context=context_for(db,self.team.root,board,thread,anchor)
+        extra=args.get('neighbors') is True
+        file=args.get('attachment')
+        require(not extra or (anchor and all('neighbors' in m['actions'] for m in models)),
+                'Выберите экран и разрешите соседние экраны для всех выбранных помощников.')
+        require(file is None or all('attachments' in m['actions'] for m in models),
+                'Вложения должны быть разрешены для всех выбранных помощников.')
+        context=context_for(db,self.team.root,board,thread,anchor,neighbors=extra,file=file)
         me=self.store.actor(db,board)
         targets=[dict(id=m['id'],name=m['name'],executor=info['peer'] if m['remote'] else me) for m in models]
         raw=text(args.get('text'),12000)
+        revision=digest([task,mode,raw,targets,thread,anchor,context])
         if args.get('action')=='preview':
-            return dict(context=context,anchor=anchor,targets=models,version=digest(context))
-        if args.get('version'):require(args['version']==digest(context),'Контекст изменился. Откройте его заново.')
+            return dict(context=context,anchor=anchor,targets=models,version=revision)
+        if args.get('version') or args.get('confirmed') or file is not None or extra:
+            require(args.get('version')==revision,'Контекст изменился. Откройте его заново.')
         request=self.store.event(db,board,'ask',task=task,mode=mode,thread=thread,anchor=anchor,
                                  text=raw,targets=targets,context=context,automatic=automatic,
                                  language='en' if args.get('language')=='en' else 'ru')
@@ -193,6 +221,12 @@ class Jobs:
                     self.status(db,job,state,step)
                 elif confirmed and request['actor']==me and request['task']!='code':
                     self.grant(db,job)
+                elif phase!='initial':
+                    # A review may reuse only this model's consent to this particular request.
+                    previous=get_job(db,board,job_id(request['id'],mid,'initial'))
+                    if previous['grant']:
+                        db.execute('UPDATE team_jobs SET grant=? WHERE board=? AND id=?',
+                                   (previous['grant'],board,identifier))
 
     def status(self,db,job,state,step,output=None):
         require(state in STEPS,'Неизвестный шаг.')
@@ -220,7 +254,8 @@ class Jobs:
             try:
                 message=by_event(db,board,item)
                 self.submit(db,board,dict(task='reply',text=message['text'],thread=thread,
-                            anchor=message.get('anchor'),models=config['models'],mode=config['mode']),True)
+                            anchor=message.get('anchor'),models=config['models'],mode=config['mode'],
+                            language=config.get('language','ru')),True)
                 config['limit']-=1
                 config['enabled']=config['limit']>0
                 save_local(db,key,config)
@@ -243,14 +278,20 @@ class Jobs:
                     req=by_event(db,board,job['request'])
                     repo=local(db,'repo:'+board,{}) if job['task']=='code' else {}
                     model=local(db,'models',{}).get(job['model'],{}) if own else {}
-                    return dict(job=display(job),output=json.loads(job['output']) if own and job['output'] else None,
-                                question=req.get('text',''),materials=req.get('context',{}),local_files=repo.get('paths',[]),
+                    steps=[json.loads(row[0]) for row in db.execute("""SELECT body FROM team_feed
+                        WHERE board=? AND kind='job' AND json_extract(CAST(body AS TEXT),'$.job')=? ORDER BY seq""",
+                        (board,job['id']))]
+                    return dict(job=display(job),steps=steps,output=json.loads(job['output']) if own and job['output'] else None,
+                                question=req.get('text',''),mode=req.get('mode'),initiator=req.get('name'),materials=req.get('context',{}),local_files=repo.get('paths',[]),
                                 endpoint=model.get('url') or model.get('kind'),expires=job['expires'])
                 require(own or (action=='cancel' and job['actor']==self.store.actor(db,board)),
                         'Задание выполняется на другом Mac.')
                 if action=='retry':
+                    require(job['task']!='tool','Создайте новое задание для внешнего инструмента.')
                     require(job['state'] in ('expired','cancelled','failed','interrupted','declined'),'Задание ещё активно.')
                     request=by_event(db,board,job['request'])
+                    require(not any(k in request['context'] for k in ('attachment','neighbors')),
+                            'Повторно выберите материалы и проверьте запрос.')
                     result=self.submit(db,board,dict(request,models=[job['model']],mode='single'))
                 elif action=='cancel':
                     require(job['state'] not in FINAL,'Задание уже завершено.')
@@ -279,6 +320,9 @@ class Jobs:
         policy=team_settings.policy(db,board,job['model'])
         if job['actor']!=self.store.actor(db,board):
             require(policy['initiator']=='team','Запуск с другого Mac запрещён.')
+        context=by_event(db,board,job['request'])['context']
+        require('neighbors' not in context or policy['neighbors'],'Включение соседних экранов запрещено.')
+        require('attachment' not in context or policy['attachments'],'Вложения запрещены владельцем.')
         needed=['reply']
         if cloud(cfg):needed.append('external')
         if job['task']=='variant':needed.append('variant')
@@ -301,6 +345,11 @@ class Jobs:
             try:
                 with self.store.db() as db:
                     self.auto(db)
+                    expired=db.execute('SELECT j.* FROM team_keys k JOIN team_jobs j ON j.board=k.board AND j.id=k.job WHERE k.expires<=?',(now(),)).fetchall()
+                    for row in expired:
+                        if row['state'] not in FINAL:self.status(db,dict(row),'expired','Истёк срок запроса.')
+                        db.execute('DELETE FROM team_keys WHERE board=? AND job=?',(row['board'],row['id']))
+                    if expired:self.store.notify()
                     waiting=db.execute("""SELECT j.* FROM team_jobs j LEFT JOIN team_rooms r ON j.board=r.board
                         WHERE j.state IN ('permission','queued','waiting') AND j.task!='tool'
                         AND (r.board IS NULL OR (r.peer!=j.executor AND r.state IN ('active','invited')))
@@ -316,14 +365,17 @@ class Jobs:
             self.status(db,job,'expired','Истёк срок запроса.')
             self.store.notify()
             return
-        if job['state']=='permission':return
         try:
             allowed,_=self.permission(db,job)
+            if job['state']=='permission':return
             if not allowed:
                 self.status(db,job,'permission','Нужно разрешение владельца.')
                 self.store.notify()
                 return
             if job['task']=='code':
+                busy=db.execute("""SELECT 1 FROM team_jobs WHERE board=? AND task='code'
+                          AND screen=? AND state IN ('running','reserved')""",(job['board'],job['screen'])).fetchone()
+                if busy:return
                 info=room(db,job['board'])
                 if info and self.team.sync.status.get(job['board'],('',))[0]!='online':return
             with self.lock:

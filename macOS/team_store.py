@@ -268,6 +268,8 @@ class Store:
         self.vault=Vault(path.parent)
         self.changed=threading.Condition()
         self.serial=1
+        self.points={}
+        self._write=threading.local()
         self.stopping=threading.Event()
         with self.db() as db:
             initialize(db)
@@ -281,19 +283,42 @@ class Store:
         try:
             with db:
                 db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+                if write:self._write.pending=False
                 yield db
+            if write and self._write.pending:
+                del self._write.pending
+                self.notify()
         finally:
+            if write and hasattr(self._write,'pending'):del self._write.pending
             db.close()
 
     def notify(self):
+        # A woken reader must see committed state, including in WAL mode.
+        if hasattr(self._write,'pending'):
+            self._write.pending=True
+            return
         with self.changed:
             self.serial+=1
             self.changed.notify_all()
 
-    def wait(self, after):
+    def point(self, board, value=None):
         with self.changed:
-            self.changed.wait_for(lambda:self.serial!=after or self.stopping.is_set(),12)
-            return {'rev':self.serial}
+            if value is None:self.points.pop(board,None)
+            else:self.points[board]=(time.monotonic(),value)
+            self.changed.notify_all()
+
+    def wait(self,after,board=None,seen=0):
+        shared=isinstance(board,str) and ROOM_ID.fullmatch(board)
+        def cursor():
+            return self.points.get(board,(0,None)) if shared else (0,None)
+        with self.changed:
+            self.changed.wait_for(lambda:self.serial!=after or self.stopping.is_set() or
+                                  (shared and cursor()[0]!=seen),12)
+            result={'rev':self.serial}
+            if shared:
+                at,value=cursor()
+                result.update(pointer=at,presence=value if time.monotonic()-at<10 else None)
+            return result
 
     def actor(self, db, board):
         return transport.device(self.vault.seed(db)) if room(db,board) else local(db,'local-id')

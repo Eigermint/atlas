@@ -3,6 +3,8 @@ import hashlib
 import json
 import re
 import secrets
+import sys
+from pathlib import Path
 
 import variants
 from team_changes import action_anchor
@@ -29,20 +31,26 @@ def issue(jobs,db,action,board,args):
     duration=args.get('minutes',30)
     require(type(duration) is int and 1<=duration<=1440,'Укажите срок от 1 минуты до суток.')
     title=text(args['text'],2000)
-    context=context_for(db,jobs.team.root,board,args.get('thread') or '',anchor)
+    thread=text(args.get('thread') or '',64,True)
+    if thread:require(by_event(db,board,thread)['kind']=='message','Неверное обсуждение.')
+    context=context_for(db,jobs.team.root,board,thread,anchor)
     label=kind.upper()
     token=secrets.token_hex(32)
     raw=uid()
     access=kind+(':variant' if args.get('propose') is True else '')
     expires=now()+duration*60000
     event=jobs.store.event(db,board,'ask',task='tool',mode='single',text=title,
-                           targets=[],context=context,anchor=anchor,thread='',job=raw,label=label)
+                           targets=[],context=context,anchor=anchor,thread=thread,job=raw,label=label)
     actor=event['actor']
     db.execute("""INSERT INTO team_jobs(board,id,request,actor,executor,model,label,task,phase,screen,
                title,state,step,updated,expires) VALUES(?,?,?,?,?,?,?,'tool','initial',?,?,'queued',?,?,?)""",
                (board,raw,event['id'],actor,actor,kind,label,anchor.get('id',''),title,'Ожидает подключения',now(),expires))
     db.execute('INSERT INTO team_keys VALUES(?,?,?,?,?)',(token_id(token),board,raw,expires,access))
-    return {'token':token,'id':raw,'expires':expires}
+    if getattr(sys,'frozen',False):
+        launcher=[sys.executable,'tools']
+    else:
+        launcher=[sys.executable,'-I',str(Path(__file__).resolve().parents[1]/'team_tools.py')]
+    return {'token':token,'id':raw,'expires':expires,'launcher':launcher}
 
 
 def handle(team,header,params):

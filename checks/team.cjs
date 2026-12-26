@@ -90,7 +90,7 @@ async function shot(page,id) {
     await peer.locator('#hub-catalog .libentry').filter({hasText:'Northwind'}).first().waitFor();
     for(const [client,name] of [[a,'Design'],[b,'Review']]){
       const {id}=await client.team('model_save',{config:{kind:'openai',name,model:name,url:'http://127.0.0.1:'+models.address().port+'/v1'}});
-      await client.team('permission',{board,model:id,policy:{initiator:'team',reply:'allow',variant:'allow'}});
+      await client.team('permission',{board,model:id,policy:{initiator:'team',reply:'allow',variant:'allow',attachments:true,neighbors:true}});
     }
     const route='/index.html?item='+board;
     await page.goto(a.origin+route);await peer.goto(b.origin+route);
@@ -113,19 +113,46 @@ async function shot(page,id) {
     await shot(page,'properties');
     await page.locator('#at-chat').click();
     assert.equal(await composer.inputValue(),'Unsent draft');
+    const beforeTheme=()=>page.evaluate(()=>[getComputedStyle(document.getElementById('world')).transform,window.atlasCanvas.selection().id]);
+    const old=await beforeTheme();
+    for(const mode of ['light','dark','system']){
+      await page.locator('select[data-atlas-appearance]').first().selectOption(mode,{force:true});
+      const tone=mode==='light'?'light':'dark';
+      await page.locator('html[data-atlas-color='+tone+']:not(.atlas-theme-change)').waitFor();
+      assert.equal(await composer.inputValue(),'Unsent draft');
+      assert.deepEqual(await beforeTheme(),old);
+      assert.ok(await page.locator('link[rel=icon]').evaluate((n,c)=>n.href.endsWith('atlas-'+c+'.png'),tone));
+    }
+    assert.equal(await peer.locator('html').getAttribute('data-atlas-color'),'light');
     assert.equal(calls.length,0);
     await page.locator('.at-composer .at-line').filter({hasText:'Спросить ИИ'}).click();
     const modal=page.locator('.at-ask');
     await modal.getByLabel('Формат').selectOption('consensus');
     await modal.getByLabel('Вопрос или задание').fill('How should we handle a mismatched address?');
+    await modal.locator('.at-extras summary').click();
+    await modal.locator('.at-extras input[type=checkbox]').check();
+    await modal.locator('input[type=file]').setInputFiles({name:'review.md',mimeType:'text/markdown',buffer:Buffer.from('Check both options.')});
     await button(modal,'Проверить запрос').click();
     await button(modal,'Отправить запрос').waitFor();
+    await modal.locator('.at-brief').getByText('review.md').waitFor();
+    const context=JSON.parse(await modal.locator('.at-source pre').textContent());
+    assert.equal(context.attachment.text,'Check both options.');
+    assert.ok(context.neighbors.length>0);
+    await shot(page,'preview');
     assert.equal(calls.length,0);
     await button(modal,'Отправить запрос').click();
     await peer.getByText('Обе модели согласны').waitFor();
     await page.locator('#at-chat').click();
     await page.getByText('Обе модели согласны').waitFor();
     assert.equal(calls.length,5);
+    await composer.fill('@Review Double-check this.');
+    await composer.press('Enter');
+    await modal.waitFor();
+    assert.equal(await modal.getByLabel('Вопрос или задание').inputValue(),'Double-check this.');
+    assert.match(await modal.locator('.at-picks label:has(input:checked)').innerText(),/Review/);
+    await page.keyboard.press('Escape');
+    assert.equal(calls.length,5);
+    assert.equal(await composer.inputValue(),'@Review Double-check this.');
     await composer.fill('');
     await page.locator('#fit').click();
     await page.locator('#navtoggle').click();
@@ -136,6 +163,9 @@ async function shot(page,id) {
     await page.locator('#at-jobs').click();
     await page.locator('.at-feed .at-job').first().waitFor();
     await shot(page,'jobs');
+    await page.locator('.at-feed .at-job').first().click();
+    await page.locator('.at-log li').first().waitFor();
+    await page.keyboard.press('Escape');
     await page.locator('#libraryHome').click();
     await page.locator('#hub-home h1').waitFor();
     await shot(page,'studio');

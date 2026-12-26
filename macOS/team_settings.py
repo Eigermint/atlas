@@ -32,11 +32,15 @@ def policy(db,board,model):
     return {**LIMITS,**local(db,'permit:'+board,{}).get(model,{})}
 
 
+def capabilities(rules):
+    return ([k for k in ('reply','variant','read','write') if rules.get(k,'deny')!='deny'] +
+            [k for k in ('neighbors','attachments') if rules.get(k)])
+
+
 def public_models(db,board):
     models=local(db,'models',{})
     grants=local(db,'permit:'+board,{})
-    return [{'id':m,'name':config['name'],'model':config['model'],'actions':
-             [k for k in ('reply','variant','read','write') if rules.get(k,'deny')!='deny']}
+    return [{'id':m,'name':config['name'],'model':config['model'],'actions':capabilities(rules)}
             for m,config in models.items() if (rules:=grants.get(m)) and rules.get('initiator')=='team' and rules.get('reply')!='deny']
 
 
@@ -162,9 +166,11 @@ def remote_models(db,board):
 def settings(team,db,board,thread):
     info=team.room_info(db,board)
     models=local(db,'models',{})
-    servers=[dict(url=r['url'],owner=bool(r['owner']),direct=bool(r['pin'])) for r in
+    servers=[dict(url=r['url'],owner=bool(r['owner']),internet=r['url'].startswith('iroh://'),
+                  direct=bool(r['pin']) and not r['url'].startswith('iroh://')) for r in
              db.execute('SELECT url,owner,pin FROM team_servers')]
     return dict(profile=profile(db),servers=servers,room=info,projects=team.projects(db),
+                internet=team.sync.internet.settings(),
                 direct={**local(db,'direct',{}),'running':team.sync.direct is not None,'addresses':['127.0.0.1'] if os.environ.get('ATLAS_TESTING')=='1' else direct.addresses()},
                 models=[{**{k:v for k,v in m.items() if k!='encrypted'},'has_secret':bool(m.get('encrypted'))}
                         for m in models.values()],permissions={m:policy(db,board,m) for m in models},
@@ -206,7 +212,8 @@ def handle(team,action,args):
                 thread=text(args.get('thread'),64)
                 item=by_event(db,board,thread)
                 require(item['kind']=='message','Нужно выбрать обсуждение.')
-                cfg=dict(enabled=args['enabled'] is True,mode=args.get('mode','single'),models=args.get('models',[]),
+                cfg=dict(enabled=args['enabled'] is True,language='en' if args.get('language')=='en' else 'ru',
+                         mode=args.get('mode','single'),models=args.get('models',[]),
                          delay=integer(args.get('delay',10),5,300),limit=integer(args.get('limit',3),1,10))
                 if cfg['enabled']:
                     team.jobs.validate_models(db,board,cfg['mode'],cfg['models'])

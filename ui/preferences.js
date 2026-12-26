@@ -4,7 +4,7 @@ window.atlasPreferences = (() => {
   const tabs = {
     profile: 'Мой профиль', appearance: 'Вид и управление', helpers: 'Мои помощники', model: 'Добавление модели',
     access: 'Права на этом Mac', limits: 'Контекст и лимиты', notifications: 'Уведомления и данные',
-    servers: 'Служба обмена', direct: 'Напрямую между Mac', devices: 'Приглашение и устройства',
+    internet: 'Через интернет', servers: 'Служба обмена', direct: 'Напрямую между Mac', devices: 'Приглашение и устройства',
     decisions: 'Правила решений', auto: 'Автоучастие в ветке', repository: 'Репозиторий и инструменты'
   };
   const projectTabs = new Set(['access', 'limits', 'devices', 'decisions', 'auto', 'repository']);
@@ -142,7 +142,11 @@ window.atlasPreferences = (() => {
   }
   function toTeam(action){
     if(!window.atlasCollab)throw Error('Совместная работа сейчас недоступна.');
-    const item={id:board,path:project()?.path||context.path,server:tab==='direct'?data.direct.url:undefined};
+    let server;
+    if(tab==='internet')server=data.internet?.url;
+    if(tab==='direct')server=data.direct.url;
+    if(tab==='servers')server=context.server||data.servers.find(s=>s.owner&&!s.direct&&!s.internet)?.url;
+    const item={id:board,path:project()?.path||context.path,server};
     return leave(()=>{dialog.close();window.atlasCollab.open(action,action==='join'?undefined:item);});
   }
   function submit(label, job, ...extra) {
@@ -173,7 +177,7 @@ window.atlasPreferences = (() => {
     const next=compact.value;compact.value=tab;execute(()=>navigate(next));
   };
   for (const [key,label] of Object.entries(tabs)){
-    if(key==='profile'||key==='servers')rail.append(node('h3','',key==='profile'?'Этот Mac':'Совместная работа'));
+    if(key==='profile'||key==='internet')rail.append(node('h3','',key==='profile'?'Этот Mac':'Совместная работа'));
     const control=button(label,()=>navigate(key));
     railButtons.set(key,control);rail.append(control);
   }
@@ -202,6 +206,7 @@ window.atlasPreferences = (() => {
     dirty=false;tab=next;editing=null;
     if(action==='model_save')modelId=result.id;
     if(action==='model_remove')modelId='';
+    if(action==='pair')context.server=result.url||payload.url;
     refresh();
     await load(message);
   }
@@ -237,7 +242,7 @@ window.atlasPreferences = (() => {
       form.append(note(data.room.role==='viewer'?'Для изменения настроек нужен доступ редактора. Обратитесь к владельцу проекта.':'Сначала проверьте доступ к проекту в разделе «Приглашение и устройства».'));
       actions.append(button('Приглашение и устройства',()=>navigate('devices')));return;
     }
-    const screens={profile,appearance,helpers,model:modelForm,access:policy,limits:policy,notifications,servers,direct,devices,decisions,auto,repository};
+    const screens={profile,appearance,helpers,model:modelForm,access:policy,limits:policy,notifications,internet,servers,direct,devices,decisions,auto,repository};
     screens[tab]();
   }
   function open(section='profile',id='',details={}){
@@ -530,20 +535,75 @@ window.atlasPreferences = (() => {
     });
     submit('Сохранить автоучастие',()=>{
       if(enabled.checked&&selected().length!==count())throw Error(count()===1?'Выберите одного помощника.':'Выберите двух помощников.');
-      return save('auto',{thread:context.thread,enabled:enabled.checked,mode:mode.value,models:selected().map(x=>x.m.id),delay:delay.valueAsNumber,limit:limit.valueAsNumber},'Правила для этой ветки сохранены');
+      return save('auto',{thread:context.thread,language:document.documentElement.lang,enabled:enabled.checked,mode:mode.value,models:selected().map(x=>x.m.id),delay:delay.valueAsNumber,limit:limit.valueAsNumber},'Правила для этой ветки сохранены');
     });
+  }
+  const internetLabel='Через интернет · Пробный режим';
+  const isInternet=url=>typeof url==='string'&&url.startsWith('iroh://');
+  function ownerId(url){
+    const id=new URL(url).hostname;
+    return id.slice(0,8)+'…'+id.slice(-4);
+  }
+  function internetName(url){
+    const name=node('span','ap-internet-name');
+    name.append(node('span','','Через интернет'),' · ',literal(node('span','',ownerId(url))));
+    return name;
+  }
+  function internetNotice(){
+    return group('ap-internet-notice',node('strong','',internetLabel),
+      note('Оба Mac должны быть в сети. Статический IP и настройка портов не нужны.'),
+      note('Публичные узлы iroh видят сетевые адреса, время и объём передачи. Иногда они пересылают зашифрованные данные. Содержимое остаётся закрытым.'),
+      note('Атлас возобновляет связь при открытии, пока вы не остановите её в настройках. Для постоянной работы подключите свой сервер.'));
+  }
+  function internet(){
+    const state=data.internet;
+    if(!state?.available){
+      form.append(title('Пробный режим недоступен'),note('Для пробной связи нужен комплект Атласа с модулем интернет-соединения.'));
+      actions.append(button('Служба обмена',()=>navigate('servers')),button('Напрямую между Mac',()=>navigate('direct')));return;
+    }
+    const guests=data.servers.filter(s=>s.internet&&!s.owner);
+    const start=host=>save('internet_start',{consent:true,host},'Пробная связь через интернет разрешена');
+    form.append(internetNotice(),title('На этом Mac'),
+      row('Пробная связь',node('span','',state.enabled?'Разрешена':'Выключена')));
+    if(state.url)form.append(row('Свой канал',literal(node('span','',ownerId(state.url))),state.running?'Канал запущен':'Канал остановлен'));
+    if(guests.length){
+      form.append(title('Каналы по приглашению'));
+      for(const guest of guests)form.append(row('ID владельца',literal(node('span','',ownerId(guest.url)))));
+    }
+    if(state.enabled){
+      actions.append(button('Остановить связь через интернет',()=>question(
+        'Остановить все подключения iroh на этом Mac? Обмен через свой сервер и частную сеть продолжится.',
+        'Остановить подключения',()=>save('internet_stop',{},'Пробная связь остановлена')),'ap-danger'));
+    }else if(guests.length&&!state.hosting){
+      actions.append(primary('Разрешить и возобновить связь',()=>start(false)));
+    }else if(!state.hosting){
+      actions.append(button('Войти по приглашению',()=>toTeam('join')));
+    }
+    if(state.running&&state.enabled){
+      actions.append(primary('Пригласить коллегу',()=>toTeam('share')));
+    }else if(state.enabled&&!state.hosting){
+      actions.append(primary('Создать свой канал',()=>start(true)));
+    }else if(!guests.length||state.enabled||state.hosting){
+      actions.append(primary(state.hosting?'Разрешить и запустить свой канал':'Разрешить связь через iroh',()=>start(true)));
+    }
+    form.append(title('Другие способы подключения'),
+      row('Для постоянной работы',button('Свой сервер',()=>navigate('servers'))),
+      row('В частной сети',button('Напрямую между Mac',()=>navigate('direct'))));
   }
   function devices(){
     const room=data.room;
     if(!room){
-      form.append(title('Личный проект'),note('Проект хранится на этом Mac. При приглашении проверьте роль участника, способ обмена и состав общей копии.'),
+      form.append(title('Личный проект'),note('Проект хранится на этом Mac. При приглашении проверьте роль участника, способ обмена и состав общей копии.'));
+      if(data.internet?.available)form.append(row(internetLabel,button('Подробнее',()=>navigate('internet'))));
+      form.append(
         row('Через сервер',button('Служба обмена',()=>navigate('servers')),'Участники могут работать в разное время.'),
         row('Прямая связь',button('Напрямую между Mac',()=>navigate('direct')),'Нужен доступный маршрут между двумя компьютерами.'));
       actions.append(button('Войти по приглашению',()=>toTeam('join')),primary('Пригласить коллегу',()=>toTeam('share')));return;
     }
     const states={active:'Доступ подтверждён',inviting:'Нужно приглашение',invited:'Приглашение создано',pending:'Ожидается подтверждение',confirming:'Проверка устройства',receiving:'Получаем проект',revoked:'Доступ отозван',denied:'Приглашение отклонено'};
     const owner=room.role==='owner',peer=room.peer_name||'Второй Mac';
-    form.append(row('Обмен',node('span','',states[room.state]||'Проверьте состояние устройства'),literal(node('small','',room.server))),
+    const route=isInternet(room.server)?internetName(room.server):literal(node('small','',room.server));
+    form.append(row('Обмен',node('span','',states[room.state]||'Проверьте состояние устройства'),route),
       title('Участники и устройства'),
       row(data.profile.name||'Этот Mac',node('span','',roles[room.role]||'Участник'),'Этот Mac',!!data.profile.name));
     if(room.peer||room.pending)form.append(row(peer,node('span','',roles[room.peer_role]||'Участник'),null,!!room.peer_name));
@@ -622,7 +682,7 @@ window.atlasPreferences = (() => {
       show('Связь проверена');
     }
     form.append(note('Владелец подключает свой сервер один раз. Для входа в проект коллега использует приглашение.'));
-    for(const server of (data.servers||[]).filter(s=>!s.direct)){
+    for(const server of (data.servers||[]).filter(s=>!s.direct&&!s.internet&&!isInternet(s.url))){
       const message=note('');
       form.append(row(server.url,button('Проверить связь',()=>check(server.url,message)),server.owner?'Сервер владельца':'Подключён по приглашению',true),message);
     }
@@ -662,5 +722,5 @@ window.atlasPreferences = (() => {
       return save('pair',{url,code:secret.value.trim()},'Сервер привязан к этому Mac');
     },button('Войти по приглашению',()=>toTeam('join')),button('Пригласить коллегу',()=>board?toTeam('share'):navigate('devices')));
   }
-  return {open};
+  return {open,internet:{label:internetLabel,isInternet,ownerId,name:internetName,notice:internetNotice}};
 })();

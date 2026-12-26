@@ -203,6 +203,17 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Relay("http://127.0.0.1:8417", self.token, self.other)
 
+    def test_internet_links_require_a_pin_and_local_route(self):
+        url='iroh://'+self.owner+':44000'
+        args=dict(url=url, project=self.project, invite=self.invite,owner=self.owner,role='editor',pin=self.token)
+        self.assertEqual(parse_invite(invite_link(**args)),args)
+        for changes in ({'url':'iroh://example.org:443'},{'url':url+'/x'},{'url':url+'#'},{'pin':''},
+                        {'url':'iroh://'+self.owner},{'url':'iroh://'+self.owner+':65536'}):
+            with self.assertRaises(ValueError):invite_link(**{**args,**changes})
+        with self.assertRaises(RelayError):Relay(url,self.other,self.token)
+        with self.assertRaises(RelayError):Relay('https://example.org',self.other,forward_port=9000)
+        with self.assertRaises(RelayError):Relay(url,self.other,self.token,forward_port=-1)
+
     def test_presence_is_short_lived_and_separate(self):
         details = self.alice, self.member, self.project, 1
         data = {"x": 1, "y": 2}

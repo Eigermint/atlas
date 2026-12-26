@@ -5,7 +5,7 @@ src = Path(SPECPATH)
 assets = ["atlas-host.js", "atlas-review.css", "atlas-review.js"]
 imports = [
     "bridge", "catalog", "variants", "projects", "reviews", "providers",
-    "sandbox_changes", "direct", "transport", "keyring.backends.macOS",
+    "sandbox_changes", "direct", "transport", "internet_link", "team_tools", "keyring.backends.macOS",
 ]
 a = Analysis(
     [str(src / "host.py")],

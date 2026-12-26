@@ -61,6 +61,10 @@ async function workspace(browser, temp) {
     const live = estimate.frameLocator('.live-frame');
     const camera = () => page.locator('#world').evaluate(n => n.style.transform);
     const selection = () => page.evaluate(() => window.atlasCanvas.selection());
+    const expectElement = async selector => {
+      await page.waitForFunction(value => window.atlasCanvas.selection().element?.selector === value, selector);
+      assert.equal((await selection()).element.selector, selector);
+    };
     await page.goto(example);
     await button('Смета').click();
     assert.equal((await selection()).id, 'estimate');
@@ -134,15 +138,15 @@ async function workspace(browser, temp) {
     assert.ok(qty.css['font-size']);
     assert.match(qty.html, /<input/);
     await page.evaluate(() => window.atlasCanvas.focus('estimate', '#qty'));
-    assert.equal((await selection()).element.selector, '#qty');
+    await expectElement('#qty');
     assert.equal(await estimate.locator('.live-frame').getAttribute('sandbox'), 'allow-scripts');
     const collapsed = await page.addStyleTag({ content: '.inspection-copy { width:0!important; height:0!important }' });
     await page.waitForFunction(() => document.querySelector('.inspection-copy')?.contentWindow.innerWidth === 0);
     await page.evaluate(() => window.atlasCanvas.focus('estimate', '#price'));
     await collapsed.evaluate(style => style.remove());
-    await page.waitForFunction(() => window.atlasCanvas.selection().element?.selector === '#price');
+    await expectElement('#price');
     await page.evaluate(() => window.atlasCanvas.focus('estimate', '#qty'));
-    assert.equal((await selection()).element.selector, '#qty');
+    await expectElement('#qty');
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
     await estimate.locator('.more-screen').click();
     await menu('Скопировать ссылку на кадр').click();
@@ -169,9 +173,9 @@ async function workspace(browser, temp) {
     await page.waitForFunction(() => window.atlasCanvas?.selection().id === 'estimate');
     await button('Телефон и состояния').waitFor();
     await page.goto(url.href);
-    await page.waitForFunction(() => window.atlasCanvas.selection().element?.selector === '#qty');
+    await expectElement('#qty');
     await page.reload();
-    await page.waitForFunction(() => window.atlasCanvas.selection().element?.selector === '#qty');
+    await expectElement('#qty');
     await estimate.frameLocator('iframe').getByLabel('Цена, ₽').waitFor();
     await page.evaluate(() => window.atlasCanvas.inspect());
     const dims = await estimate.locator('iframe').evaluate(f => {
@@ -180,7 +184,7 @@ async function workspace(browser, temp) {
         y: box.y + (field.y + field.height / 2) * box.height / f.offsetHeight };
     });
     await page.mouse.click(dims.x, dims.y);
-    assert.equal((await selection()).element.selector, '#price');
+    await expectElement('#price');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
     await button('Сценарии').waitFor();

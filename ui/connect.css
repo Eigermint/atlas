@@ -68,6 +68,15 @@
 .atlas-connect .ac-details {border-bottom:1px solid var(--line);padding:8px 0}
 .atlas-connect .ac-details summary {cursor:pointer;font-size:14px;color:var(--accent);font-weight:550;padding:6px 0}
 .atlas-connect .ac-details .ac-row {padding:8px 0;min-height:32px}
+.atlas-connect [hidden] {display:none!important}
+.atlas-connect .ac-mode {display:grid;gap:6px;margin-block:8px}
+.atlas-connect .ac-mode .ap-internet-notice {margin-bottom:2px}
+.atlas-connect .ac-mode .ap-internet-notice strong {display:none}
+.atlas-connect .ac-mode .ac-note {margin:0}
+.atlas-connect .ac-routes {display:flex;gap:12px;flex-wrap:wrap}
+.atlas-connect .ac-routes button {padding:5px 0;background:none;color:var(--accent);min-height:32px}
+.atlas-connect .ac-row select:has(option[value=internet]) {width:min(310px,58%)}
+@media(max-width:550px){.atlas-connect .ac-row select:has(option[value=internet]){width:100%}}
 .atlas-connect ol {max-height:144px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-left:28px;color:var(--muted);font-size:14px}
 .atlas-connect .ac-actions {padding-bottom:22px;flex-wrap:wrap}
 .atlas-connect .ac-field {display:flex;flex-direction:column;gap:8px;margin:20px 0 6px;font-size:14px;font-weight:550}
