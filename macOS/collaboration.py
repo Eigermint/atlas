@@ -199,6 +199,10 @@ class Team:
         votes=local(db,key,{})
         if votes.get('version')!=stamp or actor not in votes.get('people',[]):return False
         votes['people'].remove(actor)
+        previous=votes.get('support',{}).pop(actor,'')
+        # With one sufficient vote, unrelated support can survive a withdrawal.
+        if votes['rules']['accept']=='any' and (room(db,board) or {}).get('peer'):
+            votes.setdefault('withdrawn',{})[actor]=previous
         if local(db,'accepted:'+board+':'+sid)==stamp:
             team_settings.invalidate_votes(db,board,sid)
             if votes['people'] and votes['rules']['accept']=='any':
@@ -221,6 +225,7 @@ class Team:
             chosen=current('accept')
             if chosen:
                 active.append(dict(id=sid,version=chosen['version'],turn=chosen.get('order',[1])[0],
+                                   ballot=chosen.get('support',{}).get(info['owner'],''),
                                    develop=bool(current('develop'))))
         return active
 
@@ -231,11 +236,14 @@ class Team:
             sid=text(item['id'],512)
             require(sid in rows and item.get('version')==projects.visual_key(pkg,rows[sid]),
                     'Экран изменился. Откройте свежий вариант.')
-            accepted=self.vote(db,info['board'],item,'accept',info['owner'],item.get('turn'),rows)
+            ballot=item.get('ballot','')
+            require(isinstance(ballot,str) and (not ballot or re.fullmatch('[0-9a-f]{32}',ballot)),
+                    'Неверный список решений.')
+            accepted=self.vote(db,info['board'],item,'accept',info['owner'],item.get('turn'),rows,ballot)
             if accepted and item.get('develop') is True:
                 self.vote(db,info['board'],item,'develop',info['owner'])
 
-    def vote(self,db,board,anchor,field,actor,turn=None,initial_rows=None):
+    def vote(self,db,board,anchor,field,actor,turn=None,initial_rows=None,ballot=None):
         rules=local(db,'rules:'+board,SETTINGS)
         rule=rules[field]
         info=room(db,board)
@@ -265,7 +273,9 @@ class Team:
         if votes.get('version')!=stamp or votes.get('rules')!=rules:
             votes=dict(version=stamp,rules=rules,people=[])
         if order:votes['order']=max(order,votes.get('order',[]))
-        if actor not in votes['people']:votes['people'].append(actor)
+        if actor not in votes['people']:
+            if field=='accept':votes.setdefault('support',{})[actor]=ballot
+            votes['people'].append(actor)
         save_local(db,vote_key,votes)
         if len(votes['people'])<count:return False
         if field=='accept':
@@ -273,6 +283,23 @@ class Team:
             save_local(db,'accepted:'+board+':'+anchor['id'],stamp)
         else:save_local(db,'approved:'+board+':'+anchor['id'],stamp)
         return True
+
+    def approval(self,db,board,sid):
+        chosen=local(db,'votes:'+board+':accept:'+sid,{})
+        # Older libraries have no vote IDs. A withdrawal still ends their original cycle.
+        return dict(support={who:chosen.get('support',{}).get(who,'') for who in chosen.get('people',[])},
+                    withdrawn=chosen.get('withdrawn',{}))
+
+    def current_approval(self,db,board,anchor,event):
+        if local(db,'accepted:'+board+':'+anchor['id'])!=anchor['version']:return False
+        current=self.approval(db,board,anchor['id'])
+        claimed=event.get('approval')
+        if not isinstance(claimed,dict) or claimed.get('withdrawn')!=current['withdrawn']:return False
+        # An extra confirming voter under "any" is harmless. A withdrawal never is.
+        support=claimed.get('support')
+        count=2 if event['rules']['accept']=='both' else 1
+        return (isinstance(support,dict) and len(support)>=count and
+                all(who in current['support'] and current['support'][who]==token for who,token in support.items()))
 
     def decision(self,db,board,args):
         may_edit(db,board)
@@ -293,10 +320,13 @@ class Team:
         if decision=='develop':
             require(local(db,'accepted:'+board+':'+anchor['id'])==anchor['version'],'Сначала утвердите эту редакцию.')
         actor=self.store.actor(db,board)
-        ok=self.vote(db,board,anchor,decision,actor)
+        event_id=uid()
+        ok=self.vote(db,board,anchor,decision,actor,ballot=event_id)
         label='Выбран вариант' if decision=='accept' else 'Передача в разработку одобрена'
         chosen=local(db,'votes:'+board+':'+decision+':'+anchor['id'])
-        item=self.store.event(db,board,'vote',text=(label if ok else 'Ждём второй голос')+' · '+anchor['title'],
+        approval=self.approval(db,board,anchor['id']) if decision=='develop' else None
+        item=self.store.event(db,board,'vote',event_id=event_id,approval=approval,
+                              text=(label if ok else 'Ждём второй голос')+' · '+anchor['title'],
                               decision=decision,anchor=anchor,rules=chosen['rules'],turn=chosen.get('order',[None])[0])
         return dict(approved=ok,id=item['id'])
 
@@ -342,10 +372,10 @@ class Team:
             require(field in ('accept','develop'),'Неверный голос.')
             if event.get('rules')==local(db,'rules:'+board,SETTINGS):
                 fresh=action_anchor(db,self.root,board,anchor)
-                if field=='develop' and local(db,'accepted:'+board+':'+anchor['id'])!=anchor['version']:
-                    event['text']='Сначала утвердите эту редакцию.'
+                if field=='develop' and not self.current_approval(db,board,anchor,event):
+                    event['text']='Голос относится к прежней версии.'
                 elif fresh['version']==anchor['version']:
-                    if self.vote(db,board,anchor,field,actor,event.get('turn')) is None:
+                    if self.vote(db,board,anchor,field,actor,event.get('turn'),ballot=event['id']) is None:
                         event['text']='Сохранён другой вариант.'
                 else:event['text']='Голос относится к прежней версии.'
         if kind=='decision' and event.get('decision')=='withdraw':

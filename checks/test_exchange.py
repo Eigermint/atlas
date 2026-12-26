@@ -487,6 +487,86 @@ class Exchange(unittest.TestCase):
         self.assertNotIn(first,[e['id'] for e in state['feed']])
         self.assertEqual([p['id'] for p in state['pins']],[first,second])
 
+    def test_initial_pins_outlive_chat_page(self):
+        marked=[]
+        def place(sid):
+            anchor=self.a.call('anchor',board=self.board,anchor={'id':sid})
+            msg=self.a.call('message',board=self.board,text='Note '*80,anchor={**anchor,'point':dict(x=.3,y=.4)})
+            marked.append(msg['id'])
+        def waiting():
+            place('one')
+            self.a.call('message',board=self.board,text='Reply',thread=marked[0])
+            for _ in range(201):
+                self.a.call('message',board=self.board,text='Discussion')
+            place('two')
+        self.share(before_join=waiting)
+        recent=self.b.call('state',board=self.board)
+        self.assertEqual([p['id'] for p in recent['pins']],marked)
+        older=self.b.call('state',board=self.board,before=recent['feed'][0]['seq'])
+        self.assertEqual([m['id'] for m in older['feed']],marked[:1])
+        self.assertEqual(older['feed'][0]['text'],('Note '*80).strip())
+        self.assertEqual(recent['feed'][-1]['id'],marked[1])
+
+    def delayed_development_vote(self,rule):
+        self.share()
+        self.a.call('rules',board=self.board,accept=rule,develop='both')
+        self.wait(self.b,lambda s:s['rules']['develop']=='both')
+        self.vote_on(self.a,'one')
+        eventually(lambda:self.ballots(self.b),lambda votes:votes[0]['peer'])
+        self.vote_on(self.b,'one')
+        eventually(lambda:self.ballots(self.a),lambda votes:votes[0]['peer'])
+        self.stop()
+        self.assertFalse(self.vote_on(self.a,'one','develop')['approved'])
+        self.vote_on(self.b,'one','withdraw')
+        self.assertTrue(self.vote_on(self.b,'one')['approved'])
+        self.start()
+        self.wait(self.a,lambda s:sum(e.get('decision')=='accept' for e in s['feed'])==3)
+        self.wait(self.b,lambda s:any(e.get('decision')=='develop' for e in s['feed']))
+        self.assertFalse(self.vote_on(self.b,'one','develop')['approved'])
+        self.wait(self.a,lambda s:sum(e.get('decision')=='develop' for e in s['feed'])==2)
+        self.assertTrue(self.vote_on(self.a,'one','develop')['approved'])
+
+    def test_delayed_development_after_reapproval(self):
+        self.delayed_development_vote('both')
+
+    def test_delayed_development_with_one_sufficient_vote(self):
+        self.delayed_development_vote('any')
+
+    def test_delayed_development_when_original_voter_stays(self):
+        self.share()
+        self.a.call('rules',board=self.board,accept='any',develop='both')
+        self.vote_on(self.a,'one')
+        eventually(lambda:self.ballots(self.b),lambda votes:votes[0]['accepted'])
+        self.stop()
+        self.assertFalse(self.vote_on(self.a,'one','develop')['approved'])
+        self.vote_on(self.b,'one')
+        self.vote_on(self.b,'one','withdraw')
+        self.start()
+        self.wait(self.a,lambda s:any(e.get('decision')=='withdraw' for e in s['feed']))
+        self.wait(self.b,lambda s:any(e.get('decision')=='develop' for e in s['feed']))
+        self.assertFalse(self.vote_on(self.b,'one','develop')['approved'])
+        self.wait(self.a,lambda s:sum(e.get('decision')=='develop' for e in s['feed'])==2)
+        self.assertTrue(self.vote_on(self.a,'one','develop')['approved'])
+
+    def test_initial_development_vote_and_extra_support(self):
+        def waiting():
+            self.a.call('rules',board=self.board,accept='any',develop='both')
+            self.vote_on(self.a,'one')
+            self.vote_on(self.a,'one','withdraw')
+            self.vote_on(self.a,'one')
+            self.assertFalse(self.vote_on(self.a,'one','develop')['approved'])
+        self.share(before_join=waiting)
+        self.assertTrue(self.vote_on(self.b,'one','develop')['approved'])
+        self.wait(self.a,lambda s:sum(e.get('decision')=='develop' for e in s['feed'])==2)
+        self.vote_on(self.a,'two')
+        self.wait(self.b,lambda s:any(e.get('anchor',{}).get('id')=='two' for e in s['feed']))
+        self.stop()
+        self.assertFalse(self.vote_on(self.a,'two','develop')['approved'])
+        self.vote_on(self.b,'two')
+        self.start()
+        self.wait(self.b,lambda s:sum(e.get('decision')=='develop' for e in s['feed'])==3)
+        self.assertTrue(self.vote_on(self.b,'two','develop')['approved'])
+
     def test_pins_and_version_votes(self):
         self.share()
         a=self.a.call('anchor',board=self.board,anchor={'id':'one'})

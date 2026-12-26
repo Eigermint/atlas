@@ -132,13 +132,16 @@ def by_event(db, board, identifier):
     return json.loads(row[0])
 
 
+def pin_rows(db, board, before=2**63-1):
+    return db.execute("""SELECT id,seq,body FROM team_feed WHERE board=? AND seq<? AND kind='message'
+                       AND json_type(CAST(body AS TEXT),'$.anchor.point')='object'
+                       AND COALESCE(json_extract(CAST(body AS TEXT),'$.thread'),'')='' ORDER BY seq""",(board,before))
+
+
 def pins(db, board):
     # Markers are part of the canvas even when the discussion has scrolled out of the recent feed.
-    rows=db.execute("""SELECT id,seq,body FROM team_feed WHERE board=? AND kind='message'
-                       AND json_type(CAST(body AS TEXT),'$.anchor.point')='object'
-                       AND COALESCE(json_extract(CAST(body AS TEXT),'$.thread'),'')='' ORDER BY seq""",(board,))
     result=[]
-    for mid,seq,body in rows:
+    for mid,seq,body in pin_rows(db,board):
         event=json.loads(body)
         anchor=event['anchor']
         result.append(dict(id=mid,seq=seq,name=event['name'],text=event['text'][:200],
@@ -348,9 +351,9 @@ class Store:
         db.executemany('INSERT INTO team_outbox(board,op,data) VALUES(?,?,?)',
                        [(board,p['op'],p['body']) for p in packets])
 
-    def event(self,db,board,kind,**payload):
+    def event(self,db,board,kind,*,event_id=None,**payload):
         may_edit(db,board)
-        event=dict(payload,id=uid(),kind=kind,name=local(db,'profile',{}).get('name','Этот Mac'),
+        event=dict(payload,id=event_id or uid(),kind=kind,name=local(db,'profile',{}).get('name','Этот Mac'),
                    at=now(),actor=self.actor(db,board))
         check_event(event)
         store_event(db,board,event)

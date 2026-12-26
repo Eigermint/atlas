@@ -16,7 +16,7 @@ import team_settings
 import variants
 from team_changes import snapshot, receive_edit
 from team_store import (PREFIX, board_id, board_url, check_event, feed, install_snapshot,
-                        local, may_edit, now, packed, public_snapshot, require, room,
+                        local, may_edit, now, packed, pin_rows, public_snapshot, require, room,
                         save_local, store_event, text, uid)
 
 LIVE = ('active','confirming','pending','inviting','invited','receiving')
@@ -267,7 +267,15 @@ class Sync:
             if info['share_history'] or v['kind']=='anchor':
                 version=projects.version(db,board,v['id'])
                 history.append(dict(v,snapshot=public_snapshot(version,info['share_notes'],True)))
-        payload=dict(kind='snapshot',snapshot=snap,history=history,feed=feed(db,board),
+        recent=feed(db,board)
+        older=[]
+        size=0
+        if recent:
+            for _,_,raw in pin_rows(db,board,recent[0]['seq']):
+                size+=len(raw)
+                require(size<=transport.MAX_EVENT,'Проект больше 64 МиБ. Выберите меньше версий.')
+                older.append(json.loads(raw))
+        payload=dict(kind='snapshot',snapshot=snap,history=history,feed=older+recent,
                      name=local(db,'profile',{}).get('name','Этот Mac'),notes=bool(info['share_notes']),
                      rules=local(db,'rules:'+board,{}),ballots=self.team.initial_ballots(db,info,snap['package']))
         require(len(packed(payload))<=transport.MAX_EVENT,'Проект больше 64 МиБ. Выберите меньше версий.')
