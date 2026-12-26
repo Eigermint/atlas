@@ -410,10 +410,15 @@ def resolve(team,db,board,args):
     return {'ok':True,'id':decision['id']}
 
 
-def action_anchor(db,root,board,data):
+def action_anchor(db,root,board,data,expected_sha256=None):
     if not data:return {}
     snap=snapshot(db,root,board)
     anchor=screen_anchor(snap['package'],data)
+    if expected_sha256 is not None:
+        pkg=snap['package']
+        target=projects.screen_index(pkg)[anchor['id']]
+        require(variants.digest(pkg['files'][target['file']])==expected_sha256,
+                'Экран изменился, укажите элемент на актуальной версии.')
     anchor['snapshot']=remember_version(db,board,snap)
     return anchor
 

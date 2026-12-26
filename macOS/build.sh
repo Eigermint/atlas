@@ -35,7 +35,7 @@ bin="$bundle/Contents/MacOS"
 assets="$bundle/Contents/Resources/ROOT"
 mkdir -p "$assets/ui"
 cp "$root"/{index.html,library.html,library.js,library.css} "$assets/"
-for resource in "$root"/ui/*.{js,css,png}; do
+for resource in "$root"/ui/*.{js,css,png,ttf,LICENSE}; do
     [[ -f "$resource" && ! -L "$resource" ]] || { echo "Недоступен ресурс $resource" >&2; exit 1; }
     cp "$resource" "$assets/ui/"
 done

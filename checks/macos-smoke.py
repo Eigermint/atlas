@@ -162,7 +162,24 @@ def smoke(app, dock, check_upgrade):
             upgrade(contents, isolated, env)
         probe = build_probe(scratch, assets) if dock else None
         with host(contents, scratch, env) as origin:
-            require(b"atlasAppearance" in request(origin, "/index.html?library"), "Missing theme control")
+            library = request(origin, "/index.html?library")
+            viewer = request(origin, "/index.html?item=test-task")
+            require(b"atlasAppearance" in library, "Missing theme control")
+            for page, files in ((library, ("setup.js","setup-lesson.js","setup-art.js","setup.css")),
+                                (viewer, ("workspace.js","workspace.css","tasks.js","tasks.css","chat.js"))):
+                for name in files:
+                    route = "/ui/" + name
+                    require(route.encode() in page and request(origin,route) == (ROOT/"ui"/name).read_bytes(),
+                            "Incomplete desktop UI: " + name)
+            for name in ("hub.css","hub.js","team.js","onest.ttf"):
+                require(request(origin, "/ui/"+name) == (ROOT/"ui"/name).read_bytes(), "Outdated asset: " + name)
+            require((assets/"examples/live.html").read_bytes() == (ROOT/"examples/live.html").read_bytes(),
+                    "Packaged example differs from source")
+            require(json.loads(request(origin, "/api/intro")) == {"rev":0,"value":None}, "Expected fresh setup")
+            progress = {"version":1,"done":False,"page":"learn","goal":"solo","lesson":{"scene":"mark","note":"Resume here"}}
+            request(origin,"/api/intro",{"rev":0,"value":progress})
+            require(json.loads(request(origin,"/api/intro"))["value"] == progress, "Lesson state missing")
+            print("PASS packaged setup, isolated lesson state, views, English example and embedded font")
             dashboard = json.loads(request(origin, "/api/team", {"action": "dashboard"}))
             require(dashboard["rooms"] == [] and dashboard["jobs"] == [], "Expected an empty test profile")
             for pair in (ICONS, BANNERS):

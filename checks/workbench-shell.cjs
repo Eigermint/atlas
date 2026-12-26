@@ -7,6 +7,7 @@ const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
  const p=await browser.newPage({locale:'ru-RU',viewport:{width:1280,height:800}});p.setDefaultTimeout(7500);
  const menu=async sel=>{if(!await p.locator('.menu').evaluate(n=>n.open))await p.locator('.menu summary').click();await p.locator(sel).click();};
  const cam=()=>p.locator('#world').evaluate(n=>n.style.transform);
+ await require('./clients.cjs').configuredLibrary(origin);
  await p.goto(origin+'/index.html');await p.locator('.card').first().waitFor();await menu('#reflow');await p.locator('#fit').click();const initial=await cam();
  await p.getByRole('searchbox',{name:'Найти экран'}).fill('Карточка');await p.locator('.navscreen:visible').click();await menu('#connections');
  const routes=p.locator('#routeLinks');await routes.getByText('Входящие',{exact:true}).waitFor();await routes.getByText('Исходящие',{exact:true}).waitFor();

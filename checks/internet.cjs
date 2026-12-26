@@ -108,6 +108,7 @@ async function stopThroughSettings(page){
     const board=(await settings(a)).projects.find(p=>p.source===id).board;
     stage('Запуск гостя и открытие библиотеки');
     b=await client(guestDir);
+    await require('./clients.cjs').configuredLibrary(b.origin);
     let guest=await open(b,'/library.html',true);
     stage('Предпросмотр приглашения без подключения');
     await preview(guest,link);

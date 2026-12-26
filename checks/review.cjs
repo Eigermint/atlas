@@ -26,6 +26,7 @@ function context(state,name='get_review_context',args={}){
     page.on('pageerror',err=>console.error('Page error:',err.message));
     let expected;
     if(mode!=='reopen'){
+      if(!originArg)await require('./clients.cjs').configuredLibrary(origin);
       await page.goto(origin+'/library.html');await page.getByRole('button',{name:'Создать холст'}).click();
       await page.locator('#libdialog input').fill('Проверка комментариев Атласа');
       await page.locator('#libdialog .primary').click();await page.waitForSelector('#empty');

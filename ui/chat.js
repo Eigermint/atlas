@@ -44,10 +44,11 @@ window.createTeamChat=function (root,ui) {
     try{saved=JSON.parse(sessionStorage.getItem(draftKey())||'null');}catch{saved=null;}
     message.value=saved?.text||'';
     anchor=saved?.anchor||null;locationRow.replaceChildren();
-    selection();
+    if(anchor)attach(anchor);else selection();
   }
   function openThread(id) {
     storeDraft();thread=id||'';cached='';restore();render(true);message.focus();
+    window.dispatchEvent(new CustomEvent('atlas-thread',{detail:thread}));
   }
   function attach(a) {
     anchor=a;
@@ -66,6 +67,7 @@ window.createTeamChat=function (root,ui) {
     else if(!anchor)attach(null);
   }
   async function showAnchor(a) {
+    ui.mode('canvas');
     if(a.snapshot&&a.version){
       const actual=await api('anchor',{anchor:{id:a.id}}).catch(()=>null);
       if(actual?.version!==a.version){
@@ -81,7 +83,7 @@ window.createTeamChat=function (root,ui) {
       }
     }
     if(!window.atlasCanvas.focus(a.id,a.selector))tell('Элемент не найден в этой версии экрана.');
-    if(innerWidth<830)byId('teamToggle').click();
+    if(innerWidth<830&&!panel.hidden)byId('teamToggle').click();
   }
   function mentions(){
     if(!message.value.startsWith('@'))return [];
@@ -144,19 +146,38 @@ window.createTeamChat=function (root,ui) {
   }
   function eventNode(event) {
     const item=el('article','at-message');item.dataset.event=event.id;
-    const human=event.kind==='message'||event.kind==='clarification';
+    const human=['message','clarification','ask','vote','decision'].includes(event.kind);
+    item.dataset.kind=event.kind;
     const fallback=event.actor===state.actor?'Вы':'Коллега';
     const who=human?(event.name==='Этот Mac'?fallback:event.name):(event.label||'Атлас');
     const head=row((human&&event.name!=='Этот Mac')||event.label?raw(who,'strong'):el('strong','',who),raw(time(event.at),'time'));
     const avatar=raw(Array.from(human&&event.name!=='Этот Mac'?who:window.atlasLanguage.t(who))[0]?.toUpperCase()||'A','span','at-avatar');
     if(event.actor!==state.actor)avatar.classList.add('at-other');
     if(!human)avatar.classList.add('at-system');
+    if(['ask','answer','consensus'].includes(event.kind))avatar.replaceChildren(ui.icon(event.kind==='consensus'?'check-check':'sparkles'));
+    if(event.kind==='answer'&&event.actor!==state.actor)avatar.classList.add('at-peer-model');
     const body=el('div','at-copy');body.append(head);
-    if(event.anchor?.id){
+    const request=event.request&&state.feed.find(e=>e.id===event.request&&e.kind==='ask');
+    const repeatsTarget=request?.anchor?.id&&request.anchor.id===event.anchor?.id&&['answer','agree','summary','consensus'].includes(event.kind);
+    if(event.anchor?.id&&!repeatsTarget){
       const target=button('',()=>showAnchor(event.anchor),'at-anchor');
-      target.append(raw(event.anchor.label||event.anchor.id));body.append(target);
+      const pinned=event.thread&&state.pins.find(e=>e.id===event.thread&&e.anchor.id===event.anchor.id);
+      if(event.anchor.point||pinned){
+        const caption=raw(event.anchor.title||event.anchor.id);
+        const pointId=event.thread||event.id;
+        const index=state.pins.findIndex(e=>e.id===pointId);
+        target.classList.add('at-pin-target');
+        target.append(ui.icon('map-pin'),el('span','',index<0?'Метка':'Метка '+(index+1)),'·',caption);
+        target.title=event.anchor.label;
+      }else{
+        const a=event.anchor;
+        const elName=a.selector&&!/^[a-z]{1,14}$/.test(a.label)?a.label:a.title;
+        target.append(raw(elName||a.label||a.id));
+        target.title=a.label||a.id;
+      }
+      body.append(target);
     }
-    if(event.kind==='ask')body.append(hint(event.mode==='consensus'?'Запрошен общий ответ':
+    if(event.kind==='ask')head.append(hint(event.mode==='consensus'?'Запрошен общий ответ':
       event.mode==='both'?'Два независимых мнения':'Задание помощнику'));
     if(event.kind==='clarification')body.append(hint('Уточнение к заданию'));
     if(event.kind==='summary'){
@@ -181,13 +202,20 @@ window.createTeamChat=function (root,ui) {
         status.append(raw(j.label),' · ',el('span','',j.step));tools.append(status);
       }
     }
+    if(event.kind==='answer'&&editable()){
+      const answers=state.feed.filter(e=>e.kind==='answer'&&e.request===event.request);
+      if(request?.mode==='both'&&answers.length===2&&answers.at(-1)===event){
+        tools.append(pill('Собрать общий ответ',()=>askDialog('reply',{mode:'consensus',text:request.text,
+          anchor:request.anchor,targets:request.targets.map(t=>t.id),thread:request.thread||''})));
+      }
+    }
     if(event.kind==='consensus')tools.append(button('Показать два мнения',async()=>{
       const {answers}=await api('opinions',{id:event.request});
       const modal=dialog('Два мнения');
       for(const a of answers)modal.append(raw(a.label,'h3'),raw(a.text,'p'));
       modal.showModal();
     },'at-link'));
-    if(event.anchor?.ids?.length===2){
+    if(event.anchor?.ids?.length===2&&!repeatsTarget){
       tools.append(pill('Сравнить варианты',()=>{
         if(!window.atlasCanvas.compare(...event.anchor.ids))tell('Один из вариантов больше недоступен.');
       }));
@@ -284,7 +312,8 @@ window.createTeamChat=function (root,ui) {
       const submit=pill('Сохранить уточнение',async()=>{
         try{
           const answer=await api('clarify',{id,text:field.value});
-          focusAt=answer.id;modal.close();await ui.updateBoard();selectTab('chat');
+          focusAt=answer.id;modal.close();await ui.updateBoard();
+          if(ui.mode()==='jobs')ui.mode('chat');else selectTab('chat');
         }catch(e){fail(problem,e);}
       });
       extra.append(el('summary','','Добавить уточнение'),stack(hint('Команда увидит его в чате и истории задания. Текущий запрос останется прежним.'),
@@ -329,6 +358,11 @@ window.createTeamChat=function (root,ui) {
     const input=el('textarea');input.rows=3;input.required=true;
     input.value=event?.text??message.value;
     input.maxLength=12000;
+    const pair=task==='reply'&&a?.id&&(a.ids?.length||1)===1?ui.pair(a.id):null;
+    const include=el('input');include.type='checkbox';
+    const compare=label('Включить обе версии',include);
+    compare.hidden=!pair;
+    if(pair)compare.append(raw(pair.map(id=>records.get(id)?.title||id).join(' · '),'small'));
     const type=select(task==='code'?{code:'Подготовить изменение кода'}:
                       {reply:'Ответить в чате',variant:'Создать отдельный вариант'},task);
     const mode=select({single:'Один помощник',both:'Два мнения',consensus:'Общий ответ'},'single');
@@ -357,6 +391,7 @@ window.createTeamChat=function (root,ui) {
     }
     function options(){
       const picked=selected();
+      compare.hidden=!pair||type.value!=='reply';
       const allowed=key=>picked.length&&picked.every(m=>m.actions.includes(key));
       neighbors.disabled=!a?.id||!allowed('neighbors');
       if(neighbors.disabled)neighbors.checked=false;
@@ -380,7 +415,8 @@ window.createTeamChat=function (root,ui) {
       version.textContent=JSON.stringify(context,null,2);preview.open=false;summary.hidden=false;preview.hidden=false;
     }
     view.addEventListener('input',reset);
-    view.addEventListener('change',reset);
+    // WebKit can deliver the textarea's blur change after the preview click.
+    view.addEventListener('change',e=>{if(e.target!==input)reset();});
     mode.onchange=()=>{
       if(mode.value==='single')choices.forEach(({check},i)=>check.checked=i===0);
       else if(choices.length===2)choices.forEach(({check})=>check.checked=true);
@@ -398,11 +434,15 @@ window.createTeamChat=function (root,ui) {
       mode.onchange();
     };
     if(task!=='reply')type.onchange();
+    else if(event?.mode==='consensus'||event?.mode==='both'){
+      mode.value=event.mode;
+      choices.forEach(({check,m},i)=>{check.checked=event.targets?.length?event.targets.includes(m.id):i<2;});
+    }
     reset();options();
     async function run(){
       const generation=revision;
       const props={mode:mode.value,models:selected().map(m=>m.id),neighbors:neighbors.checked,
-        task:type.value,text:input.value,anchor:a,thread:event?.kind==='message'?(event.thread||event.id):thread,language:document.documentElement.lang};
+        task:type.value,text:input.value,anchor:include.checked&&!compare.hidden?{...a,ids:pair}:a,thread:event?.kind==='message'?(event.thread||event.id):(event?.thread??thread),language:document.documentElement.lang};
       try{
         problem.hidden=true;
         const chosen=file.files[0];
@@ -421,14 +461,16 @@ window.createTeamChat=function (root,ui) {
           trigger.scrollIntoView({block:'nearest'});view.scrollTop+=24;
           return;
         }
-        await api('ask',{...props,confirmed:true,version:trigger.dataset.confirm});
+        const result=await api('ask',{...props,confirmed:true,version:trigger.dataset.confirm});
         if(event?.draft===message.value){message.value='';message.style.height='';storeDraft();selection();}
-        view.close();await ui.updateBoard();selectTab('jobs');
+        view.close();await ui.updateBoard();
+        if(ui.mode()==='canvas'&&!panel.hidden)selectTab('jobs');
+        else {ui.focusRequest(result.id);ui.mode('jobs');}
       }catch(err){fail(problem,err);reset();}
     }
-    if(a)view.append(raw(a.label||a.title||a.id,'h3'));
+    if(a)view.append(raw(a.title||records.get(a.id)?.title||a.label||a.id,'h3'));
     view.append(label('Вопрос или задание',input),row(label('Действие',type),label('Формат',mode)),
-       picks,cost,extras,summary,preview,problem,trigger);
+       compare,picks,cost,extras,summary,preview,problem,trigger);
     view.showModal();input.focus();
   }
   function toolDialog(){
@@ -473,7 +515,7 @@ window.createTeamChat=function (root,ui) {
   }
   function render(force=false) {
     if(panel.hidden||tab==='element')return;
-    const next=JSON.stringify([tab,thread,state.feed.at(-1)?.seq,state.jobs.map(j=>j.updated),state.room?.state,state.models.length]);
+    const next=JSON.stringify([tab,thread,state.feed.at(-1)?.seq,state.jobs.map(j=>j.updated),state.room?.state,state.room?.role,state.models]);
     if(!force&&cached===next)return;
     const last=state.feed.at(-1);
     const wasBottom=scroller.scrollHeight-scroller.scrollTop<=scroller.clientHeight+30;
@@ -525,7 +567,7 @@ window.createTeamChat=function (root,ui) {
   scroller.addEventListener('scroll',markRead,{passive:true});
   renderComposer();
   return {
-    selection,decision:decisionDialog,
+    selection,decision:decisionDialog,ask:event=>askDialog('reply',event),job:jobDialog,thread:openThread,
     update(next){
       if(board()!==viewBoard){viewBoard=board();before=[];moreBefore=true;lastRead=0;thread='';restore();}
       if(before.length&&next.feed.length&&state.feed.length){
@@ -536,13 +578,17 @@ window.createTeamChat=function (root,ui) {
     async locate(id){
       if(!id)return;
       if(tab==='jobs')return jobDialog(id);
-      // Hub search covers the 500 most recent events, beyond the newest page.
-      for(let page=0;page<2&&state.more&&moreBefore;page++){
-        if(before.concat(state.feed).some(e=>e.id===id))break;
+      // Search covers 500 recent events. A canvas pin can predate the search window.
+      const pin=state.pins.find(e=>e.id===id);
+      for(let page=0;state.more&&moreBefore&&(page<2||pin);page++){
+        const first=(before[0]||state.feed[0])?.seq;
+        if(pin?first<=pin.seq:before.concat(state.feed).some(e=>e.id===id))break;
         await earlierPage();
+        if((before[0]||state.feed[0])?.seq===first)break;
       }
       const events=before.concat(state.feed);
       const event=events.find(e=>e.id===id);
+      if(thread&&event&&event.id!==thread&&event.thread!==thread)openThread(event.thread||'');
       const joint=event?.kind==='answer'&&events.find(e=>e.kind==='consensus'&&e.request===event.request);
       focusAt=joint?.id||id;
       render(true);

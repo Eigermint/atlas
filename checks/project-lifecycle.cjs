@@ -27,6 +27,7 @@ const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
  await api('review',{...info,action:'decide',note_id:n.id,revision:1,status:'done'},origin,false);
  const b=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  try{
+ await require('./clients.cjs').configuredLibrary(origin);
  const p=await b.newPage({locale:'ru-RU'});p.setDefaultTimeout(5000);await p.goto(origin+route);await p.locator('#reviewButton').click();
  const row=p.locator('.review-row');await row.getByText('Раньше: Старт').waitFor();await row.getByRole('button',{name:'Принять',exact:true}).waitFor();assert.ok(await row.getByRole('button',{name:'Принять',exact:true}).isDisabled());
  await row.getByRole('button',{name:'Переданное и текущее'}).click();await p.locator('.compare-pane').last().frameLocator('iframe').locator('body').waitFor();

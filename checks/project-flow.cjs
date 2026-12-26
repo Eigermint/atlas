@@ -17,6 +17,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
  };
  const gt=()=>rpc('get_review_context');
  try{
+ await require('./clients.cjs').configuredLibrary(origin);await require('./clients.cjs').configuredLibrary(peerOrigin);
  await p.goto(origin+'/library.html');await p.locator('#libnew').click();await p.locator('#libdialog input').fill(title);await p.locator('#libdialog .primary').click();await p.locator('#empty').waitFor();
  const board=new URL(p.url()).searchParams.get('item'),url=p.url();
  const home='<title>Оформление</title><style>body{padding:25px;font:18px system-ui}button,input{padding:10px}</style><h1>Заказ</h1><label>Имя <input id="name"></label><button id="submit" data-proto-goto="finish">Продолжить</button>';

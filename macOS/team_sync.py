@@ -269,7 +269,7 @@ class Sync:
                 history.append(dict(v,snapshot=public_snapshot(version,info['share_notes'],True)))
         payload=dict(kind='snapshot',snapshot=snap,history=history,feed=feed(db,board),
                      name=local(db,'profile',{}).get('name','Этот Mac'),notes=bool(info['share_notes']),
-                     rules=local(db,'rules:'+board,{}))
+                     rules=local(db,'rules:'+board,{}),ballots=self.team.initial_ballots(db,info,snap['package']))
         require(len(packed(payload))<=transport.MAX_EVENT,'Проект больше 64 МиБ. Выберите меньше версий.')
         return payload
 
@@ -337,6 +337,7 @@ class Sync:
             require(item['actor']==info['owner'],'Чужое сообщение в исходной копии.')
             store_event(db,board,item)
         save_local(db,'rules:'+board,self.team.rules(event.get('rules',{})))
+        self.team.install_ballots(db,info,snap['package'],event.get('ballots',[]))
         db.execute("""UPDATE team_rooms SET state='active',peer_name=?,share_notes=? WHERE board=?""",
                    (text(event['name'],80),event.get('notes') is True,board))
 

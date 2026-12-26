@@ -16,6 +16,7 @@ const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
    browser=await pw[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
    const page=await browser.newPage({locale:'ru-RU',viewport:{width:1280,height:800}});page.setDefaultTimeout(7500);
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   await require('./clients.cjs').configuredLibrary(origin);
    await page.goto(origin+'/library.html');await page.getByRole('button',{name:'Создать холст'}).click();
    await page.locator('#libdialog input').fill('Рабочая доска');await page.locator('#libdialog .primary').click();
    await page.locator('#empty').waitFor();const beforeURL=page.url();
@@ -57,4 +58,3 @@ const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
    console.log('PASS '+engine+': first click and typing, persistent fullscreen state, live navigation and Back, separate folder, add library artifacts from both directions');
  }finally{if(browser)await browser.close();const done=once(server,'exit');server.stdin.end();await done;await fs.rm(tmp,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exit(1);});
-

@@ -17,6 +17,7 @@ const {spawn}=require('node:child_process'),{once}=require('node:events');
    browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
    const c1=await browser.newContext({locale:'ru-RU'}),c2=await browser.newContext({locale:'ru-RU'}),first=await c1.newPage(),second=await c2.newPage();
    const errors=[];for(const p of [first,second])p.on('pageerror',e=>errors.push(e.message));
+   await require('../checks/clients.cjs').configuredLibrary(origin);
    await first.goto(origin+'/library.html');await first.locator('.libcard').first().waitFor();
    await first.getByRole('button',{name:'Создать холст'}).click();await first.locator('#libdialog input').fill('Нативная проверка');await first.locator('#libdialog .primary').click();await first.waitForSelector('#empty');
    await first.locator('#files').setInputFiles({name:'one.html',mimeType:'text/html',buffer:Buffer.from('<title>Счётчик</title><button onclick="this.textContent=42">Старт</button>')});

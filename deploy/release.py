@@ -71,7 +71,7 @@ def anonymize(info):
 
 
 def main():
-    version = os.getenv("VERSION", "0.1.0")
+    version = os.getenv("VERSION", "0.2.0")
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,80}", version):
         raise SystemExit("Invalid version")
     DIST.mkdir(exist_ok=True)

@@ -111,9 +111,10 @@ class Exchange(unittest.TestCase):
     def wait(self, who, cond):
         return eventually(lambda:who.call('state',board=self.board),cond)
 
-    def share(self, role='editor', **options):
+    def share(self, role='editor', before_join=None, **options):
         result=self.a.call('share', board=self.left,path='/index.html?item='+self.left,server=self.url,role=role,**options)
         self.board = result['board']
+        if before_join:before_join()
         pending=self.b.call('join',link=result['link'])
         self.assertNotEqual(self.board,self.left)
         self.assertEqual(self.board,pending['board'])
@@ -298,12 +299,15 @@ class Exchange(unittest.TestCase):
         for client in (self.a,self.b):
             self.assertEqual(client.api(layout)['value']['positions']['one'],{'x':20,'y':10})
 
-    def primary_conflict(self):
+    def add_alternative(self):
         item=self.a.api('items?id='+self.left)
         pkg=item['value']['package']
         pkg['screens'].append({'id':'other','file':'other.html','variantOf':'one'})
         pkg['files']['other.html']='<p>Вариант</p>'
         self.a.api('items?id='+self.left,item)
+
+    def primary_conflict(self):
+        self.add_alternative()
         self.share()
         self.stop()
         self.a.api(self.layout(),{'primary':{'one':'one'}})
@@ -420,6 +424,106 @@ class Exchange(unittest.TestCase):
             state=self.wait(client,lambda s:any(e['kind']=='consensus' for e in s['feed']))
             self.assertEqual(len([e for e in state['feed'] if e['kind']=='agree']),2)
         self.assertEqual([len(s.calls) for s in fixtures],[3,2])
+
+    def vote_on(self,who,sid,action='accept'):
+        anchor=who.call('anchor',board=self.board,anchor={'id':sid})
+        return who.call('decision',decision=action,board=self.board,anchor=anchor,version=anchor['version'],text='')
+
+    def ballots(self,who):
+        return who.call('ballots',board=self.board,ids=['one','other'])
+
+    def test_initial_owner_vote_reaches_new_member(self):
+        self.add_alternative()
+        def waiting():
+            self.a.call('rules',board=self.board,accept='both',develop='both')
+            self.assertFalse(self.vote_on(self.a,'other')['approved'])
+        self.share(before_join=waiting)
+        self.assertTrue(self.ballots(self.b)[1]['peer'])
+        self.assertTrue(self.vote_on(self.b,'other')['approved'])
+        eventually(lambda:self.ballots(self.a),lambda rows:rows[1]['accepted'])
+
+    def test_single_vote_rule_and_variant_switch(self):
+        self.add_alternative()
+        self.share(before_join=lambda:self.vote_on(self.a,'one'))
+        self.assertTrue(self.ballots(self.b)[0]['accepted'])
+        self.vote_on(self.b,'one')
+        eventually(lambda:self.ballots(self.a),lambda rows:rows[0]['peer'])
+        self.vote_on(self.a,'one','withdraw')
+        eventually(lambda:self.ballots(self.b),lambda rows:not rows[0]['peer'])
+        self.assertTrue(self.ballots(self.a)[0]['accepted'])
+        self.assertTrue(self.ballots(self.b)[0]['accepted'])
+        self.vote_on(self.a,'other')
+        eventually(lambda:self.ballots(self.b),lambda rows:rows[1]['accepted'])
+        for who in (self.a,self.b):
+            self.assertEqual([r['accepted'] for r in self.ballots(who)],[False,True])
+            with self.assertRaises(urllib.error.HTTPError):
+                self.vote_on(who,'one','develop')
+
+    def test_offline_votes_converge(self):
+        self.add_alternative()
+        self.share()
+        self.stop()
+        self.vote_on(self.a,'one')
+        self.vote_on(self.b,'other')
+        self.start()
+        for who in (self.a,self.b):
+            self.wait(who,lambda state:sum(e['kind']=='vote' for e in state['feed'])==2)
+            self.assertEqual([r['accepted'] for r in self.ballots(who)],[True,False])
+        self.vote_on(self.b,'other')
+        eventually(lambda:self.ballots(self.a),lambda rows:rows[1]['accepted'])
+        for who in (self.a,self.b):
+            self.assertEqual(who.api(self.layout())['value']['primary']['one'],'other')
+
+    def test_canvas_pins_outlive_chat_page(self):
+        def place(sid):
+            anchor=self.a.call('anchor',board=self.left,anchor={'id':sid})
+            return self.a.call('message',board=self.left,text='Here',anchor={**anchor,'point':dict(x=.1,y=.2)})['id']
+        first=place('one')
+        self.a.call('message',board=self.left,text='Same pin',thread=first)
+        second=place('two')
+        for _ in range(201):
+            self.a.call('message',board=self.left,text='Discussion')
+        state=self.a.call('state',board=self.left)
+        self.assertNotIn(first,[e['id'] for e in state['feed']])
+        self.assertEqual([p['id'] for p in state['pins']],[first,second])
+
+    def test_pins_and_version_votes(self):
+        self.share()
+        a=self.a.call('anchor',board=self.board,anchor={'id':'one'})
+        with self.assertRaises(urllib.error.HTTPError):
+            self.a.call('anchor',board=self.board,anchor={'id':'one'},expected_sha256='0'*64)
+        pos=dict(x=0.25,y=0.75)
+        for point in ({'x':-1,'y':0},{'x':True,'y':0},{'y':0.1}):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.a.call('message',board=self.board,text='x',anchor={**a,'point':point})
+        with self.assertRaises(urllib.error.HTTPError):
+            self.a.call('message',board=self.board,text='x',anchor={**a,'point':pos,'version':'old'})
+        msg=self.a.call('message',board=self.board,text='Remark',anchor={**a,'point':pos})
+        feed=self.wait(self.b,lambda s:any(e['id']==msg['id'] for e in s['feed']))['feed']
+        self.assertEqual(next(e['anchor']['point'] for e in feed if e['id']==msg['id']),pos)
+        self.a.call('rules',board=self.board,accept='both',develop='both')
+        self.wait(self.b,lambda s:s['rules']['accept']=='both')
+        def choose(who,action):
+            return who.call('decision',decision=action,board=self.board,anchor=a,version=a['version'],text='')
+        def ballot(who):
+            return who.call('ballots',board=self.board,ids=['one'])[0]
+        self.assertFalse(choose(self.a,'accept')['approved'])
+        eventually(lambda:ballot(self.b),lambda r:r['peer'] and not r['mine'])
+        with self.assertRaises(urllib.error.HTTPError):
+            choose(self.b,'withdraw')
+        self.assertTrue(choose(self.b,'accept')['approved'])
+        eventually(lambda:ballot(self.a),lambda r:r['accepted'])
+        self.assertFalse(choose(self.a,'develop')['approved'])
+        self.wait(self.b,lambda s:any(e.get('decision')=='develop' for e in s['feed']))
+        choose(self.b,'withdraw')
+        eventually(lambda:ballot(self.a),lambda r:r['mine'] and not r['peer'] and not r['accepted'])
+        with self.assertRaises(urllib.error.HTTPError):
+            choose(self.a,'develop')
+        self.assertTrue(choose(self.b,'accept')['approved'])
+        eventually(lambda:ballot(self.a),lambda r:r['accepted'])
+        self.assertFalse(choose(self.b,'develop')['approved'])
+        self.wait(self.a,lambda s:sum(e.get('decision')=='develop' for e in s['feed'])==2)
+        self.assertTrue(choose(self.a,'develop')['approved'])
 
     def test_two_votes_and_return_reset_permissions(self):
         self.share()

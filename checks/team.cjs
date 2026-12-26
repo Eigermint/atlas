@@ -122,6 +122,10 @@ async function shot(page,id) {
     await linked.close();
     await page.bringToFront();
     await shot(page,'properties');
+    await page.evaluate(()=>window.atlasLanguage.set('en'));
+    await page.locator('html[lang=en] #at-element').waitFor();
+    await shot(page,'properties-en');
+    await page.evaluate(()=>window.atlasLanguage.set('ru'));
     await page.locator('#at-chat').click();
     assert.equal(await composer.inputValue(),'Unsent draft');
     const beforeTheme=()=>page.evaluate(()=>[getComputedStyle(document.getElementById('world')).transform,window.atlasCanvas.selection().id]);

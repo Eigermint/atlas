@@ -87,6 +87,9 @@ def initialize(db):
         seq INTEGER PRIMARY KEY, board TEXT NOT NULL, id TEXT NOT NULL, actor TEXT NOT NULL,
         kind TEXT NOT NULL, at INTEGER NOT NULL, body BLOB NOT NULL, UNIQUE(board,id));
     CREATE INDEX IF NOT EXISTS feed_room ON team_feed(board,seq);
+    CREATE INDEX IF NOT EXISTS pin_messages ON team_feed(board,seq)
+        WHERE kind='message' AND json_type(CAST(body AS TEXT),'$.anchor.point')='object'
+        AND COALESCE(json_extract(CAST(body AS TEXT),'$.thread'),'')='';
     CREATE TABLE IF NOT EXISTS team_reads(board TEXT PRIMARY KEY, seq INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS team_snapshots(
         board TEXT NOT NULL, version TEXT NOT NULL, body BLOB NOT NULL, PRIMARY KEY(board,version));
@@ -127,6 +130,20 @@ def by_event(db, board, identifier):
     row=db.execute('SELECT body FROM team_feed WHERE board=? AND id=?',(board,identifier)).fetchone()
     require(row is not None, 'Сообщение отсутствует в проекте.')
     return json.loads(row[0])
+
+
+def pins(db, board):
+    # Markers are part of the canvas even when the discussion has scrolled out of the recent feed.
+    rows=db.execute("""SELECT id,seq,body FROM team_feed WHERE board=? AND kind='message'
+                       AND json_type(CAST(body AS TEXT),'$.anchor.point')='object'
+                       AND COALESCE(json_extract(CAST(body AS TEXT),'$.thread'),'')='' ORDER BY seq""",(board,))
+    result=[]
+    for mid,seq,body in rows:
+        event=json.loads(body)
+        anchor=event['anchor']
+        result.append(dict(id=mid,seq=seq,name=event['name'],text=event['text'][:200],
+                           anchor={key:anchor[key] for key in ('id','point','version')}))
+    return result
 
 
 def store_event(db, board, event):

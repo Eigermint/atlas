@@ -10,6 +10,7 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
  const engine=process.env.ATLAS_ENGINE==='webkit'?webkit:chromium;
  const b=await engine.launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
  try{
+ await require('./clients.cjs').configuredLibrary(origin);
  for(const base of [origin+'/',pathToFileURL(web+'/').href]){
  const ctx=await b.newContext({locale:'ru-RU'}),p=await ctx.newPage();p.setDefaultTimeout(4500);
  let popups=0;p.on('popup',()=>popups++);

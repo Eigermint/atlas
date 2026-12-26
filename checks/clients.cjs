@@ -55,4 +55,11 @@ async function client(dir) {
   return {origin,api,team:(action,args)=>api('team',{action,...args}),stop:async()=>{host.stdin.end();await stopped;}};
 }
 
-module.exports={client,services};
+// These workflows begin after first run. setup.cjs and lesson.cjs start with a clean profile.
+async function configuredLibrary(origin){
+  const response=await fetch(origin+'/api/intro',{method:'POST',
+    headers:{'X-Atlas-Client':'1','Content-Type':'application/json'},
+    body:JSON.stringify({rev:0,value:{version:1,done:true}})});
+  assert.equal(response.status,200);
+}
+module.exports={client,services,configuredLibrary};

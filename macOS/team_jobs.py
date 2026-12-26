@@ -37,9 +37,32 @@ def get_job(db,board,identifier):
     return dict(row)
 
 
+JOB_FIELDS=('id','request','board','actor','executor','model','label','state','step',
+            'task','phase','updated','screen','title')
+# A completed review can also be a disagreement. Only the verified event means consensus.
+JOB_LIST=f"""SELECT {','.join(JOB_FIELDS)}, EXISTS(
+    SELECT 1 FROM team_feed f WHERE f.board=j.board AND f.kind='consensus'
+    AND json_extract(CAST(f.body AS TEXT),'$.request')=j.request) AS consensus FROM team_jobs j """
+
+
+def decision_state(frames,ballots):
+    # A vote belongs to the exact visual revision that the assistants reviewed.
+    votes=[ballots.get(sid) for sid,version in frames
+           if sid in ballots and ballots[sid]['version']==version]
+    accepted={vote['id'] for vote in votes if vote['accepted']}
+    if accepted:
+        if len(accepted)==1 and len(frames)==2:
+            return 'accepted_a' if frames[0][0] in accepted else 'accepted_b'
+        return 'accepted'
+    mine=any(v['mine'] for v in votes)
+    peer=any(v['peer'] for v in votes)
+    if mine and peer:return 'split'
+    if mine:return 'waiting'
+    return 'turn' if peer else 'open'
+
+
 def display(job):
-    return {**{k:job[k] for k in ('id','request','board','actor','executor','label','state','step',
-                                  'task','phase','updated','screen','title')},
+    return {**{k:job[k] for k in JOB_FIELDS},
             'finished':job['state'] in FINAL,'source':job['label']+' · '+job['step'],'action':'job'}
 
 
@@ -97,11 +120,12 @@ def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None):
 
 
 class Jobs:
-    ACTIONS={'ask','preview','clarify','opinions','approve','decline','cancel','retry','result','tool_issue','tool_revoke'}
+    ACTIONS={'task_decisions','ask','preview','clarify','opinions','approve','decline','cancel','retry','result','tool_issue','tool_revoke'}
     def __init__(self,team):
         self.team=team
         self.store=team.store
         self.pending={}
+        self.request_frames={}
         self.lock=threading.Lock()
         self.stopped=self.store.stopping
         with self.store.db() as db:
@@ -111,6 +135,8 @@ class Jobs:
                 task TEXT,phase TEXT,screen TEXT,title TEXT,state TEXT,step TEXT,updated INTEGER,
                 output TEXT DEFAULT '',grant TEXT DEFAULT '',expires INTEGER, PRIMARY KEY(board,id));
             CREATE INDEX IF NOT EXISTS job_request ON team_jobs(board,request);
+            CREATE INDEX IF NOT EXISTS job_consensus ON team_feed(board,
+                json_extract(CAST(body AS TEXT),'$.request')) WHERE kind='consensus';
             CREATE TABLE IF NOT EXISTS team_usage(model TEXT,day TEXT,runs INTEGER,chars INTEGER,
                 PRIMARY KEY(model,day));
             CREATE TABLE IF NOT EXISTS team_auto(board TEXT,thread TEXT,due INTEGER,item TEXT,PRIMARY KEY(board,thread));
@@ -155,16 +181,68 @@ class Jobs:
         return [options[mid] for mid in models]
 
     def list(self,db,board):
-        rows=db.execute('SELECT * FROM team_jobs WHERE board=? ORDER BY updated DESC LIMIT 200',(board,))
-        return [display(row) for row in rows]
+        rows=db.execute(JOB_LIST+'WHERE board=? ORDER BY updated DESC, j.rowid LIMIT 200',(board,))
+        return [dict(display(row),consensus=bool(row['consensus'])) for row in rows]
 
     def dashboard(self,db):
-        rows=db.execute("""SELECT * FROM team_jobs WHERE NOT EXISTS(
+        rows=db.execute(JOB_LIST+"""WHERE NOT EXISTS(
           SELECT 1 FROM records r WHERE r.k=board AND r.space='library-meta' AND
           (json_extract(r.body,'$.purged')=1 OR json_extract(r.body,'$.trashed')=1))
-          ORDER BY updated DESC LIMIT 100""")
-        items=[display(row) for row in rows]
+          ORDER BY updated DESC, j.rowid LIMIT 100""")
+        items=[dict(display(row),consensus=bool(row['consensus'])) for row in rows]
         return items,[i for i in items if i['state']=='permission' and i['executor']==self.store.actor(db,i['board'])]
+
+    def _frames(self,db,board,request):
+        # Ask events are immutable. Cache identifiers and versions only, never prompts or HTML.
+        key=(board,request)
+        with self.lock:
+            if key in self.request_frames:return self.request_frames[key]
+        row=db.execute("""SELECT f.body FROM team_feed f
+            WHERE f.board=? AND f.id=? AND f.kind='ask'
+              AND EXISTS(SELECT 1 FROM team_jobs WHERE board=f.board AND request=f.id)""",key).fetchone()
+        if not row:return []
+        event=json.loads(row[0])
+        anchor=event.get('anchor') or {}
+        ids=anchor.get('ids') or [anchor.get('id')]
+        frames=[(s['id'],s['version']) for s in event.get('context',{}).get('screens',[])
+                if s.get('id') in ids and s.get('version')]
+        with self.lock:
+            if len(self.request_frames)>=300:self.request_frames.pop(next(iter(self.request_frames)))
+            self.request_frames[key]=frames
+        return frames
+
+    def _board_decisions(self,db,board,requests):
+        # No snapshots to load for projects without a human vote. A range uses team_local's key index.
+        marked=set()
+        for prefix in ('votes:'+board+':accept','accepted:'+board):
+            for key,body in db.execute('SELECT k,body FROM team_local WHERE k>=? AND k<?',(prefix+':',prefix+';')):
+                saved=json.loads(body)
+                if saved and (isinstance(saved,str) or saved.get('people')):
+                    marked.add(key[len(prefix)+1:])
+        if not marked:return {rid:'open' for rid in requests}
+        frames={rid:self._frames(db,board,rid) for rid in requests}
+        ids=list({sid for group in frames.values() for sid,_ in group if sid in marked})
+        ballots={}
+        for i in range(0,len(ids),32):
+            for vote in self.team.ballots(db,board,ids[i:i+32]):ballots[vote['id']]=vote
+        return {rid:decision_state(group,ballots) for rid,group in frames.items()}
+
+    def decisions(self,db,requests):
+        # A board can contribute up to 200 rows in addition to the 100 global dashboard rows.
+        require(isinstance(requests,list) and len(requests)<=300,'Неверный запрос.')
+        boards={}
+        for item in requests:
+            require(isinstance(item,dict),'Неверный запрос.')
+            boards.setdefault(board_id(item),set()).add(text(item.get('request'),32))
+        result=[]
+        for board,ids in boards.items():
+            try:
+                status=self._board_decisions(db,board,ids)
+            except (OSError,ValueError):
+                # An unavailable external project must not hide decisions from the others.
+                status={rid:'unavailable' for rid in ids}
+            result.extend(dict(board=board,request=rid,status=value) for rid,value in status.items())
+        return result
 
     def submit(self,db,board,args,automatic=False):
         info=may_edit(db,board)
@@ -271,6 +349,8 @@ class Jobs:
             self.store.notify()
 
     def command(self,action,args):
+        if action=='task_decisions':
+            with self.store.db(False) as db:return self.decisions(db,args.get('requests'))
         board=board_id(args)
         with self.store.db() as db:
             if action=='opinions':

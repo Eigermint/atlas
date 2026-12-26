@@ -5,6 +5,7 @@ const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
  const origin=process.argv[2],engine=process.env.ATLAS_ENGINE||'chromium';
  const browser=await pw[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
  try{
+ await require('./clients.cjs').configuredLibrary(origin);
  for(const reduced of [false,true]){
    const ctx=await browser.newContext({locale:'ru-RU',viewport:{width:1280,height:800},reducedMotion:reduced?'reduce':'no-preference'});
    const page=await ctx.newPage();page.setDefaultTimeout(7500);const errors=[],popups=[];
@@ -59,4 +60,3 @@ const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
  }
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exit(1)});
-

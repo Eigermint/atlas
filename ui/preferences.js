@@ -341,7 +341,7 @@ window.atlasPreferences = (() => {
     actions.append(primary('Добавить помощника',()=>navigate('model')));
   }
   function modelForm(){
-    const m=editing||{},kind=m.kind||'codex';
+    const m=editing||{},kind=m.kind||context.setupKind||'codex';
     const types={program:['codex','claude'],api:['openai','anthropic'],local:['ollama']};
     const labels={program:['Программа / CLI','Вход по подписке'],api:['Внешний API','Ключ поставщика'],local:['Локальная модель','Сервис на этом Mac']};
     const defaults={openai:'https://api.openai.com/v1',anthropic:'https://api.anthropic.com/v1',ollama:'http://127.0.0.1:11434'};

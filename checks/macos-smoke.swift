@@ -103,6 +103,22 @@ func verifyIcons(_ controller: NSWindowController, start: (URL, URL?) -> Void) {
             changed && NSApp.mainMenu?.items.contains(where: { $0.submenu?.title == menu }) == true
         }
     }
+    let resume = """
+    const practice = document.querySelector('#atlasSetup');
+    while (!practice?.open || !practice.querySelector('#intro-note'))
+        await new Promise(done=>setTimeout(done,30));
+    if (practice.querySelector('#intro-note').value !== 'Resume here') throw Error('Lesson not restored');
+    return true;
+    """
+    var resumed = false
+    view.callAsyncJavaScript(resume, arguments: [:], in: nil, in: .page) { result in
+        switch result {
+        case .success(let value): resumed = value as? Bool == true
+        case .failure(let error): failProbe(String(describing:error))
+        }
+    }
+    waitFor("Native WebKit failed to resume the lesson") { resumed }
+    print("PASS native WebKit resumed a saved lesson at the pin editor")
     let sample = server.appendingPathComponent("examples/live.html")
     start(server, sample)
     waitFor("Sample canvas did not open") { view.url == sample && !view.isLoading }
@@ -114,6 +130,11 @@ func verifyIcons(_ controller: NSWindowController, start: (URL, URL?) -> Void) {
     const matrix = () => new DOMMatrix([camera.k,0,0,camera.k,camera.x,camera.y]);
     while (!world.querySelector('.card .shield') || document.documentElement.classList.contains('atlas-loading'))
         await new Promise(done=>setTimeout(done,30));
+    const tabs = ['chat', 'jobs', 'canvas'];
+    for (const key of tabs) {
+        document.querySelector('#mode-' + key).click();
+        if (document.body.dataset.mode !== key) throw Error('Could not switch to ' + key);
+    }
     const place = stage.getBoundingClientRect();
     const before = matrix(), pos = {clientX: place.left+220, clientY: place.top+170, bubbles:true, cancelable:true};
     const move = new WheelEvent('wheel', {...pos,deltaX:47,deltaY:-26});

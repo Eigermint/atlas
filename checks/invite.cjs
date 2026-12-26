@@ -67,6 +67,7 @@ async function shot(page,label){
     }
     guest.on('request',req=>{if(req.url()===b.origin+'/api/team'&&req.method()==='POST')actions.push(req.postDataJSON().action);});
     await owner.goto(url);await owner.locator('.card').first().waitFor();
+    await require('./clients.cjs').configuredLibrary(b.origin);
     await guest.goto(b.origin+'/library.html');
     const left=dialog(owner),right=dialog(guest),settings=preference(owner);
     await owner.locator('#teamInvite').click();

@@ -3,7 +3,7 @@
   const button = byId('bridgeAction');
   if (!button || new URLSearchParams(location.search).has('library')) return;
   let board = '', selected = '', notes = [], picking = false, draft = null, serial = 0;
-  let activeRequest = 0;
+  let activeRequest = 0, discussion = false, hintID;
   const trigger = el('button','action','Комментарии');
   trigger.id = 'reviewButton';
   byId('add').before(trigger);
@@ -118,11 +118,20 @@
       s.area.append(pin);
     });
   }
-  function mode(value){
-    picking=value;serial++;
+  function mode(value,share=false){
+    if(discussion&&!value&&toastCycle===hintID)byId('toast').hidden=true;
+    picking=value;discussion=value&&share;serial++;
+    byId('discussionPin')?.setAttribute('aria-pressed',String(discussion));
     document.body.classList.toggle('review-picking',value);
     trigger.setAttribute('aria-pressed',String(value));
     trigger.textContent=value?'Отменить выбор':'Комментарии'+(notes.length?' · '+notes.length:'');
+  }
+  function discussPoint(){
+    mode(!discussion,true);
+    if(picking){
+      tell('Нажмите на элемент, чтобы обсудить его в чате. Esc — отменить.');
+      hintID=toastCycle;
+    }
   }
   async function refresh(onlyChanges=false){
     if(!data || !currentCatalogKey())return;
@@ -150,10 +159,16 @@
   editor.onclose=()=>{draft=null;};
   editor.querySelector('form').onsubmit=async e=>{
     e.preventDefault();
-    if(!draft||!input.value.trim())return;
+    if(!draft||!input.value.trim()||editor.querySelector('[type=submit]').disabled)return;
     const submit=editor.querySelector('[type=submit]');
     submit.disabled=true;
     try {
+      if(draft.chat){
+        const result=await window.atlasHost.api('team',{action:'message',board:draft.id,anchor:draft.chat,text:input.value.trim()});
+        editor.close();
+        await window.atlasCollab.reveal(result.id);
+        return;
+      }
       const result=await api(draft.id,{...draft,action:'comment',text:input.value.trim()});
       editor.close();apply(result);tell('Комментарий сохранён');
     }catch(err){editor.querySelector('[role=alert]').textContent=err.message;}
@@ -242,8 +257,19 @@
       if(!anchor || typeof anchor.selector!=='string' || typeof anchor.label!=='string')throw Error('Элемент не найден. Попробуйте ещё раз.');
       const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(html));
       if(request!==serial||context.id!==currentCatalogKey())return;
-      mode(false);selectCard(s.id);
-      draft={...context,screen_id:s.id,screen_title:s.title,file:s.file,live:!!s.live,x,y,selector:anchor.selector,label:anchor.label,sha256:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')};
+      const sha256=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+      let chat;
+      if(discussion){
+        const ids=selectionIds.includes(s.id)&&selectionIds.length<=32?selectionIds:[s.id];
+        chat=await window.atlasHost.api('team',{action:'anchor',board:context.id,expected_sha256:sha256,
+          anchor:{id:s.id,ids,selector:anchor.selector,label:anchor.label.slice(0,512)}});
+        if(request!==serial||context.id!==currentCatalogKey())return;
+        chat.point={x,y};
+      }
+      mode(false);selectCard(s.id,true,chat?.ids);
+      draft={...context,screen_id:s.id,screen_title:s.title,file:s.file,live:!!s.live,x,y,selector:anchor.selector,label:anchor.label,sha256,chat};
+      editor.querySelector('h2').textContent=chat?'Метка для обсуждения':'Комментарий к элементу';
+      editor.querySelector('[type=submit]').textContent=chat?'Отправить в чат':'Сохранить комментарий';
       editor.querySelector('p').textContent=s.title+' · '+anchor.label;
       editor.querySelector('[role=alert]').textContent='';input.value='';editor.showModal();input.focus();
     }catch(err){report(err);}
@@ -254,7 +280,7 @@
     if(current.id && current.id===selected)
       selectionQueue=selectionQueue.catch(()=>{}).then(()=>api(current.id,{...current,action:'select_screen'})).catch(report);
   }
-  window.atlasReview={refresh,bridgeLabel,selection,find:(frame,n)=>queryLive(frame,{atlasReview:'find',selector:n.selector,label:n.label}),liveScript:';('+liveListener.toString()+')('+locate.toString()+','+flash.toString()+');'};
+  window.atlasReview={refresh,bridgeLabel,selection,discussPoint,cancelPick:()=>{if(picking)mode(false);},find:(frame,n)=>queryLive(frame,{atlasReview:'find',selector:n.selector,label:n.label}),liveScript:';('+liveListener.toString()+')('+locate.toString()+','+flash.toString()+');'};
   setInterval(()=>{if(panel.open && !panel.querySelector('form') && !document.hidden)refresh(true);},1500);
   window.addEventListener('focus',()=>{if(!panel.querySelector('form'))refresh(true);});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden && !panel.querySelector('form'))refresh(true);});

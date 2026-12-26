@@ -86,7 +86,9 @@ window.atlasCollab=(()=>{
   async function open(action,item={}) {
     if(action==='event'){
       if(item.action==='devices')return open('devices',{id:item.board});
-      const args=new URLSearchParams({panel:item.action==='job'?'jobs':'chat',event:item.id});
+      const args=new URLSearchParams({mode:item.action==='job'?'jobs':'chat'});
+      if(item.grouped)args.set('request',item.request);
+      else args.set('event',item.id);
       return goToScene(linkPath(item.board)+'#'+args);
     }
     const ctx=context(item);
@@ -96,7 +98,7 @@ window.atlasCollab=(()=>{
     if(action==='project')return project(item);
     return preferences(action==='settings'?'appearance':action,item);
   }
-  let overview,watching=false,dead=false,lastProfile='',seen=false;
+  let workspace,overview,watching=false,dead=false,lastProfile='',seen=false;
   const mentioned=new Set();
   function profile(settings) {
     const s=JSON.stringify(settings);
@@ -129,6 +131,7 @@ window.atlasCollab=(()=>{
     profile(box.profile);notify(box);
     if(force||hash!==dashboard.last) {
       dashboard.last=hash;
+      workspace?.update(roomState,box);
       window.dispatchEvent(new CustomEvent('atlas-dashboard',{detail:box}));
     }
     if(changed&&onHub)window.dispatchEvent(new Event('atlas-library-reload'));
@@ -260,6 +263,7 @@ window.atlasCollab=(()=>{
     const last=result.feed.at(-1);
     unread.hidden=!last||last.actor===result.actor||!panel.hidden;
     chat?.update(result);
+    workspace?.update(result,overview);
   }
   function resizePanel(grip){
     const resize=width=>{
@@ -319,6 +323,8 @@ window.atlasCollab=(()=>{
     chat=window.createTeamChat(main,controls);
     const initial=hash.get('panel')||sessionStorage.getItem(localKeyName);
     if(tabs.has(initial))toggle(true,initial);
+    workspace=window.createAtlasWorkspace(controls);
+    workspace.mode(hash.get('mode')||'canvas');
     if(hash.has('history'))showVersions().then(()=>{
       const id=hash.get('history');
       if(!id||id==='1')return;
@@ -334,7 +340,10 @@ window.atlasCollab=(()=>{
       call('presence',{board:current(),point:{x:(e.clientX-bounds.left-camera.x)/camera.k,
             y:(e.clientY-bounds.top-camera.y)/camera.k,page:window.atlasCanvas.selection().page}}).catch(report);
     });
-    updateBoard().then(()=>chat.locate(hash.get('event'))).catch(report);
+    updateBoard().then(()=>{
+      if(hash.has('request')&&workspace.mode()==='jobs')workspace.focusRequest(hash.get('request'));
+      else return workspace.locate(hash.get('event'));
+    }).catch(report);
   }
   function openDeepLink() {
     const hash=new URLSearchParams(location.hash.slice(1));
@@ -367,7 +376,7 @@ window.atlasCollab=(()=>{
         }
         if(result.rev!==rev){
           rev=result.rev;
-          if(onHub||document.hidden)await dashboard(false);
+          if(onHub||document.hidden||workspace?.mode()!=='canvas')await dashboard(false);
           if(!onHub)await updateBoard();
         }
         notified=false;
@@ -378,7 +387,34 @@ window.atlasCollab=(()=>{
     }
     watching=false;
   }
-  const controls={call,open,preferences,current,button,dialog,raw,selectTab,copy,updateBoard,
+  async function navigate(board,mode,event='',anchor=null){
+    if(board===current()){
+      workspace.mode(mode);
+      return workspace.locate(event);
+    }
+    const hash=new URLSearchParams({mode});
+    if(event)hash.set('event',event);
+    if(anchor?.id){
+      hash.set('frame',anchor.id);
+      if(anchor.selector)hash.set('element',anchor.selector);
+    }
+    saveView(true);
+    await goToScene(linkPath(board)+'#'+hash,Promise.all([saveQueue,writeQueue]));
+  }
+  async function reveal(id){
+    if(panel.hidden||openTab!=='chat')toggle(true,'chat');
+    await updateBoard();
+    return chat.locate(id);
+  }
+  const controls={call,open,preferences,current,button,dialog,raw,selectTab,copy,updateBoard,dashboard,navigate,
+    focusRequest:id=>workspace.focusRequest(id),pair:id=>workspace?.pair(id),icon:name=>workspace.icon(name),mode:key=>workspace?.mode(key),ask:event=>chat.ask(event),job:id=>chat.job(id),decision:a=>chat.decision(a),
+    thread:id=>chat.thread(id),showEvent:reveal,locate:id=>chat.locate(id),
+    drawer:()=>panel.hidden?'':openTab,
+    showPanel:key=>{
+      panel.hidden=!key;
+      drawer.setAttribute('aria-expanded',String(!!key));
+      if(key)selectTab(key,false);
+    },
     state:()=>roomState,selection:()=>window.atlasCanvas.selection()};
   if(onHub)addEventListener('hashchange',openDeepLink);
   addEventListener('atlas-dashboard-refresh',()=>dashboard().catch(report));
@@ -386,7 +422,7 @@ window.atlasCollab=(()=>{
     if(!chat){if(window.createTeamChat)mount();return;}
     if(!peer.isConnected)world.append(peer);
     if(!panel.hidden&&openTab==='element')renderInspector();
-    chat.selection();
+    chat.selection();workspace?.selection();
   });
   addEventListener('atlas-discuss',e=>discuss(e.detail?.ask));
   addEventListener('pagehide',()=>{dead=true;clearTimeout(positionTimer);});
@@ -395,7 +431,10 @@ window.atlasCollab=(()=>{
     if(!document.hidden)Promise.all([dashboard(),updateBoard()]).catch(report);
   });
   document.addEventListener('DOMContentLoaded',()=>{
-    if(onHub)dashboard().then(openDeepLink).catch(report);
+    if(onHub)dashboard().then(()=>{
+      // On first load the wizard previews an invitation and resumes setup after the device check.
+      if(!window.createAtlasSetup||!new URLSearchParams(location.hash.slice(1)).has('invite'))openDeepLink();
+    }).catch(report);
     else {mount();dashboard().catch(report);}
     watch();
   });
@@ -405,5 +444,5 @@ window.atlasCollab=(()=>{
     else chat.decision({id}).catch(report);
     return true;
   }
-  return {open,dashboard,frameLink,mount,chooseVariant};
+  return {open,dashboard,frameLink,mount,chooseVariant,reveal};
 })();

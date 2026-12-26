@@ -10,6 +10,7 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
  try{
   const [line]=await once(server.stdout,'data'),origin=line.toString().trim();
   browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
+  await require('./clients.cjs').configuredLibrary(origin);
   for(const remote of [false,true]){
    const ctx=await browser.newContext({locale:'ru-RU'}), p=await ctx.newPage(), ctx2=remote?await browser.newContext({locale:'ru-RU'}):ctx;
    const peer=await ctx2.newPage(),home=remote?origin+'/library.html':pathToFileURL(path.join(web,'library.html')).href;

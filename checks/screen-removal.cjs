@@ -38,6 +38,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
    assert.equal(seed.removedScreens,undefined);assert.ok(!seed.screens.some(s=>s.id===id));assert.deepEqual(errors,[]);
    console.log('PASS',engine,route.includes('workspace')?'workspace':route.startsWith('file:')?'offline':'library','right click, keyboard, undo, persistent restore, live HTML, cancellation, export');await context.close();
   }
+  await require('./clients.cjs').configuredLibrary(origin);
   const a=await browser.newPage({locale:'ru-RU'}),b=await browser.newPage({locale:'ru-RU'});await a.goto(origin+'/library.html');await a.locator('#libnew').click();
   await a.locator('#libdialog input').fill('Отдельная доска');await a.locator('#libdialog .primary').click();await a.locator('#empty').waitFor();
   await a.locator('#add').click();await a.getByLabel('Блокнот',{exact:true}).check();await a.locator('#addChosen').click();
@@ -55,4 +56,3 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
   assert.equal(await a.locator('.card').count(),2);console.log('PASS deletion of source leaves running variant and library artifact intact, second window sync, restore after adding to empty board');
  }finally{if(browser)await browser.close();const done=once(host,'exit');host.stdin.end();await done;await fs.rm(tmp,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exit(1)});
-

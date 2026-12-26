@@ -63,7 +63,12 @@ window.atlasConnect = (() => {
     content.replaceChildren();footer.replaceChildren();message();
   }
   dialog.oncancel=e=>{if(busy)e.preventDefault();};
-  dialog.onclose=()=>{if(!dialog.open)reset();};
+  dialog.onclose=()=>{
+    if(dialog.open)return;
+    const {afterSetup,roomState}=current||{};
+    reset();
+    if(afterSetup&&['active','pending','invited','receiving'].includes(roomState))afterSetup();
+  };
   async function perform(action){
     if(busy)return;
     const source=document.activeElement;
@@ -113,7 +118,7 @@ window.atlasConnect = (() => {
   async function begin(action,board,context){
     reset();
     const localPath=board?.startsWith('disk:')?'/'+board.slice(5):boardPath(board);
-    const ctx={action,board,path:context.path||localPath,service:context.server,link:'',roomKey:''};
+    const ctx={action,board,path:context.path||localPath,service:context.server,link:'',roomKey:'',afterSetup:context.afterSetup};
     current=ctx;
     screen('Совместная работа',note('Загружаем настройки проекта…'));
     if(!dialog.isConnected)document.body.append(dialog);
@@ -166,7 +171,7 @@ window.atlasConnect = (() => {
       content.append(el('h3','','Выберите способ обмена'),note('Личный проект останется на этом Mac. Для приглашения нужен подключённый сервер или прямая связь.'),
         item('Свой сервер',button('Настроить сервер',()=>settings('servers')),'Копия обновится, даже если вы работаете в разное время.'),
         item('Напрямую между Mac',button('Настроить связь',()=>settings('direct')),'Оба устройства должны быть доступны в частной сети.'));
-      footer.append(button('У меня есть приглашение',()=>begin('join','',{})));return;
+      footer.append(button('У меня есть приглашение',()=>begin('join','',{afterSetup:ctx.afterSetup})));return;
     }
     const selected=await composition(ctx);ctx.title=selected.title;
     content.append(el('h3','',owner?'Обновить ссылку для коллеги':'Отправьте коллеге одноразовую ссылку'),
@@ -353,7 +358,7 @@ window.atlasConnect = (() => {
     if(stopping){
       screen(room.state==='revoked'?'Доступ отозван':'Приглашение закрыто',
         note(room.state==='revoked'?'Обмен остановлен. Уже полученные копии остались на устройствах.':'Приглашение отклонено или истекло. Попросите владельца создать новую ссылку.'));
-      if(!owner&&room.state==='denied')footer.append(primary('Другая ссылка',()=>begin('join','',{})));
+      if(!owner&&room.state==='denied')footer.append(primary('Другая ссылка',()=>begin('join','',{afterSetup:ctx.afterSetup})));
       return;
     }
     if(room.words&&(room.pending||room.state==='pending')){confirmationScreen(ctx,room);return;}
@@ -384,7 +389,8 @@ window.atlasConnect = (() => {
       if(!result.ok)throw Error('Не удалось подтвердить связь со службой.');
       message('Служба ответила за '+Math.round(result.ms)+' мс.');
     }));
-    if(window.currentCatalogKey?.()!==ctx.board)footer.append(projectLink(ctx));
+    if(ctx.afterSetup)footer.append(primary('Продолжить',()=>dialog.close()));
+    else if(window.currentCatalogKey?.()!==ctx.board)footer.append(projectLink(ctx));
   }
   async function track(ctx){
     clearTimeout(pollTimer);

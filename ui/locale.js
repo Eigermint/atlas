@@ -91,7 +91,8 @@ window.atlasLanguage = (() => {
   function renderDate(node) {
     const value = new Date(node.dateTime);
     if (!Number.isFinite(value.getTime())) return;
-    const label = node.dataset.atlasDate==='time' ? value.toLocaleString(lang)
+    const label = node.dataset.atlasDate==='clock' ? value.toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit'})
+      : node.dataset.atlasDate==='time' ? value.toLocaleString(lang)
       : node.dataset.atlasDate==='short' ? value.toLocaleDateString(lang)
       : value.toLocaleDateString(lang,{day:'numeric',month:'short',year:'numeric'});
     if (node.textContent!==label) node.textContent=label;

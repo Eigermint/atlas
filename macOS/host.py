@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 MAX_BODY = 64 * 1024 * 1024
-MIME = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}
+MIME = {'.html':'text/html; charset=utf-8','.ttf':'font/ttf','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}
 class Problem(Exception):
     def __init__(self,status,reason): self.status,self.reason=status,reason
 
@@ -58,8 +58,12 @@ class Handler(BaseHTTPRequestHandler):
         if mime.startswith('text/html'):
             self.send_header('Content-Security-Policy',"frame-ancestors 'none'")
             self.send_header('X-Frame-Options','DENY')
-        self.end_headers()
-        if self.command!='HEAD':self.wfile.write(body)
+        try:
+            self.end_headers()
+            if self.command!='HEAD':self.wfile.write(body)
+        except (BrokenPipeError,ConnectionResetError):
+            # A project switch can close the socket while an error response is in flight.
+            self.close_connection=True
     def handle_request(self):
         try:
             expected=f'127.0.0.1:{self.server.server_port}'
@@ -106,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             return Path(__file__).with_name(path[1:]).read_bytes(),MIME[Path(path).suffix]
         if path=='/atlas-host.js':
             return Path(__file__).with_name('atlas-host.js').read_bytes(),MIME['.js']
-        if re.fullmatch(r'/ui/[a-z][a-z0-9-]*\.(?:js|css|png)',path):
+        if re.fullmatch(r'/ui/[a-z][a-z0-9-]*\.(?:js|css|png|ttf)',path):
             asset=self.server.assets/path[1:]
             if not asset.is_file() or asset.resolve()!=asset:raise Problem(404,'Файл интерфейса не найден.')
             return asset.read_bytes(),'image/png' if asset.suffix=='.png' else MIME[asset.suffix]
@@ -133,7 +137,12 @@ class Handler(BaseHTTPRequestHandler):
                 language=local(db,'profile',{}).get('language')
             if language in ('system','ru','en'):
                 extra.append(f'<script data-atlas-desktop>window.atlasLanguage.set("{language}")</script>')
-            for name in ('team.css','preferences.css','connect.css','preferences.js','connect.js','team.js','chat.js'):
+            styles=('team.css','preferences.css','connect.css','workspace.css','tasks.css')
+            scripts=('preferences.js','connect.js','team.js','tasks.js','workspace.js','chat.js')
+            if 'library' in parse_qs(urlsplit(self.path).query,keep_blank_values=True):
+                styles+=('setup.css',)
+                scripts=('setup-art.js','setup-lesson.js','setup.js','preferences.js','connect.js','team.js')
+            for name in styles+scripts:
                 if not (self.server.assets/'ui'/name).is_file():continue
                 if name.endswith('.css'):
                     extra.append(f'<link data-atlas-desktop rel="stylesheet" href="/ui/{name}">')
@@ -144,6 +153,13 @@ class Handler(BaseHTTPRequestHandler):
     def api(self,path,q,obj):
         method=self.command;workspace=self.server.root/'workspace'
         team=self.server.team
+        if path=='/api/intro':
+            if method not in ('GET','POST'):raise Problem(405,'Используйте POST.')
+            from onboarding import progress
+            try:result=progress(team.store,obj)
+            except ValueError as exc:raise Problem(400,str(exc)) from exc
+            if result is None:raise Problem(409,'Настройка изменилась в другом окне. Откройте её заново.')
+            return result
         if path=='/api/team':
             if method!='POST':raise Problem(405,'Используйте POST.')
             try:return team.command(obj)
@@ -365,6 +381,33 @@ class Handler(BaseHTTPRequestHandler):
                             value['ticket']=str(uuid.uuid4())
                         if not obj['trashed']:value.pop('ticket',None)
                         value['trashed']=obj['trashed']
+                elif space=='layouts' and key=='atlas-library-prefs':
+                    value=json.loads(row['body']) if row else {}
+                    for field,setting in obj.items():
+                        if field in ('privacy','resume','inbox','recent','work','summary','compact'):
+                            valid=type(setting) is bool
+                        elif field=='sort': valid=setting in ('time','name','unread')
+                        elif field=='mode': valid=setting in ('rows','grid')
+                        elif field=='recentScreens':
+                            valid=isinstance(setting,list) and len(setting)<=8 and all(
+                                isinstance(item,dict) and set(item)=={'board','screen','time'} and
+                                type(item['time']) is int and 0<item['time']<8640000000000000 and
+                                all(isinstance(item[k],str) and 0<len(item[k])<=4096 for k in ('board','screen'))
+                                for item in setting)
+                            if valid:
+                                visits=sorted(setting+value.get(field,[]),key=lambda visit:visit['time'],reverse=True)
+                                latest={}
+                                for visit in visits:
+                                    latest.setdefault((visit['board'],visit['screen']),visit)
+                                setting=list(latest.values())[:8]
+                        elif field=='pinned':
+                            valid=isinstance(setting,list) and len(setting)<=1024 and all(isinstance(k,str) and 0<len(k)<=4096 for k in setting)
+                        elif field=='covers':
+                            valid=isinstance(setting,dict) and len(setting)<=1024 and all(
+                                0<len(k)<=4096 and isinstance(v,str) and 0<len(v)<=4096 for k,v in setting.items())
+                        else: valid=False
+                        if not valid:raise Problem(400,'Некорректный запрос.')
+                        value[field]=setting
                 elif space=='layouts':
                     value=json.loads(row['body']) if row else {}
                     for prop in ('kit','theme','showLinks','camera','selected','flow'):

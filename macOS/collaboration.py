@@ -6,12 +6,13 @@ import time
 
 import projects
 import team_settings
+from onboarding import SetupAdvisor
 import transport
 import variants
 from team_changes import (action_anchor, apply_resolution, conflict_status, path_for, resolve,
                           select_primary, snapshot)
 from team_store import (PREFIX, SETTINGS, Store, board_id, board_url, by_event, check_event, feed,
-                        get_version, local, may_edit, now, packed, remember_version, require,
+                        get_version, local, may_edit, now, packed, pins, remember_version, require,
                         room, save_local, store_event, text, uid)
 from team_sync import Sync
 
@@ -23,6 +24,13 @@ def title_of(db,board):
     return meta.get('title') or (data[0] if data else board.removeprefix('disk:'))
 
 
+def validate_point(value):
+    require(isinstance(value,dict) and set(value)=={'x','y'} and
+            all(type(n) in (float,int) and 0<=n<=1 for n in value.values()),
+            'Некорректная позиция метки.')
+    return value
+
+
 def validate_anchor(anchor):
     if not anchor:return
     require(isinstance(anchor,dict),'Неверная ссылка.')
@@ -30,6 +38,7 @@ def validate_anchor(anchor):
     require(isinstance(anchor.get('ids'),list) and 1<=len(anchor['ids'])<=32,'Выделите экран.')
     for sid in anchor['ids']:text(sid,512)
     text(anchor.get('selector',''),8192,True)
+    if 'point' in anchor:validate_point(anchor['point'])
 
 
 class Team:
@@ -37,6 +46,7 @@ class Team:
         from team_jobs import Jobs
         self.root=host.root
         self.store=Store(host.database)
+        self.setup=SetupAdvisor(self.store)
         self.sync=Sync(self)
         self.rules=team_settings.validate_rules
         self.jobs=Jobs(self)
@@ -62,6 +72,7 @@ class Team:
             db.execute(f'DELETE FROM {name} WHERE board=?',(board,))
         for key in ('permit:','repo:','rules:','remote-models:','source:'):
             db.execute('DELETE FROM team_local WHERE k=?',(key+board,))
+        team_settings.invalidate_votes(db,board)
         prefix='edit:'+board+':'
         db.execute('DELETE FROM team_local WHERE substr(k,1,length(?))=?',(prefix,prefix))
 
@@ -143,6 +154,7 @@ class Team:
             if e['kind']=='ask':e.pop('context',None)
         repo=local(db,'repo:'+board,{})
         return dict(board=board,room=info,profile=team_settings.profile(db),actor=actor,feed=entries,
+                    pins=[] if args.get('before') else pins(db,board),
                     repository=dict(configured=bool(repo.get('root')),files=len(repo.get('paths',[]))),
                     rules=local(db,'rules:'+board,SETTINGS),jobs=self.jobs.list(db,board),
                     models=self.jobs.choices(db,board),rev=self.store.serial,
@@ -151,6 +163,10 @@ class Team:
 
     def message(self,db,board,args):
         anchor=action_anchor(db,self.root,board,args.get('anchor'))
+        source=args.get('anchor') or {}
+        if 'point' in source:
+            require(anchor['version']==source.get('version'),'Экран изменился, укажите элемент на актуальной версии.')
+            anchor['point']=validate_point(source['point'])
         thread=text(args.get('thread') or '',64,True)
         if thread:
             question=by_event(db,board,thread)
@@ -160,22 +176,100 @@ class Team:
         self.jobs.schedule(db,board,item)
         return {'id':item['id']}
 
-    def vote(self,db,board,anchor,field,actor):
+    def ballots(self,db,board,ids):
+        require(isinstance(ids,list) and 1<=len(ids)<=32,'Выделите экран.')
+        pkg=snapshot(db,self.root,board)['package']
+        rows=projects.screen_index(pkg)
+        actor=self.store.actor(db,board)
+        rules=local(db,'rules:'+board,SETTINGS)
+        result=[]
+        for sid in ids:
+            if not isinstance(sid,str) or sid not in rows:continue
+            version=projects.visual_key(pkg,rows[sid])
+            saved=local(db,'votes:'+board+':accept:'+sid,{})
+            valid=saved.get('rules')==rules and saved.get('version')==version
+            voters=saved.get('people',[]) if valid else []
+            result.append(dict(id=sid,version=version,mine=actor in voters,
+                               peer=any(v!=actor for v in voters),
+                               accepted=local(db,'accepted:'+board+':'+sid)==version))
+        return result
+
+    def withdraw(self,db,board,sid,actor,stamp):
+        key='votes:'+board+':accept:'+sid
+        votes=local(db,key,{})
+        if votes.get('version')!=stamp or actor not in votes.get('people',[]):return False
+        votes['people'].remove(actor)
+        if local(db,'accepted:'+board+':'+sid)==stamp:
+            team_settings.invalidate_votes(db,board,sid)
+            if votes['people'] and votes['rules']['accept']=='any':
+                save_local(db,'accepted:'+board+':'+sid,stamp)
+        # Keep the other person's choice, never the old development consent.
+        save_local(db,key,votes)
+        return True
+
+    def initial_ballots(self,db,info,pkg):
+        # Before the first pairing, only the owner can have cast a ballot.
+        board=info['board']
+        rules=local(db,'rules:'+board,SETTINGS)
+        active=[]
+        for sid,screen in projects.screen_index(pkg).items():
+            def current(kind):
+                votes=local(db,'votes:'+board+':'+kind+':'+sid,{})
+                if (votes.get('rules')==rules and info['owner'] in votes.get('people',[]) and
+                        votes.get('version')==projects.visual_key(pkg,screen)):
+                    return votes
+            chosen=current('accept')
+            if chosen:
+                active.append(dict(id=sid,version=chosen['version'],turn=chosen.get('order',[1])[0],
+                                   develop=bool(current('develop'))))
+        return active
+
+    def install_ballots(self,db,info,pkg,active):
+        rows=projects.screen_index(pkg)
+        require(isinstance(active,list) and len(active)<=len(rows),'Неверный список решений.')
+        for item in active:
+            sid=text(item['id'],512)
+            require(sid in rows and item.get('version')==projects.visual_key(pkg,rows[sid]),
+                    'Экран изменился. Откройте свежий вариант.')
+            accepted=self.vote(db,info['board'],item,'accept',info['owner'],item.get('turn'),rows)
+            if accepted and item.get('develop') is True:
+                self.vote(db,info['board'],item,'develop',info['owner'])
+
+    def vote(self,db,board,anchor,field,actor,turn=None,initial_rows=None):
         rules=local(db,'rules:'+board,SETTINGS)
         rule=rules[field]
         info=room(db,board)
         if rule=='owner' and info:require(actor==info['owner'],'Решение принимает владелец.')
         count=2 if rule=='both' else 1
+        order=None
+        if field=='accept':
+            rows=initial_rows or projects.screen_index(snapshot(db,self.root,board)['package'])
+            family=projects.family(rows,anchor['id'])
+            group={sid:local(db,'votes:'+board+':accept:'+sid,{}) for sid in rows
+                   if projects.family(rows,sid)==family}
+            if rule=='any':
+                # Concurrent choices need the same winner on both devices, even with skewed clocks.
+                if turn is None:
+                    turn=max((v.get('order',[0])[0] for v in group.values()),default=0)+1
+                require(type(turn) is int and 0<turn<2**53,'Неверный номер решения.')
+                order=[turn,int(bool(info and actor==info['owner']))]
+                if any(v.get('order',[])>order and sid!=anchor['id'] for sid,v in group.items()):
+                    return None
+            for sid,prior in group.items():
+                if sid==anchor['id'] or not prior.get('version'):continue
+                if count==1:team_settings.invalidate_votes(db,board,sid)
+                else:self.withdraw(db,board,sid,actor,prior['version'])
         vote_key='votes:'+board+':'+field+':'+anchor['id']
         votes=local(db,vote_key,{})
         stamp=anchor['version']
         if votes.get('version')!=stamp or votes.get('rules')!=rules:
             votes=dict(version=stamp,rules=rules,people=[])
+        if order:votes['order']=max(order,votes.get('order',[]))
         if actor not in votes['people']:votes['people'].append(actor)
         save_local(db,vote_key,votes)
         if len(votes['people'])<count:return False
         if field=='accept':
-            select_primary(db,self.root,board,anchor)
+            if initial_rows is None:select_primary(db,self.root,board,anchor)
             save_local(db,'accepted:'+board+':'+anchor['id'],stamp)
         else:save_local(db,'approved:'+board+':'+anchor['id'],stamp)
         return True
@@ -183,11 +277,15 @@ class Team:
     def decision(self,db,board,args):
         may_edit(db,board)
         decision=args['decision']
-        require(decision in ('accept','develop','return','record'),'Выберите решение.')
+        require(decision in ('accept','develop','return','record','withdraw'),'Выберите решение.')
         if decision=='record':
             return self.store.event(db,board,'decision',text=text(args['text'],4000),anchor={},decision='record')
         anchor=action_anchor(db,self.root,board,args.get('anchor'))
         require(anchor and anchor['version']==args.get('version'),'Экран изменился. Откройте свежий вариант.')
+        if decision=='withdraw':
+            require(self.withdraw(db,board,anchor['id'],self.store.actor(db,board),anchor['version']),
+                    'Голос уже отозван или относится к другой версии.')
+            return self.store.event(db,board,'decision',decision='withdraw',text='Голос отозван',anchor=anchor)
         if decision=='return':
             team_settings.invalidate_votes(db,board,anchor['id'])
             return self.store.event(db,board,'decision',text=text(args['text'],4000),
@@ -197,8 +295,9 @@ class Team:
         actor=self.store.actor(db,board)
         ok=self.vote(db,board,anchor,decision,actor)
         label='Выбран вариант' if decision=='accept' else 'Передача в разработку одобрена'
+        chosen=local(db,'votes:'+board+':'+decision+':'+anchor['id'])
         item=self.store.event(db,board,'vote',text=(label if ok else 'Ждём второй голос')+' · '+anchor['title'],
-                              decision=decision,anchor=anchor,rules=local(db,'rules:'+board,SETTINGS))
+                              decision=decision,anchor=anchor,rules=chosen['rules'],turn=chosen.get('order',[None])[0])
         return dict(approved=ok,id=item['id'])
 
     def remote(self,db,info,event):
@@ -243,9 +342,15 @@ class Team:
             require(field in ('accept','develop'),'Неверный голос.')
             if event.get('rules')==local(db,'rules:'+board,SETTINGS):
                 fresh=action_anchor(db,self.root,board,anchor)
-                if fresh['version']==anchor['version']:
-                    self.vote(db,board,anchor,field,actor)
+                if field=='develop' and local(db,'accepted:'+board+':'+anchor['id'])!=anchor['version']:
+                    event['text']='Сначала утвердите эту редакцию.'
+                elif fresh['version']==anchor['version']:
+                    if self.vote(db,board,anchor,field,actor,event.get('turn')) is None:
+                        event['text']='Сохранён другой вариант.'
                 else:event['text']='Голос относится к прежней версии.'
+        if kind=='decision' and event.get('decision')=='withdraw':
+            require(anchor,'Неверная ссылка.')
+            self.withdraw(db,board,anchor['id'],actor,anchor['version'])
         if kind=='decision' and event.get('decision')=='return':
             team_settings.invalidate_votes(db,board,anchor['id'])
         if kind=='decision' and event.get('decision')=='resolve':
@@ -259,6 +364,7 @@ class Team:
     def command(self,args):
         action=args.get('action')
         require(isinstance(action,str),'Нужна команда.')
+        if action=='setup_plan':return self.setup.plan(args)
         if action in team_settings.ACTIONS:return team_settings.handle(self,action,args)
         if action=='watch':return self.store.wait(args.get('rev'),args.get('board'),args.get('pointer',0))
         if action=='pair':return self.sync.pair(args['url'],args['code'])
@@ -280,6 +386,9 @@ class Team:
             with self.store.db(False) as db:return self.dashboard(db)
         if action=='state':
             with self.store.db(False) as db:return self.state(db,args)
+        if action=='ballots':
+            with self.store.db(False) as db:
+                return self.ballots(db,board_id(args),args.get('ids'))
         if action in self.jobs.ACTIONS:return self.jobs.command(action,args)
         board=board_id(args)
         with self.store.db() as db:
@@ -303,7 +412,7 @@ class Team:
                 prev=get_version(db,board,text(args['version'],64))
                 return prev
             if action=='anchor':
-                return action_anchor(db,self.root,board,args['anchor'])
+                return action_anchor(db,self.root,board,args['anchor'],args.get('expected_sha256'))
             if action=='message':result=self.message(db,board,args)
             elif action=='decision':result=self.decision(db,board,args)
             elif action=='resolve':result=resolve(self,db,board,args)

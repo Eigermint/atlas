@@ -12,16 +12,23 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     const shots = process.env.ATLAS_SHOTS;
-    const capture = async name => {if (shots) await page.screenshot({path:path.join(shots,name+'.png')});};
+    const capture = async name => {
+      if(!shots)return;
+      await page.evaluate(()=>document.fonts.ready);
+      await page.locator('.libsheet iframe').first().waitFor({state:'attached'});
+      await Promise.all(page.frames().filter(f=>f.url()==='about:srcdoc').map(f=>f.waitForLoadState('domcontentloaded')));
+      await page.screenshot({path:path.join(shots,name+'.png'),animations:'disabled'});
+    };
     const home = process.argv[2] || pathToFileURL(path.resolve(__dirname,'../library.html')).href;
+    if(process.argv[2])await require('./clients.cjs').configuredLibrary(new URL(home).origin);
     await page.goto(home);
     const button = name => page.getByRole('button',{name,exact:true});
     const nav = page.getByRole('navigation',{name:'Рабочее пространство'});
     await nav.waitFor();
-    await page.getByRole('heading',{name:'Проверьте идею до первой правки в коде'}).waitFor();
+    await page.getByRole('heading',{name:'Проекты'}).waitFor();
     const checkBrand=async tone=>{
-      const light=tone==='light';
-      const results=await page.evaluate(async()=>{
+      assert.equal(await page.locator('.hub-welcome').count(),0);
+      const icon=await page.evaluate(async()=>{
         const load=async selector=>{
           const style=getComputedStyle(document.querySelector(selector));
           const url=style.backgroundImage.match(/url\("([^"]+)"\)/)?.[1];
@@ -29,19 +36,19 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
           const pic=new Image();pic.src=url;await pic.decode();
           return {url,w:pic.naturalWidth,color:style.color};
         };
-        return Promise.all([load('.hub-welcome'),load('.hub-brand .mark')]);
+        return load('.hub-brand .mark');
       });
-      const [art,icon]=results;
-      assert.ok(art.url.endsWith(light?'ridge-light.png':'ridge.png'),art.url);
+      assert.ok(await nav.getByRole('button',{name:'Проекты',exact:true}).isVisible());
       assert.ok(icon.url.endsWith('atlas-'+tone+'.png'));
-      assert.equal(icon.w,1024);assert.ok(art.w>1600);
-      assert.equal(art.color,light?'rgb(17, 40, 75)':'rgb(255, 255, 255)');
+      assert.equal(icon.w,1024);
+      assert.ok(await page.locator('#hub-catalog .libgrid .libcard').count()>=5);
     };
     await checkBrand('light');
     await capture('welcome');
     const showEnglish=async name=>{
       await page.evaluate(()=>window.atlasLanguage.set('en'));
-      await page.getByRole('heading',{name:'Test your idea before you change the code'}).waitFor();
+      await page.getByRole('heading',{name:'Projects',exact:true}).waitFor();
+      await page.locator('.libcard').filter({hasText:'Three live tools'}).locator('iframe').first().waitFor({state:'attached'});
       if(process.argv[2])await page.locator('#hub-profile').getByText('My profile',{exact:true}).waitFor();
       await capture(name);
       await page.evaluate(()=>window.atlasLanguage.set('system'));
@@ -60,12 +67,12 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
     await page.locator('#files').setInputFiles({name:'one.html',mimeType:'text/html',buffer:Buffer.from('<title>Регистрация инвестора</title><h1>Профиль</h1><button id="review-address">Сверить адрес</button><button>Добавить второй адрес</button><input type="password" value="DoNotIndex"><script>parent.executedForSearch=true</script>')});
     await page.locator('.card').waitFor();
     await page.locator('#libraryHome').click();
-    await page.getByRole('heading',{name:'Рабочий стол'}).waitFor();
+    await page.getByRole('heading',{name:'Проекты',exact:true}).waitFor();
     await page.getByRole('link',{name:'Продолжить · '+name,exact:true}).waitFor();
     await page.locator('.libentry').filter({hasText:name}).locator('summary').click();
     await button('Закрепить').click();
     await nav.getByText(name,{exact:true}).waitFor();
-    await nav.getByText('Главная',{exact:true}).click();
+    await nav.getByText('Проекты',{exact:true}).click();
     await page.keyboard.press('Meta+k');
     await page.locator('#libquery').fill('инвестора');
     const hit = page.locator('#hub-hits').getByText('Регистрация инвестора',{exact:true});
@@ -102,6 +109,45 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
     await page.getByRole('combobox',{name:'Тема интерфейса'}).selectOption('light');
     await page.locator('html[data-atlas-color=light]:not(.atlas-theme-change)').waitFor();
     await capture('home-light');
+    if(process.argv[2]){
+      const response=await page.request.post(new URL('/api/layouts?id=atlas-library-prefs',home).href,{
+        headers:{'X-Atlas-Client':'1'},data:{privacy:true,foreign:'denied'}
+      });
+      assert.equal(response.status(),400);
+      await button('Общие').click();
+      assert.equal(await page.locator('.libcard').count(),0);
+      await button('Личные').click();
+      await page.getByRole('link',{name:'Открыть '+name,exact:true}).waitFor();
+      const tab=page.locator('#hub-tabs');
+      await tab.getByRole('button',{name:'Закрыть вкладку'}).first().click();
+      assert.equal(await tab.getByRole('link',{name,exact:true}).count(),0);
+      await button('Все').click();
+      await page.getByRole('combobox',{name:'Сортировка'}).selectOption('name');
+      const labels=await page.locator('.libgrid').first().locator('.libmeta strong').allTextContents();
+      assert.deepEqual(labels,labels.slice().sort((a,b)=>a.localeCompare(b,'ru')));
+      await nav.getByRole('button',{name:'Все экраны'}).click();
+      await page.locator('#hub-stream').getByRole('link',{name:/Регистрация инвестора/}).waitFor();
+      await nav.getByRole('button',{name:'Проекты',exact:true}).click();
+      await button('Скрыть сводку').click();
+      assert.equal(await page.locator('#hub-summary').isVisible(),false);
+      await button('Показать сводку').click();
+      await page.locator('#hub-summary').waitFor();
+      await button('Свернуть меню').click();
+      await page.keyboard.press('Meta+k');
+      assert.ok(await search.evaluate(n=>n===document.activeElement));
+      await button('Развернуть меню').click();
+      await page.locator('#hub-recent .hub-screen').filter({hasText:'Регистрация инвестора'}).waitFor();
+      await nav.getByRole('button',{name:'Входящие',exact:true}).click();
+      await page.locator('#hub-stream .hub-feed').waitFor();
+      await nav.getByRole('button',{name:'Проекты',exact:true}).click();
+      for(const [caption,mode] of [['Диалоги','chat'],['Задачи','jobs']]){
+        await nav.getByRole('button',{name:caption,exact:true}).click();
+        await page.locator('body[data-mode="'+mode+'"]').waitFor();
+        assert.equal(await page.locator('#mode-'+mode).getAttribute('aria-pressed'),'true');
+        await page.locator('#libraryHome').click();
+        await page.locator('#hub-profile').waitFor();
+      }
+    }
     await page.emulateMedia({reducedMotion:'reduce'});
     for (const width of [1280,1180,1024,760,390]) {
       await page.setViewportSize({width,height:844});
@@ -158,7 +204,29 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
     await page.reload();
     await page.locator('.libcard').first().waitFor();
     assert.equal(await page.locator('.libcover iframe').count(),0);
+    if(process.argv[2]){
+      await page.waitForFunction(async()=>{
+        const res=await fetch('/api/layouts?id=atlas-library-prefs',{headers:{'X-Atlas-Client':'1'}});
+        const data=(await res.json()).value;
+        return data?.privacy===true && data.pinned?.length===1 && data.sort==='name' && !data.foreign;
+      });
+      const visits=await page.evaluate(async()=>{
+        const route='layouts?id=atlas-library-prefs';
+        const first=(await window.atlasHost.api(route)).value.recentScreens[0];
+        await window.atlasHost.api(route,{recentScreens:[{...first,time:1}]});
+        const list=(await window.atlasHost.api(route)).value.recentScreens;
+        return {first,list};
+      });
+      assert.deepEqual(visits.list[0],visits.first);
+      assert.equal(visits.list.filter(v=>v.board===visits.first.board&&v.screen===visits.first.screen).length,1);
+      const fresh=await browser.newPage({locale:'ru-RU'});
+      await fresh.goto(home);await fresh.locator('#hub-pins').getByText(name,{exact:true}).waitFor();
+      assert.equal(await fresh.locator('.libcover iframe').count(),0);
+      assert.equal(await fresh.getByRole('combobox',{name:'Сортировка'}).inputValue(),'name');
+      await fresh.locator('#hub-recent .hub-screen').filter({hasText:'Регистрация инвестора'}).waitFor();
+      await fresh.close();
+    }
     assert.deepEqual(errors,[]);
-    console.log('PASS hub: onboarding, return, pin, screen search, theme, privacy and small screens');
+    console.log('PASS hub: desktop, scopes, tabs, files, return, pin, screen search, theme, privacy and small screens');
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

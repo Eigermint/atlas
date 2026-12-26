@@ -18,6 +18,7 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
    const control=p=>p.getByRole('combobox',{name:'Тема интерфейса'});
    const waitColor=(p,c)=>p.waitForFunction(v=>
      document.documentElement.dataset.atlasColor===v && !document.documentElement.classList.contains('atlas-theme-change'),c);
+   await require('../checks/clients.cjs').configuredLibrary(origin);
    await page.goto(origin+'/library.html');await page.locator('.libcard').first().waitFor();await waitColor(page,'light');
    assert.equal(await control(page).inputValue(),'system');
    const preview=page.locator('.libsheet iframe').first();

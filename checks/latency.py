@@ -37,7 +37,7 @@ def inputs():
         "index.html", "library.html", "library.js", "library.css", "catalog.py", "bridge.py",
         "checks/clients.cjs", "checks/latency.cjs", "checks/latency.py",
     )}
-    for folder, extensions in (("macOS", {".py", ".js", ".css"}), ("ui", {".js", ".css", ".png"})):
+    for folder, extensions in (("macOS", {".py", ".js", ".css"}), ("ui", {".js", ".css", ".png", ".ttf"})):
         for path in (ROOT / folder).iterdir():
             if path.suffix in extensions and path.is_file() and not path.is_symlink():
                 files[path.relative_to(ROOT).as_posix()] = path

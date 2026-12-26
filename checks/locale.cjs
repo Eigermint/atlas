@@ -32,14 +32,14 @@ async function home(browser,web){
   await shot(page,'welcome-en');
   assert.equal(await page.locator('html').getAttribute('lang'),'en');
   await byRole(page,'navigation','Workspace').waitFor();
-  await byRole(page,'heading','Test your idea before you change the code').waitFor();
+  await byRole(page,'heading','Projects').waitFor();
   await byRole(page,'link','Open Three live tools').waitFor();
   await byRole(page,'link','Open Personal canvas').waitFor();
   await byRole(page,'link','Open Notebook').waitFor();
   const bar=page.locator('.libbar');
   await select(bar,'Theme').selectOption('dark');
   await page.locator('html[data-atlas-color=dark]').waitFor();
-  const search=byRole(bar,'searchbox','Search by name');
+  const search=byRole(page,'searchbox','Search by name');
   await search.fill('/create');
   await page.locator('#hub-hits').getByText('Create canvas',{exact:true}).waitFor();
   await select(bar,'Interface language').selectOption('ru');
@@ -58,18 +58,18 @@ async function home(browser,web){
   for(const width of [760,390,320]){
     await page.setViewportSize({width,height:844});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'layout '+width);
-    for(const control of [select(bar,'Theme'),select(bar,'Interface language'),button(bar,'Create canvas')]){
+    for(const control of [select(bar,'Theme'),select(bar,'Interface language'),button(page,'Create canvas')]){
       const box=await control.boundingBox();
       assert.ok(box && box.x>=0 && box.x+box.width<=width,'toolbar '+width);
     }
     await shot(page,'welcome-en-'+width);
   }
   await select(bar,'Interface language').selectOption('ru');
-  await byRole(page,'heading','Проверьте идею до первой правки в коде').waitFor();
+  await byRole(page,'heading','Проекты').waitFor();
   await shot(page,'welcome-ru-320');
   await select(bar,'Язык интерфейса').selectOption('en');
   await page.setViewportSize({width:1280,height:840});
-  await button(bar,'Create canvas').click();
+  await button(page,'Create canvas').click();
   const dialog=page.locator('#libdialog');
   await dialog.getByLabel('Name',{exact:true}).fill('Сохранить');
   await button(dialog,'Create').click();
