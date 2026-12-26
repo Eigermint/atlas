@@ -159,6 +159,11 @@ window.createAtlasHub = function (hub) {
     } catch {}
     window.addEventListener('atlas-dashboard',e=>{team=e.detail;updateProfile();if(!home.hidden)renderHome();});
     window.addEventListener('atlas-library-reload',()=>api.refresh().catch(report));
+    window.addEventListener('storage',event=>{
+      if(event.key!=='atlas-home-prefs')return;
+      Object.assign(prefs,load('home-prefs',{}));
+      api.render();
+    });
     if(collab())collab().dashboard().catch(report);
     window.addEventListener('pagehide',()=>{
       try{sessionStorage.setItem('atlas-hub-position',JSON.stringify({top:scrollY,q:api.query.value,focus:document.activeElement?.closest('[data-key]')?.dataset.key}));}catch{}
@@ -171,6 +176,7 @@ window.createAtlasHub = function (hub) {
     info.append(custom?rawNode('strong','',name):el('strong','','Мой профиль'),el('small','','Этот Mac'));
     const avatar=el('span','hub-avatar',custom?Array.from(name)[0]:'A');
     avatar.setAttribute('aria-hidden','true');
+    profile.title=custom?name:'';
     profile.replaceChildren(avatar,info,icon('next'));
     for(const id of ['work','inbox']) {
       const nav=hub.querySelector('[data-nav="'+id+'"]');
@@ -198,7 +204,10 @@ window.createAtlasHub = function (hub) {
     for(const [id,labelText] of [['resume','Продолжить работу'],['inbox','Ждут решения'],['recent','Недавние проекты'],['work','Ход работы ИИ'],['privacy','Скрывать содержание превью']]) {
       const label=el('label','hub-toggle',labelText),input=el('input');input.type='checkbox';
       input.checked=id==='privacy'?!!prefs.privacy:prefs[id]!==false;
-      input.onchange=()=>{prefs[id]=input.checked;remember('home-prefs',prefs);};
+      input.onchange=()=>{
+        prefs[id]=input.checked;remember('home-prefs',prefs);
+        if(id==='privacy')api.render();
+      };
       label.append(input);dialog.append(label);
     }
     dialog.append(button('Готово',()=>dialog.close(),'primary'));
@@ -339,7 +348,7 @@ window.createAtlasHub = function (hub) {
     const p=pkg(row);if(!p?.screens.length)return;
     const cover=el('div','libcover');cover.inert=true;cover.setAttribute('aria-hidden','true');
     host.append(cover);
-    requestAnimationFrame(()=>{if(cover.isConnected)api.cover(cover,row,screen);});
+    requestAnimationFrame(()=>{if(cover.isConnected&&!prefs.privacy)api.cover(cover,row,screen);});
   }
   function welcome() {
     const hero=el('section','hub-welcome');

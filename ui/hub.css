@@ -4,7 +4,7 @@ body.library {
   --ink:#142138;--muted:#4c5e75;--accent:#115bb8;--focus:#226ad7;--tint:#e1eeff;--hover:#eef3f9;
   --hub-fill:#e9eff7;--hub-sky:#eaf1fc;--hub-sky-line:#a6c6e9;--hub-ok:#087553;
   --lib-accent:#115dd8;--accent-hover:#0b4fbf;--on-accent:#fff;--lib-border:var(--line);--lib-muted:var(--muted);
-  --hub-gap:clamp(20px,2.7vw,46px);--nav:clamp(210px,16.4vw,268px);
+  --hub-gap:clamp(20px,2.7vw,46px);--nav:clamp(226px,16.4vw,268px);
   font-family:"Avenir Next",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   background:var(--base);color:var(--ink);scroll-padding-top:94px;
 }
@@ -39,7 +39,8 @@ body.library {
 .hub-pins,#hub-profile{margin-top:17px;border-top:1px solid var(--line)}
 #library .hub-pins .hub-quiet{padding:5px 13px}
 .hub-name,.hub-copy small,.hub-copy strong,.hub-mini small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#library .hub-rail #hub-profile{margin:0;padding:18px 10px 0;border-radius:0}
+#library .hub-rail #hub-profile{margin:0;padding:18px 10px 0;border-radius:0;gap:9px}
+#library #hub-profile .hub-icon{width:16px;height:16px}
 .hub-copy{display:grid;min-width:0;flex:1;gap:4px;text-align:left}
 #library .hub-count{margin-left:auto;background:var(--tint);color:var(--accent);font-weight:600;font-size:13px;padding:1px 7px;border-radius:6px}
 .hub-letter,.hub-avatar{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:7px;background:#1f61b8;color:white;font-size:14px;font-weight:600}
@@ -127,7 +128,7 @@ body.library {
 #library .cover-choice{display:block;width:100%;padding:11px;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 @media(min-width:1200px){#library .hub-line{min-height:80px}}
 @media(max-width:1180px){
-  body.library{--nav:204px;--hub-gap:23px}
+  body.library{--hub-gap:23px}
   .hub-dashboard{grid-template-columns:minmax(0,1.45fr) minmax(244px,1fr)}
   .hub-resume-screens{width:36%}
   #library .libbar{gap:8px}

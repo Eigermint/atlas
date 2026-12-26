@@ -6,7 +6,8 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
 (async () => {
   const browser = await browserType.launch({executablePath:process.env.ATLAS_EXECUTABLE});
   try {
-    const page = await browser.newPage({locale:'ru-RU',viewport:{width:1440,height:940},colorScheme:'light'});
+    const ctx = await browser.newContext({locale:'ru-RU',viewport:{width:1440,height:940},colorScheme:'light'});
+    const page = await ctx.newPage();
     page.setDefaultTimeout(7500);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -102,13 +103,18 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
     await page.locator('html[data-atlas-color=light]:not(.atlas-theme-change)').waitFor();
     await capture('home-light');
     await page.emulateMedia({reducedMotion:'reduce'});
-    for (const width of [1024,760,390]) {
+    for (const width of [1280,1180,1024,760,390]) {
       await page.setViewportSize({width,height:844});
       await page.locator('#libnew').waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth), true, 'overflow '+width);
       for(const field of ['#libnew','#hub-files summary','.libappearance select']) {
         const rect=await page.locator(field).boundingBox();
         assert(rect && rect.x>=0 && rect.x+rect.width<=width,'outside: '+field+' @ '+width);
+      }
+      if(width>=1024&&process.argv[2]) {
+        const name=page.locator('#hub-profile strong');
+        await name.waitFor();
+        assert.ok(await name.evaluate(n=>n.scrollWidth<=n.clientWidth),'clipped profile at '+width);
       }
       if(width<=760) {
         const menu=button('Меню рабочего пространства');
@@ -117,10 +123,30 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
       }
       await capture('home-'+width);
     }
+    const other=process.argv[2]?await ctx.newPage():null;
+    if(other){
+      other.setDefaultTimeout(7500);
+      await other.goto(home);
+      await other.locator('.libcover iframe').first().waitFor({state:'attached'});
+      await page.bringToFront();
+    }
     await button('Настроить вид').click();
     const view = page.getByRole('dialog',{name:'Настроить рабочий стол'});
-    await view.getByLabel('Скрывать содержание превью').check();
+    const privacy=view.getByLabel('Скрывать содержание превью');
+    await privacy.check();
+    await page.locator('.libcover iframe').first().waitFor({state:'detached'});
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('atlas-home-prefs')).privacy),true);
+    if(other){
+      await other.locator('.libcover iframe').first().waitFor({state:'detached'});
+      await privacy.uncheck();
+      await other.bringToFront();
+      await other.locator('.libcover iframe').first().waitFor({state:'attached'});
+      await page.bringToFront();await privacy.check();
+      await other.locator('.libcover iframe').first().waitFor({state:'detached'});
+      await other.close();
+    }
     await view.getByRole('button',{name:'Готово'}).click();
+    await view.waitFor({state:'detached'});
     await page.reload();
     await page.locator('.libcard').first().waitFor();
     assert.equal(await page.locator('.libcover iframe').count(),0);
