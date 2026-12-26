@@ -1,0 +1,208 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"mime"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+)
+
+const (
+	maxRequests       = 16
+	maxTransfers      = 4
+	requestsPerSecond = 120
+	joinsPerSecond    = 10
+	burstSeconds      = 2
+)
+
+type relay struct {
+	cfg                       config
+	db                        *bolt.DB
+	now                       func() time.Time
+	mu                        sync.Mutex
+	codeHash                  string
+	codeUntil                 int64
+	clients                   map[*client]struct{}
+	requests                  chan struct{}
+	transfers                 chan struct{}
+	admin, members, bootstrap budget
+}
+
+type budget struct {
+	mu        sync.Mutex
+	last      time.Time
+	remaining float64
+}
+
+func (b *budget) allow(now time.Time, rate float64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.remaining = min(rate*burstSeconds, b.remaining+max(0, now.Sub(b.last).Seconds())*rate)
+	b.last = now
+	if b.remaining < 1 {
+		return false
+	}
+	b.remaining--
+	return true
+}
+
+func newRelay(cfg config, db *bolt.DB) *relay {
+	return &relay{cfg: cfg, db: db, now: time.Now, clients: make(map[*client]struct{}),
+		requests: make(chan struct{}, maxRequests), transfers: make(chan struct{}, maxTransfers)}
+}
+
+func respond(w http.ResponseWriter, data any, err error) {
+	status := http.StatusOK
+	if err != nil {
+		var failure *apiError
+		if !errors.As(err, &failure) {
+			log.Printf("Ошибка журнала: %v", err)
+			failure = unavailable
+		}
+		status = failure.status
+		data = failure
+		if status == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "1")
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(data); err != nil {
+		log.Printf("Не удалось передать ответ: %v", err)
+	}
+}
+
+func (s *relay) admit(hash, path string) error {
+	return s.db.View(func(tx *bolt.Tx) error {
+		device := string(tx.Bucket(tokensBucket).Get([]byte(hash)))
+		limit, rate := &s.members, requestsPerSecond
+		switch {
+		case device == "":
+			limit, rate = &s.bootstrap, joinsPerSecond
+		case device == string(tx.Bucket(metaBucket).Get(adminKey)):
+			limit = &s.admin
+		}
+		if !limit.allow(s.now(), float64(rate)) {
+			return limited
+		}
+		if device == "" && (path == "/v1/push" || path == "/v1/pull") {
+			return forbidden
+		}
+		return nil
+	})
+}
+
+func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.EscapedPath() != r.URL.Path || r.URL.ForceQuery {
+		respond(w, nil, invalid)
+		return
+	}
+	if r.URL.Path == "/health" && r.URL.RawQuery == "" {
+		if r.Method != http.MethodGet {
+			respond(w, nil, wrongMethod)
+			return
+		}
+		respond(w, map[string]bool{"ok": true}, s.db.View(checkSchema))
+		return
+	}
+	_, host, _ := strings.Cut(s.cfg.url, "://")
+	if !strings.EqualFold(host, r.Host) {
+		respond(w, nil, wrongHost)
+		return
+	}
+	if len(r.Header.Values("Origin")) > 0 {
+		respond(w, nil, forbidden)
+		return
+	}
+	hash := token(r.Header)
+	if hash == "" {
+		respond(w, nil, unauthorized)
+		return
+	}
+	if err := s.admit(hash, r.URL.Path); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if r.URL.Path == "/v1/stream" {
+		s.stream(w, r, hash)
+		return
+	}
+	action, prefixed := strings.CutPrefix(r.URL.Path, "/v1/")
+	if _, ok := requiredFields[action]; !prefixed || !ok {
+		respond(w, nil, missing)
+		return
+	}
+	if r.Method != http.MethodPost {
+		respond(w, nil, wrongMethod)
+		return
+	}
+	if r.URL.RawQuery != "" {
+		respond(w, nil, invalid)
+		return
+	}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" || r.Header.Get("Content-Encoding") != "" {
+		respond(w, nil, wrongType)
+		return
+	}
+	s.post(w, r, request{action: action, hash: hash})
+}
+
+func (s *relay) post(w http.ResponseWriter, r *http.Request, in request) {
+	slots := s.requests
+	limit := int64(maxControl)
+	if in.action == "push" || in.action == "pull" {
+		slots = s.transfers
+		if in.action == "push" {
+			limit += maxEvent
+		}
+	}
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	default:
+		respond(w, nil, limited)
+		return
+	}
+	if r.ContentLength > limit {
+		respond(w, nil, tooLarge)
+		return
+	}
+	if err := in.read(http.MaxBytesReader(w, r.Body, limit)); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	value, err := s.execute(in)
+	respond(w, value, err)
+}
+
+func (s *relay) execute(in request) (any, error) {
+	// Присоединение к потоку, смена доступа и публикация идут в порядке транзакций.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := operation{request: in, now: s.now(), result: map[string]bool{"ok": true}}
+	run := s.db.Update
+	switch in.action {
+	case "status", "me", "pull", "presence":
+		run = s.db.View
+	}
+	if err := run(func(tx *bolt.Tx) error { return s.apply(tx, &c) }); err != nil {
+		return nil, err
+	}
+	if in.action == "pair" {
+		s.codeHash = ""
+		s.codeUntil = 0
+	}
+	if c.notice.Kind != "" {
+		s.publish(&c)
+	}
+	return c.result, nil
+}

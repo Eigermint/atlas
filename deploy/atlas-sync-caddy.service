@@ -1,0 +1,23 @@
+[Unit]
+Description=Atlas HTTPS proxy
+After=network-online.target atlas-sync.service
+Wants=network-online.target
+
+[Service]
+User=atlas-sync-caddy
+EnvironmentFile=/opt/atlas-sync/runtime.env
+Environment=ATLAS_TARGET=127.0.0.1:8417 XDG_DATA_HOME=/var/lib/atlas-sync/caddy XDG_CONFIG_HOME=/var/lib/atlas-sync/caddy
+ExecStart=/opt/atlas-sync/current/bin/caddy run --config /opt/atlas-sync/current/deploy/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/atlas-sync/caddy
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

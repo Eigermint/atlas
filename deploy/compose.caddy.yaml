@@ -1,0 +1,43 @@
+services:
+  caddy:
+    image: atlas-sync-caddy-local:$ATLAS_TAG
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: caddy
+    depends_on:
+      sync:
+        condition: service_healthy
+    restart: unless-stopped
+    user: "$ATLAS_CADDY_ID"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ATLAS_DOMAIN: $ATLAS_DOMAIN
+      ATLAS_TARGET: sync:8417
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /data
+      SSL_CERT_FILE: /ca-certificates.crt
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+      - "$ATLAS_CA_FILE:/ca-certificates.crt:ro"
+    networks: [atlas]
+    healthcheck:
+      test: ["CMD", "/caddy", "validate", "--config", "/Caddyfile", "--adapter", "caddyfile"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  certificates:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /var/lib/atlas-sync/caddy

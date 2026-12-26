@@ -1,0 +1,20 @@
+[Unit]
+Description=Atlas synchronization
+After=network.target
+
+[Service]
+User=atlas-sync
+EnvironmentFile=/opt/atlas-sync/runtime.env
+Environment=ATLAS_DATA_DIR=/var/lib/atlas-sync/data ATLAS_LISTEN=127.0.0.1:8417
+ExecStart=/opt/atlas-sync/current/bin/atlas-sync serve
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/atlas-sync/data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,57 @@
+name: Проверки Атласа
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atlas-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  relay:
+    name: Сервер и целостность журнала
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: go -C server test -mod=readonly -race -count=1 -cover ./...
+      - run: make linux-release VERSION=0.1.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Atlas-Linux
+          path: |
+            dist/atlas-linux-amd64.tar.gz
+            dist/atlas-linux-arm64.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Установка · ${{ matrix.mode }} · ${{ matrix.proxy }}
+    runs-on: ubuntu-24.04
+    needs: relay
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [docker, native]
+        proxy: [external, caddy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Atlas-Linux
+          path: dist
+      - run: make linux-smoke MODE=${{ matrix.mode }} PROXY=${{ matrix.proxy }}
