@@ -1,5 +1,6 @@
 """Verify the release on a disposable GitHub-hosted Linux runner."""
 import base64
+from contextlib import closing
 import http.client
 import json
 import os
@@ -41,7 +42,7 @@ def make(folder, *args, fail=False, capture=False, password=""):
     return proc.stdout
 
 
-def request(token, method, data, expected=(200,)):
+def connection():
     conn = http.client.HTTPConnection("127.0.0.1", 8417, timeout=5)
     if PROXY == "caddy":
         certificate = STATE / "caddy/caddy/pki/authorities/local/root.crt"
@@ -49,15 +50,42 @@ def request(token, method, data, expected=(200,)):
         ctx = ssl.create_default_context(cadata=pem)
         conn.sock = ctx.wrap_socket(socket.create_connection(("127.0.0.1", 443), 5),
                                     server_hostname=DOMAIN)
-    try:
+    return conn
+
+
+def wait_for_https():
+    if PROXY != "caddy":
+        return
+    # The local root CA can exist before Caddy has issued the host certificate.
+    # Retry only a read-only health check. Never resubmit the one-time pairing code.
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            with closing(connection()) as conn:
+                conn.request("GET", "/health", headers={"Host": DOMAIN})
+                status = conn.getresponse().status
+                if status == 200:
+                    return
+                check(status in (502, 503, 504), f"Unexpected HTTPS health status {status}")
+                reason = f"HTTP {status}"
+        except ssl.SSLError as error:
+            if getattr(error, "reason", None) != "TLSV1_ALERT_INTERNAL_ERROR":
+                raise
+            reason = str(error)
+        except (ConnectionError, TimeoutError) as error:
+            reason = str(error)
+        check(time.monotonic() < deadline, f"Caddy HTTPS health check timed out: {reason}")
+        time.sleep(0.25)
+
+
+def request(token, method, data, expected=(200,)):
+    with closing(connection()) as conn:
         conn.request("POST", "/v1/" + method, json.dumps(data), {
             "Host": DOMAIN, "Content-Type": "application/json", "Authorization": "Bearer " + token,
         })
         result = conn.getresponse()
         check(result.status in expected, f"HTTP {result.status} for /v1/{method}")
         return json.load(result)
-    finally:
-        conn.close()
 
 
 def check_local_ports(bundle):
@@ -120,6 +148,7 @@ def smoke(temp):
                       "Local Caddy is exposed outside loopback")
         user, guest, device, member = [secrets.token_hex(32) for _ in range(4)]
         project = {"project": secrets.token_hex(16)}
+        wait_for_https()
         pair = json.loads(make(bundle, "pair", capture=True))
         check(pair["url"] == "https://" + DOMAIN and pair["expires"] > time.time(), "Invalid pairing response")
         request(user, "pair", {"device": device, "code": pair["code"]})
@@ -133,6 +162,7 @@ def smoke(temp):
         request(user, "push", dict(project, epoch=1, op=secrets.token_hex(16), body=packet))
         make(bundle, *install)
         make(bundle, "restart")
+        wait_for_https()
         make(bundle, "pair", fail=True, capture=True)
         check(request(guest, "pull", dict(project, after=0))["events"][0]["body"] == packet,
               "Could not retrieve the original packet after restart")
@@ -148,6 +178,7 @@ def smoke(temp):
         manifest.write_text(json.dumps(metadata))
         make(upgrade, "update", "VERSION=smoke-update", password=password)
         make(upgrade, "rollback", password=password)
+        wait_for_https()
         request(guest, "status", project, (403,))
         make(bundle, "stop")
         make(bundle, "restore", "BACKUP=" + archive, fail=True, password=password)
@@ -159,6 +190,7 @@ def smoke(temp):
         make(bundle, "restore", "BACKUP=" + archive, password=password)
         make(bundle, "start")
         make(bundle, "status")
+        wait_for_https()
         check(request(user, "pull", dict(project, after=0))["events"][0]["body"] == packet,
               "Could not retrieve the original packet after recovery")
         request(guest, "status", project, (401, 403))
