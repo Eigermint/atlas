@@ -52,12 +52,18 @@
       const pkg=await cacheGet(':draft') || seed;
       if(pkg.screens.length===1){
         const [screen]=normalize(pkg),title=meta?.title||row.title;
+        if(pkg===seed&&!meta?.title&&disk.includes(row))await registerSample(row.id,pkg);
         standaloneArtifact=screen;
-        document.body.classList.add('artifact-view');document.title=title+' · Атлас';
-        byId('projectname').textContent=title;
+        document.body.classList.add('artifact-view');
         homeLink.prepend(toolIcon('arrow-left'));
         const viewer=el('main','artifact-content'),frame=rawNode('iframe','live-frame');
-        frame.title=title;frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';
+        const caption=()=>{
+          frame.title=byId('projectname').textContent=sampleText(pkg,title);
+          document.title=frame.title+' · Атлас';
+        };
+        caption();
+        if(samples.has(pkg))window.addEventListener('atlas-language',caption);
+        frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';
         screen.live=frame;frame.srcdoc=source(screen,true,pkg);
         viewer.append(frame);stage.closest('main').replaceWith(viewer);mountAnnotations(screen);enterScene();
         window.atlasImportIntoLibrary=async list=>tell(await importResult(list));
@@ -83,7 +89,7 @@
   openFolderButton.onclick=()=>byId('dir').click();byId('hub-imports').append(openFolderButton);
   if(window.atlasHost){
     const workspace=el('a','libworkspace','Рабочая папка');
-    workspace.title='Открыть отдельную доску с файлами из ~/ArtifactCanvas/workspace';workspace.href='/index.html?workspace=1';
+    workspace.title='Открыть рабочую папку Атласа';workspace.href='/index.html?workspace=1';
     byId('hub-imports').append(workspace);
   }
   const recentLink=el('a','libworkspace');recentLink.hidden=true;
@@ -133,9 +139,9 @@
       sheet.style.width=ow*k+'px';sheet.style.height=oh*k+'px';f.style.transform='scale('+k+')';
     }
   }
-  function showCover(cover,row){
+  function showCover(cover,row,screen){
     const p=row.preview||row.package;if(!p?.screens.length){cover.append(el('span','libplaceholder','Пустой холст'));return;}
-    const selected=p.screens.find(s=>s.id===shell.cover(row));
+    const selected=screen||p.screens.find(s=>s.id===shell.cover(row));
     const visible=selected?[selected]:p.screens.slice(0,mode==='rows'||(p.screens[0]?.width||1920)>1100?1:3);
     for(const s of visible){
       const ow=Math.min(8192,Math.max(100,+s.width||(row.kind==='artifact'?600:1920))),oh=Math.min(8192,Math.max(100,+s.height||(row.kind==='artifact'?380:1080)));
@@ -266,11 +272,14 @@
     for(const mark of metadata)if(mark.pending&&!window.atlasHost)await purgeCatalogEntry(mark.id,null);
     const saved=new Map(metadata.map(v=>[v.id,v]));
     if(request!==refreshId)return;
-    rows=[...shown,...local.filter(r=>!duplicateIds.has(r.id))].filter(r=>!saved.get(r.metaId||r.id)?.purged).map(r=>{
+    const catalog=await Promise.all(shown.map(row=>saved.get(row.id)?.title?row:sampleCard(row)));
+    if(request!==refreshId)return;
+    rows=[...catalog,...local.filter(r=>!duplicateIds.has(r.id))].filter(r=>!saved.get(r.metaId||r.id)?.purged).map(r=>{
       const meta=saved.get(r.metaId||r.id);return {...r,ticket:meta?.ticket??null,title:meta?.title??r.title,trashed:meta?.trashed===true};
     }).sort((a,b)=>b.time-a.time||a.title.localeCompare(b.title,'ru'));render(animate);const last=await recentBoard();
     if(request===refreshId)shell.populate(rows,last,recentLink);
   }
+  window.addEventListener('atlas-language',()=>refresh().catch(report));
   const tabs=hub.querySelector('.libtabs');
   const sections=[['all','Все'],['board','Холсты'],['artifact','Артефакты'],['trash','Корзина']];
   const sectionKey='atlas-library-section:'+location.pathname;

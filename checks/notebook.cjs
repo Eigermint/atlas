@@ -34,6 +34,51 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
     await p.mouse.click(view.x+(r.x+r.width/2)*view.width/size[0],view.y+(r.y+r.height/2)*view.height/size[1]);
   }
   async function play(p){await card(p).locator('.run-inline').click();await card(p).frameLocator('iframe').getByText('Сохранено',{exact:true}).waitFor();}
+  async function checkBackgroundUpdates(writer,reader,initial){
+    await reader.bringToFront();
+    await reader.evaluate(()=>{
+      const request=window.fetch;
+      let release;
+      const gate=new Promise(resolve=>{release=resolve;});
+      const probe=window.noteProbe={reads:0,signals:0,release};
+      const signal=()=>probe.signals++;
+      noteUpdates.addEventListener('message',signal);
+      window.fetch=async(...args)=>{
+        const [url,options]=args;
+        if(!String(url).startsWith('/api/notes?')||options?.method==='POST')return request(...args);
+        const first=++probe.reads===1;
+        const response=await request(...args);
+        if(first){
+          // Hold a real response fetched before either edit. Headless pages stay visible.
+          await response.clone().text();
+          Object.defineProperty(document,'hidden',{value:true,configurable:true});
+          probe.waiting=true;
+          await gate;
+        }
+        return response;
+      };
+      probe.restore=()=>{
+        release();window.fetch=request;delete document.hidden;
+        noteUpdates.removeEventListener('message',signal);delete window.noteProbe;
+      };
+      window.dispatchEvent(new Event('focus'));
+    });
+    try{
+      await reader.waitForFunction(()=>window.noteProbe.waiting);
+      await writer.bringToFront();
+      for(const [index,text] of [initial+' · 1',initial+' · 2'].entries()){
+        await field(writer).fill(text);
+        await reader.waitForFunction(count=>window.noteProbe.signals>=count,index+1);
+      }
+      assert.equal(await field(reader).inputValue(),initial);
+      await reader.evaluate(()=>window.noteProbe.release());
+      await value(reader,initial+' · 2');
+      assert.equal(await reader.evaluate(()=>window.noteProbe.reads),2);
+    }finally{
+      await reader.evaluate(()=>window.noteProbe.restore());
+    }
+    await field(writer).fill(initial);await value(reader,initial);
+  }
   try{
     await start();
     const engine=process.env.ATLAS_ENGINE||'chromium';
@@ -45,6 +90,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
       const b=await ctx.newPage();await b.goto(url);await value(b,text);await play(b);await value(b,text);
       await field(b).fill(text+'\nВ 12:00');await value(a,text+'\nВ 12:00');
       await field(a).fill('Исправлено в первой');await value(b,'Исправлено в первой');
+      if(!offline)await checkBackgroundUpdates(a,b,'Исправлено в первой');
       await card(a).locator('.end-inline').click();await value(a,'Исправлено в первой');await play(a);
       await card(a).locator('.variant').click();const copy=a.locator('.card[data-id="note-v2"]');await copy.locator('.run-inline').click();
       const copyField=copy.frameLocator('iframe').getByLabel('Текст заметки');

@@ -75,7 +75,20 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
  const file=tag+'-project.atlas.json';assert.equal(await download('#exportProject',file),title+'.atlas.json');
  const archive=JSON.parse(await fs.readFile(path.join(out,file)));assert.equal(archive.project.notes.note,'Решение принято');assert.equal(archive.project.layout.primary.home,chosen.id);
  await download('#export',tag+'-show.html');const portable=await ctx.newPage();await portable.goto(pathToFileURL(path.join(out,tag+'-show.html')).href);
- await portable.locator('.navscreen[data-id="home"]').click();await portable.locator('.card[data-id="home"] .expand').click();await portable.frameLocator('.presented iframe').getByRole('button',{name:'Продолжить'}).click();await portable.frameLocator('.presented iframe').getByRole('heading',{name:'Готово'}).waitFor();await portable.close();
+ await portable.locator('.navscreen[data-id="home"]').click();
+ await portable.locator('.card[data-id="home"] .expand').click();
+ const player=portable.frameLocator('.presented iframe');
+ const next=player.getByRole('button',{name:'Продолжить'}),done=player.getByRole('heading',{name:'Готово'});
+ await next.click();await done.waitFor();
+ await portable.locator('#back').click();
+ const point=await next.evaluate(n=>{
+   const box=n.getBoundingClientRect();
+   return {atlasHit:true,x:(box.left+box.width/2)/innerWidth,y:(box.top+box.height/2)/innerHeight};
+ });
+ // Cover input delivered to the outer element while the browser is attaching its frame.
+ await portable.locator('.presented iframe').evaluate((n,hit)=>n.contentWindow.postMessage(hit,'*'),point);
+ await done.waitFor();
+ await portable.close();
  const target=await ctx.newPage();await target.goto(peerOrigin+'/library.html');await target.locator('input[accept=".json,.atlas"]').setInputFiles(path.join(out,file));
  await target.locator('.card[data-id="note"]').waitFor();const imported=new URL(target.url()).searchParams.get('item');assert.notEqual(imported,board);
  await target.locator('.navscreen[data-id="note"]').click();await target.locator('.card[data-id="note"] .run-inline').click();

@@ -20,7 +20,7 @@ window.createTeamChat=function (root,ui) {
     return s.id?{id:s.id,ids:s.ids?.length?s.ids:[s.id],label:s.element?.label||s.title,selector:s.element?.selector||''}:null;
   };
   let thread='',tab='chat',cached='',anchor,waiting=false,focusAt='',before=[],state={feed:[],jobs:[],models:[]};
-  let viewBoard=board(),lastRead=0;
+  let viewBoard=board(),lastRead=0,moreBefore=true;
   function time(at) {return new Date(at).toLocaleTimeString(document.documentElement.lang,{hour:'2-digit',minute:'2-digit'});}
   function label(name,input){
     const l=el('label','at-field',name);input.setAttribute('aria-label',name);l.append(input);return l;
@@ -144,11 +144,13 @@ window.createTeamChat=function (root,ui) {
   }
   function eventNode(event) {
     const item=el('article','at-message');item.dataset.event=event.id;
-    const who=event.kind==='message'?event.name:(event.label||'Атлас');
-    const head=row((event.kind==='message'&&who!=='Этот Mac')||event.label?raw(who,'strong'):el('strong','',who),raw(time(event.at),'time'));
-    const avatar=raw(who[0]?.toUpperCase()||'А','span','at-avatar');
+    const human=event.kind==='message'||event.kind==='clarification';
+    const fallback=event.actor===state.actor?'Вы':'Коллега';
+    const who=human?(event.name==='Этот Mac'?fallback:event.name):(event.label||'Атлас');
+    const head=row((human&&event.name!=='Этот Mac')||event.label?raw(who,'strong'):el('strong','',who),raw(time(event.at),'time'));
+    const avatar=raw(Array.from(human&&event.name!=='Этот Mac'?who:window.atlasLanguage.t(who))[0]?.toUpperCase()||'A','span','at-avatar');
     if(event.actor!==state.actor)avatar.classList.add('at-other');
-    if(event.kind!=='message')avatar.classList.add('at-system');
+    if(!human)avatar.classList.add('at-system');
     const body=el('div','at-copy');body.append(head);
     if(event.anchor?.id){
       const target=button('',()=>showAnchor(event.anchor),'at-anchor');
@@ -156,19 +158,31 @@ window.createTeamChat=function (root,ui) {
     }
     if(event.kind==='ask')body.append(hint(event.mode==='consensus'?'Запрошен общий ответ':
       event.mode==='both'?'Два независимых мнения':'Задание помощнику'));
-    if(event.kind==='summary')body.append(hint('Проект общего ответа. Ждём двух подтверждений.'));
+    if(event.kind==='clarification')body.append(hint('Уточнение к заданию'));
+    if(event.kind==='summary'){
+      const checks=state.jobs.filter(j=>j.request===event.request&&j.phase==='check');
+      body.append(hint(checks.some(j=>!j.finished)?'Проект общего ответа. Ждём двух подтверждений.':
+        'Общий ответ пока не согласован. Доступны отдельные мнения.'));
+    }
     if(event.kind==='consensus')body.append(el('strong','at-success','Обе модели согласны'));
     if(event.kind==='agree'&&!event.approved)body.append(hint('Есть возражение'));
     if(event.kind==='proposal')body.append(hint('Предложение · Исходник сохранён'));
     if(event.kind==='vote')body.append(hint('Решение участника'));
     if(event.text)body.append(['vote','auto','rules','proposal','rejected','conflict'].includes(event.kind)?el('p','',event.text):raw(event.text,'p'));
     const tools=el('div','at-actions');
+    if(event.kind==='clarification')tools.append(button('Показать задание',()=>jobDialog(event.job),'at-link'));
     if(event.kind==='message'){
       if(!thread)tools.append(button('Обсудить',()=>openThread(event.thread||event.id),'at-link'));
       if(editable())tools.append(button('Спросить ИИ',()=>askDialog('reply',event),'at-link'));
     }
-    if(event.kind==='consensus')tools.append(button('Показать два мнения',()=>{
-      const answers=state.feed.filter(e=>e.kind==='answer'&&e.request===event.request);
+    if(event.kind==='ask'){
+      for(const j of state.jobs.filter(j=>j.request===event.id&&j.finished&&j.state!=='completed')){
+        const status=button('',()=>jobDialog(j.id),'at-link');
+        status.append(raw(j.label),' · ',el('span','',j.step));tools.append(status);
+      }
+    }
+    if(event.kind==='consensus')tools.append(button('Показать два мнения',async()=>{
+      const {answers}=await api('opinions',{id:event.request});
       const modal=dialog('Два мнения');
       for(const a of answers)modal.append(raw(a.label,'h3'),raw(a.text,'p'));
       modal.showModal();
@@ -216,45 +230,66 @@ window.createTeamChat=function (root,ui) {
     return b;
   }
   async function jobDialog(id){
-    const {job,output,question,materials,local_files,endpoint,mode,initiator,steps}=await api('result',{id});
+    const {job,output,published,question,materials,local_files,local_root,endpoint,model_name,mode,initiator,steps,stamp,anchor:target}=await api('result',{id});
     const modal=dialog('Задание'),stacked=el('div','at-vstack'),problem=warn();
     stacked.append(raw(job.label,'h3'),raw(question,'p'),el('p','at-hint',job.step));
-    if(initiator)stacked.append(row(hint('Инициатор'),initiator==='Этот Mac'?hint(initiator):raw(initiator)));
+    if(initiator)stacked.append(row(hint('Инициатор'),initiator==='Этот Mac'?hint(job.actor===state.actor?'Вы':'Коллега'):raw(initiator)));
     if(mode==='consensus'&&job.state==='permission')stacked.append(hint('Разрешение действует на все этапы этого ответа, до трёх вызовов на одну модель.'));
-    if(job.screen)stacked.append(pill('Показать экран',()=>{modal.close();showAnchor({id:job.screen});}));
+    if(job.screen)stacked.append(pill('Показать экран',()=>{modal.close();return showAnchor(target||{id:job.screen});}));
+    if(model_name)stacked.append(raw(model_name,'strong'));
     if(job.executor===state.actor&&endpoint)stacked.append(raw(endpoint,'code'));
     if(materials){
       const details=el('details','at-source');details.append(el('summary','','Контекст задания'),raw(JSON.stringify(materials,null,2),'pre'));
       stacked.append(details);
     }
-    if(local_files?.length)stacked.append(hint('Код доступен только на этом Mac'),raw(local_files.join('\n'),'pre'));
+    if(local_files?.length)stacked.append(hint('Код доступен только на этом Mac'),raw([local_root,...local_files].join('\n'),'pre'));
     const log=el('ol','at-log');
     for(const item of steps){
-      const step=el('li');step.append(raw(time(item.at),'small'),el('span','',item.text));log.append(step);
+      const step=el('li');
+      step.append(raw(time(item.at),'small'),item.kind==='clarification'?raw(item.name+' · '+item.text):el('span','',item.text));log.append(step);
     }
     stacked.append(log);
     if(output?.diff){
       const download=el('a','at-line','Сохранить изменения .diff');
       download.href=URL.createObjectURL(new Blob([output.diff],{type:'text/plain'}));download.download='atlas-'+job.id+'.diff';
       modal.addEventListener('close',()=>URL.revokeObjectURL(download.href));stacked.append(raw(output.diff,'pre'),download);
-    }else if(output?.unapplied||output?.text)stacked.append(raw(output.unapplied||output.text,'p'));
+    }else if(published?.kind==='proposal'){
+      stacked.append(hint(published.text));
+      if(published.anchor?.ids?.length===2){
+        stacked.append(pill('Сравнить варианты',()=>{
+          modal.close();if(!window.atlasCanvas.compare(...published.anchor.ids))tell('Один из вариантов больше недоступен.');
+        }));
+      }
+    }else if(published?.kind==='agree'&&published.approved)stacked.append(hint('Подтвердил итог'));
+    else if(output?.unapplied||output?.text||published?.text)stacked.append(raw(output?.unapplied||output?.text||published.text,'p'));
     const controls=el('div','at-actions');
     function action(name,fn){
       controls.append(pill(name,async()=>{
-        try{await api(fn,{id});modal.close();await ui.updateBoard();}catch(e){fail(problem,e);}
+        try{await api(fn,fn==='approve'?{id,stamp}:{id});modal.close();await ui.updateBoard();}catch(e){fail(problem,e);}
       }));
     }
     if(job.executor===state.actor&&job.state==='permission'){
-      action('Отклонить','decline');action(mode==='consensus'?'Разрешить этот запрос':'Разрешить один раз','approve');
+      action('Отклонить','decline');
+      if(stamp)action(mode==='consensus'?'Разрешить этот запрос':'Разрешить один раз','approve');
     }else if(!job.finished){
-      if(job.executor===state.actor||job.actor===state.actor)action('Отменить задание','cancel');
+      if(job.state!=='cancelling'&&(job.executor===state.actor||job.actor===state.actor))action('Отменить задание','cancel');
       if(job.task==='tool'&&job.actor===state.actor)action('Отозвать доступ','tool_revoke');
-      controls.append(pill('Добавить уточнение',()=>{
-        modal.close();selectTab('chat');message.value='@'+job.label+' ';message.focus();storeDraft();
-      }));
     }else if(job.executor===state.actor&&job.state!=='completed'&&job.task!=='tool'){
       if(materials.attachment||materials.neighbors)controls.append(hint('Повторно выберите материалы и проверьте запрос.'));
       else action('Повторить запрос','retry');
+    }
+    if(editable()&&!job.finished){
+      const extra=el('details','at-source'),field=el('textarea');
+      field.rows=3;field.maxLength=4000;
+      const submit=pill('Сохранить уточнение',async()=>{
+        try{
+          const answer=await api('clarify',{id,text:field.value});
+          focusAt=answer.id;modal.close();await ui.updateBoard();selectTab('chat');
+        }catch(e){fail(problem,e);}
+      });
+      extra.append(el('summary','','Добавить уточнение'),stack(hint('Команда увидит его в чате и истории задания. Текущий запрос останется прежним.'),
+        label('Уточнение к заданию',field),submit));
+      stacked.append(extra);
     }
     stacked.append(problem,controls);modal.append(stacked);modal.showModal();
   }
@@ -423,9 +458,16 @@ window.createTeamChat=function (root,ui) {
       pill('Права инструментов',()=>{view.close();settings('repository');}),warning,issue);
     view.showModal();
   }
+  async function earlierPage(){
+    const first=(before[0]||state.feed[0])?.seq;
+    if(!first)return;
+    const older=await api('state',{before:first});
+    if(viewBoard!==older.board||(before[0]||state.feed[0])?.seq!==first)return;
+    before=older.feed.concat(before);moreBefore=older.more;
+  }
   function markRead(){
     const latest=state.feed.at(-1)?.seq;
-    if(!latest||lastRead>=latest||document.hidden||panel.hidden||tab!=='chat')return;
+    if(!latest||thread||lastRead>=latest||document.hidden||panel.hidden||tab!=='chat')return;
     if(scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>45)return;
     lastRead=latest;api('read',{seq:latest}).catch(report);
   }
@@ -449,8 +491,10 @@ window.createTeamChat=function (root,ui) {
     }else{
       threadBar.append(thread?pill('К общему чату',()=>openThread('')):el('strong','','Обсуждение проекта'),
                        thread?pill('Автоучастие',()=>settings('auto',thread)):pill('Решение',()=>decisionDialog(anchorInfo())));
-      if(state.more&&before.length===0)scroller.append(pill('Показать предыдущие',async()=>{
-        const earlier=await api('state',{before:state.feed[0].seq});before=earlier.feed;render(true);
+      if(state.more&&moreBefore)scroller.append(pill('Показать предыдущие',async()=>{
+        const prior=scroller.scrollHeight-scroller.scrollTop;
+        await earlierPage();render(true);
+        scroller.scrollTop=scroller.scrollHeight-prior;
       }));
       let count=0;
       const events=before.concat(state.feed);
@@ -468,6 +512,7 @@ window.createTeamChat=function (root,ui) {
         const b=jobNode(working[0]);status.append(b);
       }
       const allowed=editable();
+      for(const action of threadBar.querySelectorAll('button'))if(!thread||action!==threadBar.firstChild)action.disabled=!allowed;
       for(const control of composer.querySelectorAll('textarea,button'))control.disabled=!allowed;
       if(!allowed)status.append(hint('Эта доска доступна только для чтения.'));
     }
@@ -480,12 +525,28 @@ window.createTeamChat=function (root,ui) {
   scroller.addEventListener('scroll',markRead,{passive:true});
   renderComposer();
   return {
-    selection,
+    selection,decision:decisionDialog,
     update(next){
-      if(board()!==viewBoard){viewBoard=board();before=[];lastRead=0;thread='';restore();}
+      if(board()!==viewBoard){viewBoard=board();before=[];moreBefore=true;lastRead=0;thread='';restore();}
+      if(before.length&&next.feed.length&&state.feed.length){
+        before.push(...state.feed.filter(item=>item.seq<next.feed[0].seq&&item.seq>before.at(-1).seq));
+      }
       state=next;render();
     },
-    locate(id){focusAt=id||'';},
+    async locate(id){
+      if(!id)return;
+      if(tab==='jobs')return jobDialog(id);
+      // Hub search covers the 500 most recent events, beyond the newest page.
+      for(let page=0;page<2&&state.more&&moreBefore;page++){
+        if(before.concat(state.feed).some(e=>e.id===id))break;
+        await earlierPage();
+      }
+      const events=before.concat(state.feed);
+      const event=events.find(e=>e.id===id);
+      const joint=event?.kind==='answer'&&events.find(e=>e.kind==='consensus'&&e.request===event.request);
+      focusAt=joint?.id||id;
+      render(true);
+    },
     tab(value){tab=value;render(true);},
     discuss(ask){attach(anchorInfo());if(ask)askDialog();else message.focus();}
   };

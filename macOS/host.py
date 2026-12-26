@@ -122,6 +122,12 @@ class Handler(BaseHTTPRequestHandler):
         if file.suffix=='.html' and b'<script id="runtime">' in raw:
             raw=raw.replace(b'<script id="runtime">',b'<script id="atlas-host-client" src="/atlas-host.js"></script><script src="/atlas-review.js" defer></script><link rel="stylesheet" href="/atlas-review.css"><script id="runtime">',1)
             extra=[]
+            # A different free loopback port gets a new browser storage origin.
+            from team_store import local
+            with self.server.team.store.db(False) as db:
+                language=local(db,'profile',{}).get('language')
+            if language in ('system','ru','en'):
+                extra.append(f'<script data-atlas-desktop>window.atlasLanguage.set("{language}")</script>')
             for name in ('team.css','preferences.css','connect.css','preferences.js','connect.js','team.js','chat.js'):
                 if not (self.server.assets/'ui'/name).is_file():continue
                 if name.endswith('.css'):
@@ -349,7 +355,9 @@ class Handler(BaseHTTPRequestHandler):
                         value['title']=title.strip()
                     if 'trashed' in obj:
                         if not isinstance(obj['trashed'],bool):raise Problem(400,'Некорректное состояние корзины.')
-                        if obj['trashed'] and not value.get('trashed'):value['ticket']=str(uuid.uuid4())
+                        if obj['trashed'] and not value.get('trashed'):
+                            team.jobs.stop_board(db,key)
+                            value['ticket']=str(uuid.uuid4())
                         if not obj['trashed']:value.pop('ticket',None)
                         value['trashed']=obj['trashed']
                 elif space=='layouts':

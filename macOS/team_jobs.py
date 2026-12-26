@@ -64,11 +64,14 @@ def attachment(value):
 
 
 def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None):
-    entries=feed(db,board)
-    messages=[event['text'][:2500] for event in entries if event['kind'] in ('message','answer','consensus')
-              and (event.get('thread','')==thread or event['id']==thread)]
-    decisions=[e['text'][:1500] for e in entries if e['kind'] in ('decision','vote')]
-    result=dict(messages=messages[-25:],decisions=decisions[-20:],screens=[])
+    history=db.execute("""SELECT json_extract(CAST(body AS TEXT),'$.text') FROM team_feed
+              WHERE board=? AND kind IN ('message','clarification','ask','answer','consensus')
+              AND (id=? OR coalesce(json_extract(CAST(body AS TEXT),'$.thread'),'')=?)
+              ORDER BY seq DESC LIMIT 25""",(board,thread,thread))
+    decisions=db.execute("""SELECT json_extract(CAST(body AS TEXT),'$.text') FROM team_feed
+              WHERE board=? AND kind IN ('decision','vote') ORDER BY seq DESC LIMIT 20""",(board,))
+    result=dict(messages=[v[:2500] for v, in history if v][::-1],
+                decisions=[v[:1500] for v, in decisions if v][::-1],screens=[])
     if anchor:
         snap=snapshot(db,root,board,paths)
         rows=projects.screen_index(snap['package'])
@@ -85,7 +88,7 @@ def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None):
             screen=rows[sid]
             source=snap['package']['files'][screen['file']]
             result['screens'].append(dict(id=sid,title=screen.get('title',sid),html=source,
-                                          sha256=variants.digest(source)))
+                                          sha256=variants.digest(source),version=projects.visual_key(snap['package'],screen)))
         result['comments']=[{'label':item['label'],'text':item['text']} for item in snap['comments']
                             if item.get('screen_id') in ids][-20:]
     if file is not None:result['attachment']=attachment(file)
@@ -94,7 +97,7 @@ def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None):
 
 
 class Jobs:
-    ACTIONS={'ask','preview','approve','decline','cancel','retry','result','tool_issue','tool_revoke'}
+    ACTIONS={'ask','preview','clarify','opinions','approve','decline','cancel','retry','result','tool_issue','tool_revoke'}
     def __init__(self,team):
         self.team=team
         self.store=team.store
@@ -187,14 +190,18 @@ class Jobs:
         me=self.store.actor(db,board)
         targets=[dict(id=m['id'],name=m['name'],executor=info['peer'] if m['remote'] else me) for m in models]
         raw=text(args.get('text'),12000)
-        revision=digest([task,mode,raw,targets,thread,anchor,context])
+        # Replacing a connection under the same name must invalidate an open preview.
+        settings=[(m if m['remote'] else [model_for(db,m['id']),team_settings.policy(db,board,m['id'])])
+                  for m in models]
+        language='en' if args.get('language')=='en' else 'ru'
+        revision=digest([task,mode,raw,targets,thread,anchor,context,settings,language])
         if args.get('action')=='preview':
             return dict(context=context,anchor=anchor,targets=models,version=revision)
         if args.get('version') or args.get('confirmed') or file is not None or extra:
             require(args.get('version')==revision,'Контекст изменился. Откройте его заново.')
         request=self.store.event(db,board,'ask',task=task,mode=mode,thread=thread,anchor=anchor,
                                  text=raw,targets=targets,context=context,automatic=automatic,
-                                 language='en' if args.get('language')=='en' else 'ru')
+                                 language=language)
         self.create(db,board,request,'initial',targets,confirmed=args.get('confirmed') is True and not automatic)
         return {'ok':True,'id':request['id']}
 
@@ -266,6 +273,11 @@ class Jobs:
     def command(self,action,args):
         board=board_id(args)
         with self.store.db() as db:
+            if action=='opinions':
+                from team_executor import results
+                req=by_event(db,board,text(args['id'],32))
+                require(req['kind']=='ask' and req.get('mode') in ('both','consensus'),'Неверный запрос.')
+                return {'answers':results(db,board,req['id'],'answer')}
             if action in ('preview','ask'):
                 result=self.submit(db,board,args)
             elif action in ('tool_issue','tool_revoke'):
@@ -274,16 +286,30 @@ class Jobs:
             else:
                 job=get_job(db,board,text(args['id'],64))
                 own=job['executor']==self.store.actor(db,board)
+                if action=='clarify':
+                    req=by_event(db,board,job['request'])
+                    note=self.store.event(db,board,'clarification',job=job['id'],request=job['request'],
+                        text=text(args.get('text'),4000),thread=req.get('thread',''),anchor=req.get('anchor',{}))
+                    self.store.notify()
+                    return dict(ok=True,id=note['id'])
                 if action=='result':
                     req=by_event(db,board,job['request'])
-                    repo=local(db,'repo:'+board,{}) if job['task']=='code' else {}
+                    repo=local(db,'repo:'+board,{}) if own and job['task']=='code' else {}
                     model=local(db,'models',{}).get(job['model'],{}) if own else {}
+                    stamp=None
+                    if own and job['state']=='permission':
+                        try:stamp=self.permission(db,job)[1]
+                        except ValueError:pass
                     steps=[json.loads(row[0]) for row in db.execute("""SELECT body FROM team_feed
-                        WHERE board=? AND kind='job' AND json_extract(CAST(body AS TEXT),'$.job')=? ORDER BY seq""",
+                        WHERE board=? AND kind IN ('job','clarification') AND json_extract(CAST(body AS TEXT),'$.job')=? ORDER BY seq""",
                         (board,job['id']))]
-                    return dict(job=display(job),steps=steps,output=json.loads(job['output']) if own and job['output'] else None,
+                    shared=db.execute("""SELECT body FROM team_feed WHERE board=?
+                          AND kind IN ('answer','summary','proposal','agree') AND json_extract(CAST(body AS TEXT),'$.job')=?
+                          ORDER BY seq DESC LIMIT 1""",(board,job['id'])).fetchone()
+                    return dict(job=display(job),steps=steps,stamp=stamp,published=json.loads(shared[0]) if shared else None,output=json.loads(job['output']) if own and job['output'] else None,
                                 question=req.get('text',''),mode=req.get('mode'),initiator=req.get('name'),materials=req.get('context',{}),local_files=repo.get('paths',[]),
-                                endpoint=model.get('url') or model.get('kind'),expires=job['expires'])
+                                endpoint=model.get('url') or model.get('kind'),model_name=model.get('model'),
+                                anchor=req.get('anchor'),local_root=repo.get('root'),expires=job['expires'])
                 require(own or (action=='cancel' and job['actor']==self.store.actor(db,board)),
                         'Задание выполняется на другом Mac.')
                 if action=='retry':
@@ -296,11 +322,17 @@ class Jobs:
                 elif action=='cancel':
                     require(job['state'] not in FINAL,'Задание уже завершено.')
                     if own:self.cancel(db,job)
-                    else:self.store.event(db,board,'cancel',job=job['id'],request=job['request'],text='Запрошена отмена.')
+                    elif job['state']!='cancelling':
+                        db.execute("UPDATE team_jobs SET state='cancelling',step='Запрошена отмена.',updated=? WHERE board=? AND id=?",
+                                   (now(),board,job['id']))
+                        self.store.event(db,board,'cancel',job=job['id'],request=job['request'],text='Запрошена отмена.')
                     result={'ok':True}
                 else:
                     require(job['state']=='permission','Запрос уже обработан.')
                     if action=='approve':
+                        require(job['expires']>now(),'Истёк срок запроса.')
+                        require(args.get('stamp')==self.permission(db,job)[1],
+                                'Настройки изменились. Откройте задание заново.')
                         self.grant(db,job)
                         self.status(db,job,'queued','Разрешено владельцем')
                     else:self.status(db,job,'declined','Владелец отклонил запрос')
@@ -308,10 +340,36 @@ class Jobs:
         if action!='preview':self.store.notify()
         return result
 
-    def cancel(self,db,job):
+    def cancel(self,db,job,reason='Отменено'):
         with self.lock:
             if job['id'] in self.pending:self.pending[job['id']].set()
-        self.status(db,job,'cancelled','Отменено')
+        self.status(db,job,'cancelled',reason)
+
+    def access_changed(self,db,board=None,model=None,code=False):
+        rows=db.execute("""SELECT * FROM team_jobs WHERE state IN ('running','reserved')
+            AND (? IS NULL OR board=?) AND (? IS NULL OR model=?) AND (?=0 OR task='code')""",
+            (board,board,model,model,int(code))).fetchall()
+        for row in rows:
+            if row['executor']==self.store.actor(db,row['board']):
+                self.cancel(db,dict(row),'Настройки изменились. Запрос остановлен. Уже отправленный вызов может быть платным.')
+
+    def stop_board(self,db,board,report=True):
+        actor=self.store.actor(db,board)
+        rows=db.execute("""SELECT * FROM team_jobs WHERE board=?
+                          AND state IN ('queued','permission','running','waiting','reserved','ready','review','cancelling')""",(board,))
+        for row in rows.fetchall():
+            job=dict(row)
+            if job['executor']==actor:
+                with self.lock:
+                    if job['id'] in self.pending:self.pending[job['id']].set()
+                if report:
+                    self.status(db,job,'cancelled','Отменено')
+                    continue
+            if not report:
+                db.execute("UPDATE team_jobs SET state='cancelled',step='Отменено',updated=? WHERE board=? AND id=?",
+                           (now(),board,job['id']))
+        db.execute('DELETE FROM team_keys WHERE board=?',(board,))
+        db.execute('DELETE FROM team_auto WHERE board=?',(board,))
 
     def permission(self,db,job):
         board=job['board']
@@ -347,13 +405,16 @@ class Jobs:
                     self.auto(db)
                     expired=db.execute('SELECT j.* FROM team_keys k JOIN team_jobs j ON j.board=k.board AND j.id=k.job WHERE k.expires<=?',(now(),)).fetchall()
                     for row in expired:
-                        if row['state'] not in FINAL:self.status(db,dict(row),'expired','Истёк срок запроса.')
+                        if row['state'] not in FINAL:
+                            try:may_edit(db,row['board'])
+                            except ValueError:self.stop_board(db,row['board'],False)
+                            else:self.status(db,dict(row),'expired','Истёк срок запроса.')
                         db.execute('DELETE FROM team_keys WHERE board=? AND job=?',(row['board'],row['id']))
                     if expired:self.store.notify()
                     waiting=db.execute("""SELECT j.* FROM team_jobs j LEFT JOIN team_rooms r ON j.board=r.board
                         WHERE j.state IN ('permission','queued','waiting') AND j.task!='tool'
                         AND (r.board IS NULL OR (r.peer!=j.executor AND r.state IN ('active','invited')))
-                        ORDER BY j.updated LIMIT 24""").fetchall()
+                        ORDER BY j.updated""").fetchall()
                     for row in waiting:self.consider(db,dict(row))
             except (ValueError,sqlite3.Error,OSError) as exc:
                 self.team.error('jobs',exc)
@@ -361,7 +422,12 @@ class Jobs:
                 self.store.changed.wait_for(lambda:self.stopped.is_set() or self.store.serial!=serial,1.0)
 
     def consider(self,db,job):
-        if job['expires']<now():
+        try:may_edit(db,job['board'])
+        except ValueError:
+            self.stop_board(db,job['board'],False)
+            self.store.notify()
+            return
+        if job['expires']<=now():
             self.status(db,job,'expired','Истёк срок запроса.')
             self.store.notify()
             return

@@ -12,6 +12,7 @@ import direct
 from internet_link import Internet
 import projects
 import transport
+import team_settings
 import variants
 from team_changes import snapshot, receive_edit
 from team_store import (PREFIX, board_id, board_url, check_event, feed, install_snapshot,
@@ -277,6 +278,7 @@ class Sync:
             db.execute("UPDATE team_rooms SET state=?,invite=NULL,pending='' WHERE board=?",(state,board))
             db.execute('DELETE FROM team_parts WHERE board=?',(board,))
             save_local(db,'remote-models:'+board,[])
+            self.team.jobs.stop_board(db,board,False)
             info=room(db,board)
         if info:self.release_guest(info['server'])
         self.store.point(board)
@@ -294,6 +296,7 @@ class Sync:
             require(info['role']==r['role'],'Права проекта изменились.')
             if r['epoch']!=info['epoch'] or info['cursor']>r['latest']:
                 db.execute("UPDATE team_rooms SET state='revoked' WHERE board=?",(board,))
+                self.team.jobs.stop_board(db,board,False)
                 self.store.notify()
                 return False
             if info['role']=='owner':
@@ -302,6 +305,8 @@ class Sync:
                     db.execute("""UPDATE team_rooms SET state='active',peer=?,pending='',invite=NULL
                                   WHERE board=?""",(r['member'],board))
                     self.store.queue(db,board,self.initial(db,info))
+                    if info['peer_role']=='editor' and team_settings.public_models(db,board):
+                        team_settings.advertise(self.store,db,board)
                     self.store.notify()
                     return True
                 if info['state'] in ('inviting','invited','confirming'):

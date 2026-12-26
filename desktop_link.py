@@ -1,5 +1,6 @@
 """Locate the running Atlas desktop library, starting the user's app if needed."""
 import json
+import plistlib
 from pathlib import Path
 import subprocess
 import time
@@ -8,6 +9,20 @@ from urllib.request import build_opener, ProxyHandler, Request, HTTPRedirectHand
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args):return None
+
+def installed_app(locations):
+    for folder in locations:
+        for name in ('Атлас.app','Atlas.app'):
+            app=folder/name
+            try:
+                info=plistlib.loads((app/'Contents/Info.plist').read_bytes())
+            except (OSError,ValueError,plistlib.InvalidFileException):
+                continue
+            if (isinstance(info,dict) and info.get('CFBundleIdentifier')=='local.artifactcanvas.Atlas'
+                    and info.get('CFBundleExecutable')=='Atlas' and (app/'Contents/MacOS/Atlas').is_file()):
+                return app
+    return None
+
 
 def browser_url():
     record=Path.home()/'Library/Application Support/AtlasCanvas/address.json'
@@ -23,8 +38,9 @@ def browser_url():
         except (OSError,ValueError,TypeError,KeyError):return None
     origin=current()
     if not origin:
-        app=Path.home()/'Applications/Атлас.app'
-        if not app.is_dir():raise ValueError('Приложение Атлас не установлено.')
+        locations=(Path.home()/'Applications',Path('/Applications'))
+        app=installed_app(locations)
+        if not app:raise ValueError('Приложение Атлас не установлено.')
         subprocess.run(['/usr/bin/open','-gj',str(app)],check=True,timeout=10)
         for _ in range(60):
             origin=current()
@@ -32,4 +48,3 @@ def browser_url():
             time.sleep(.15)
     if not origin:raise ValueError('Приложение пока не вернуло адрес локальной библиотеки.')
     return {'library':origin+'/library.html','examples':origin+'/examples/live.html','workspace':origin+'/index.html?workspace=1'}
-

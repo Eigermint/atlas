@@ -281,7 +281,7 @@ final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         }
     }
 
-    func notify(id: String, projectID: String) {
+    func notify(id: String, projectID: String, preview: String?) {
         guard notificationsEnabled, eventID(id), sharedProject(projectID) else { return }
         let key = projectID + "." + id
         guard !recentEvents.contains(key) else { return }
@@ -294,7 +294,8 @@ final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
                 guard self?.notificationsEnabled == true else { return }
                 let content = UNMutableNotificationContent()
                 content.title = appName
-                content.body = label("В проекте есть обновление", "A shared project has an update")
+                let text = preview?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                content.body = text.isEmpty ? label("В проекте есть обновление", "A shared project has an update") : String(text.prefix(120))
                 content.userInfo = ["projectID": projectID]
                 center.add(UNNotificationRequest(identifier: key, content: content, trigger: nil)) { error in
                     if error != nil { NSLog("Atlas: notification could not be scheduled") }
@@ -439,8 +440,8 @@ final class AtlasWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, local(url) else { return }
         if message.name == "atlasNotification", let body = message.body as? [String: String],
-           body.count == 2, let id = body["id"], let project = body["projectID"] {
-            atlas?.notify(id: id, projectID: project)
+           body.count == (body["preview"] == nil ? 2 : 3), let id = body["id"], let project = body["projectID"] {
+            atlas?.notify(id: id, projectID: project, preview: body["preview"])
             return
         }
         if message.name == "atlasLanguage", let body = message.body as? [String: String],

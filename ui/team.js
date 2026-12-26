@@ -59,7 +59,7 @@ window.atlasCollab=(()=>{
     for(const s of snap.package.screens) {
       const group=s.page||s.flow||'Экраны';
       if(!pages.has(group)){
-        const folder=el('details','at-section'),caption=raw(group,'summary');folder.open=!pages.size;
+        const folder=el('details','at-section'),caption=(group==='Экраны'||group==='Без сценария'?el('summary','',group):raw(group,'summary'));folder.open=!pages.size;
         folder.append(caption);pages.set(group,folder);stack.append(folder);
       }
       const a=raw(s.title||s.id||s.file,'a','at-open-screen');
@@ -70,12 +70,16 @@ window.atlasCollab=(()=>{
       configure('Репозиторий и инструменты','repository'),configure('Правила решений','decisions'),
       configure('Права помощников','access'));
     const last=feed.filter(e=>['decision','vote','proposal'].includes(e.kind)).at(-1);
-    if(last)side.append(el('h3','','Последнее решение'),raw(last.text,'p'));
+    if(last)side.append(el('h3','','Последнее решение'),last.kind==='decision'?raw(last.text,'p'):el('p','',last.text));
     side.append(el('h3','','История версий'));
-    for(const item of history.slice(0,8)){
-      const a=raw(item.title,'a','at-open-screen');a.href=path+'#history=1';side.append(a);
+    const versions=history.filter(v=>v.kind!=='anchor');
+    for(const item of versions.slice(0,8)){
+      const make=['review','accepted','backup','conflict'].includes(item.kind)?el:rawNode;
+      const a=make('a','at-open-screen',item.title);
+      a.href=path+'#history='+encodeURIComponent(item.id);
+      a.append(window.atlasLanguage.date(item.created,'time'));side.append(a);
     }
-    if(!history.length)side.append(el('p','at-hint','Здесь появятся сохранённые версии.'));
+    if(!versions.length)side.append(el('p','at-hint','Здесь появятся сохранённые версии.'));
     body.append(stack,side);modal.append(body);modal.showModal();
   }
   async function open(action,item={}) {
@@ -106,8 +110,13 @@ window.atlasCollab=(()=>{
     for(const item of box.inbox) {
       if(!item.id||!item.board.startsWith('shared-')||mentioned.has(item.id))continue;
       mentioned.add(item.id);
-      if(seen && !quiet && document.hidden)
-        window.webkit?.messageHandlers?.atlasNotification?.postMessage({id:item.id,projectID:item.board});
+      if(seen&&!quiet&&document.hidden){
+        const payload={id:item.id,projectID:item.board};
+        if(p.hide_notifications===false&&item.kind==='message'&&!/atlas:\/\/invite/i.test(item.title)){
+          payload.preview=Array.from(item.title.replace(/\s+/gu,' ').trim()).slice(0,120).join('');
+        }
+        window.webkit?.messageHandlers?.atlasNotification?.postMessage(payload);
+      }
     }
     seen=true;
   }
@@ -164,9 +173,15 @@ window.atlasCollab=(()=>{
       tools.append(button('Обсудить',()=>discuss(false),'at-line'),button('Спросить ИИ',()=>discuss(true),'at-primary'));
       sheet.append(tools);
     }
-    const scroll=inspector.querySelector('.at-tree')?.scrollTop||0;
+    const outline=inspector.querySelector('.at-tree');
+    const scroll=outline?.scrollTop||0;
+    const focused=outline?.contains(document.activeElement)?document.activeElement.title:null;
     inspector.replaceChildren(sheet);
-    if(inspector.querySelector('.at-tree'))inspector.querySelector('.at-tree').scrollTop=scroll;
+    const tree=inspector.querySelector('.at-tree');
+    if(tree){
+      tree.scrollTop=scroll;
+      if(focused)[...tree.children].find(n=>n.title===focused)?.focus({preventScroll:true});
+    }
   }
   async function copy(value) {
     await navigator.clipboard.writeText(value);tell('Скопировано');
@@ -174,7 +189,10 @@ window.atlasCollab=(()=>{
   function frameLink(id) {
     const board=current();
     if(!board.startsWith('shared-'))return '';
-    return 'atlas://frame#'+new URLSearchParams({board,frame:id}).toString();
+    const target=new URLSearchParams({board,frame:id});
+    const selected=window.atlasCanvas.selection();
+    if(selected.id===id&&selected.element?.selector)target.set('element',selected.element.selector);
+    return 'atlas://frame#'+target;
   }
   function selectTab(key,active=true) {
     openTab=key;
@@ -233,6 +251,8 @@ window.atlasCollab=(()=>{
       updatePeer(info);
       if(!document.hidden){await host.syncBoard(true);await host.sharedChoices();}
       const viewer=info.role==='viewer'||info.state==='revoked';
+      document.body.classList.toggle('team-readonly',viewer);
+      if(viewer)setText(label,info.state==='revoked'?'Доступ отозван':'Только просмотр');
       for(const id of ['add','addPage','removeScreen','reflow'])if(byId(id))byId(id).disabled=viewer;
       byId('bridgeAction').hidden=true;
     }
@@ -297,8 +317,15 @@ window.atlasCollab=(()=>{
     const hash=new URLSearchParams(location.hash.slice(1));
     chat=window.createTeamChat(main,controls);
     const initial=hash.get('panel')||sessionStorage.getItem(localKeyName);
-    if(tabs.has(initial)){toggle(true,initial);chat.locate(hash.get('event'));}
-    if(hash.has('history'))showVersions().catch(report);
+    if(tabs.has(initial))toggle(true,initial);
+    if(hash.has('history'))showVersions().then(()=>{
+      const id=hash.get('history');
+      if(!id||id==='1')return;
+      const row=[...byId('versionList').children].find(item=>item.dataset.versionId===id);
+      if(!row){tell('Версия не найдена.');return;}
+      row.classList.add('at-found');row.scrollIntoView({block:'center'});
+      row.querySelector('button').focus({preventScroll:true});
+    }).catch(report);
     stage.addEventListener('pointermove',e=>{
       if(!roomState?.profile.show_cursor||roomState?.room?.state!=='active'||performance.now()-lastMouse<100)return;
       lastMouse=performance.now();
@@ -306,7 +333,7 @@ window.atlasCollab=(()=>{
       call('presence',{board:current(),point:{x:(e.clientX-bounds.left-camera.x)/camera.k,
             y:(e.clientY-bounds.top-camera.y)/camera.k,page:window.atlasCanvas.selection().page}}).catch(report);
     });
-    updateBoard().catch(report);
+    updateBoard().then(()=>chat.locate(hash.get('event'))).catch(report);
   }
   function openDeepLink() {
     const hash=new URLSearchParams(location.hash.slice(1));
@@ -319,7 +346,9 @@ window.atlasCollab=(()=>{
       history.replaceState(null,'',location.pathname+location.search);
       const part=parts.get('frame');
       if(/^shared-[0-9a-f]{32}$/.test(id)&&overview?.projects.some(v=>v.board===id)) {
-        goToScene(linkPath(id)+(part?'#frame='+encodeURIComponent(part):'#panel=chat')).catch(report);
+        const params=new URLSearchParams(part?{frame:part}:{panel:'chat'});
+        if(part&&parts.has('element'))params.set('element',parts.get('element'));
+        goToScene(linkPath(id)+'#'+params).catch(report);
       }else tell('Нет доступа к проекту на этом Mac.');
     }
   }
@@ -369,5 +398,11 @@ window.atlasCollab=(()=>{
     else {mount();dashboard().catch(report);}
     watch();
   });
-  return {open,dashboard,frameLink,mount};
+  function chooseVariant(id){
+    if(!current()?.startsWith('shared-'))return false;
+    if(!chat||!roomState?.room||roomState.room.role==='viewer'||roomState.room.state==='revoked')tell('Эта доска доступна только для чтения.');
+    else chat.decision({id}).catch(report);
+    return true;
+  }
+  return {open,dashboard,frameLink,mount,chooseVariant};
 })();

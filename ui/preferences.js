@@ -280,7 +280,12 @@ window.atlasPreferences = (() => {
     mark();theme.addEventListener('change',mark);
     const language=choice({system:'Как в системе',ru:'Русский',en:'English'},window.atlasLanguage?.mode||'system');
     language.setAttribute('data-instant','');language.setAttribute('data-atlas-language','');language.disabled=!window.atlasLanguage;
-    language.onchange=()=>execute(()=>window.atlasLanguage.set(language.value));
+    language.onchange=()=>execute(async()=>{
+      const next=language.value;
+      window.atlasLanguage.set(next);
+      await api('profile',{language:next});
+      data.profile.language=next;
+    });
     const reduce=choice({system:'Как в macOS',always:'Всегда',never:'Никогда'},data.profile.reduce||'system');
     const labels=choice({auto:'По масштабу',all:'Все',selected:'Только выбранные'},data.profile.labels||'auto');
     const wheel=document.getElementById('wheelZoom');
@@ -601,12 +606,12 @@ window.atlasPreferences = (() => {
       actions.append(button('Войти по приглашению',()=>toTeam('join')),primary('Пригласить коллегу',()=>toTeam('share')));return;
     }
     const states={active:'Доступ подтверждён',inviting:'Нужно приглашение',invited:'Приглашение создано',pending:'Ожидается подтверждение',confirming:'Проверка устройства',receiving:'Получаем проект',revoked:'Доступ отозван',denied:'Приглашение отклонено'};
-    const owner=room.role==='owner',peer=room.peer_name||'Второй Mac';
+    const owner=room.role==='owner',peer=room.peer_name&&room.peer_name!=='Этот Mac'?room.peer_name:'Второй Mac';
     const route=isInternet(room.server)?internetName(room.server):literal(node('small','',room.server));
     form.append(row('Обмен',node('span','',states[room.state]||'Проверьте состояние устройства'),route),
       title('Участники и устройства'),
       row(data.profile.name||'Этот Mac',node('span','',roles[room.role]||'Участник'),'Этот Mac',!!data.profile.name));
-    if(room.peer||room.pending)form.append(row(peer,node('span','',roles[room.peer_role]||'Участник'),null,!!room.peer_name));
+    if(room.peer||room.pending)form.append(row(peer,node('span','',roles[room.peer_role]||'Участник'),null,peer!=='Второй Mac'));
     if(Number.isSafeInteger(room.queued))form.append(row('Изменений в очереди',node('span','',room.queued)));
     if(room.state==='active'&&owner){
       form.append(note('После отзыва устройство не получит новые данные. Уже скачанные копии останутся у участника.'));

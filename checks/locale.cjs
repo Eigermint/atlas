@@ -33,6 +33,9 @@ async function home(browser,web){
   assert.equal(await page.locator('html').getAttribute('lang'),'en');
   await byRole(page,'navigation','Workspace').waitFor();
   await byRole(page,'heading','Test your idea before you change the code').waitFor();
+  await byRole(page,'link','Open Three live tools').waitFor();
+  await byRole(page,'link','Open Personal canvas').waitFor();
+  await byRole(page,'link','Open Notebook').waitFor();
   const bar=page.locator('.libbar');
   await select(bar,'Theme').selectOption('dark');
   await page.locator('html[data-atlas-color=dark]').waitFor();
@@ -44,6 +47,9 @@ async function home(browser,web){
   assert.equal(await search.count(),0);
   assert.equal(await page.locator('#libquery').inputValue(),'/create');
   await select(bar,'Язык интерфейса').selectOption('en');
+  await search.fill('');
+  await search.fill('stopwatch');
+  await byRole(page.locator('#hub-hits'),'link','Stopwatch Screen · Three live tools').waitFor();
   await search.fill('');
   await page.reload();
   await select(bar,'Interface language').waitFor();
@@ -115,11 +121,14 @@ async function canvas(browser,web){
   await menu.locator('summary').click();
   await select(menu,'Язык интерфейса').selectOption('en');
   await select(menu,'Interface language').waitFor();
+  await button(page.locator('#nav'),'Estimate').waitFor();
+  assert.equal(await page.locator('#projectname').textContent(),'Three live tools');
+  await page.locator('.flowlabel').filter({hasText:'Tools'}).waitFor();
   if(await menu.evaluate(n=>n.open))await menu.locator('summary').click();
   const card=page.locator('.card[data-id="estimate"]');
   await card.locator('.run-inline').click();
   const live=card.frameLocator('iframe.live-frame');
-  const qty=live.getByLabel('Количество');
+  const qty=live.getByLabel('Quantity');
   await qty.fill('9');
   assert.equal(await qty.evaluate(node=>{try{void node.ownerDocument.defaultView.parent.atlasLanguage;return true;}catch{return false;}}),false);
   await page.evaluate(()=>{
@@ -131,7 +140,8 @@ async function canvas(browser,web){
   await button(page,'Back to canvas').waitFor();
   await page.evaluate(()=>window.atlasLanguage.set('ru'));
   await button(page,'На холст').waitFor();
-  assert.equal(await qty.inputValue(),'9');
+  assert.equal(await page.locator('#ptitle').textContent(),'Смета');
+  assert.equal(await live.getByLabel('Количество').inputValue(),'9');
   await page.evaluate(()=>window.atlasLanguage.set('en'));
   await button(page,'Back to canvas').click();
   assert.equal(await qty.inputValue(),'9');
@@ -142,12 +152,12 @@ async function canvas(browser,web){
   const note=page.locator('.card[data-id="note"]');
   await note.locator('.run-inline').click();
   const notebook=note.frameLocator('iframe.live-frame');
-  const draft=notebook.getByLabel('Текст заметки');
+  const draft=notebook.getByLabel('Note text');
   await draft.fill('Сохранить · Комментарии');
   await notebook.getByText('Saved',{exact:true}).waitFor();
   await page.evaluate(()=>window.atlasLanguage.set('ru'));
   await notebook.getByText('Сохранено',{exact:true}).waitFor();
-  assert.equal(await draft.inputValue(),'Сохранить · Комментарии');
+  assert.equal(await notebook.getByLabel('Текст заметки').inputValue(),'Сохранить · Комментарии');
   await page.evaluate(()=>window.atlasLanguage.set('en'));
   await menu.locator('summary').click();
   const download=page.waitForEvent('download');
@@ -160,6 +170,7 @@ async function canvas(browser,web){
   assert.equal(await page.locator('script[src]').count(),0);
   await page.evaluate(()=>window.atlasLanguage.set('en'));
   await button(page,'Add screens').waitFor();
+  await button(page.locator('#nav'),'Смета').waitFor();
   await page.evaluate(()=>window.atlasLanguage.set('system'));
   await button(page,'Добавить экраны').waitFor();
   const compare=encodeURIComponent(JSON.stringify(['note','estimate']));
@@ -173,6 +184,83 @@ async function canvas(browser,web){
   await page.locator('#compareView').waitFor({state:'hidden'});
   await page.goto(local+'#frame=watch');
   await page.waitForFunction(()=>window.atlasCanvas.selection().id==='watch');
+  assert.deepEqual(errors,[]);
+  await page.close();
+}
+
+async function sampleIdentity(browser,web){
+  const page=await browser.newPage({locale:'en-US',viewport:{width:1360,height:840},reducedMotion:'reduce'});
+  const errors=watch(page);
+  const local=file=>pathToFileURL(path.join(web,file)).href;
+  const example=path.join(web,'examples/live.html');
+  await page.goto(local('index.html')+'#frame=library');
+  await button(page.locator('#nav'),'Publication details').waitFor();
+  await page.locator('.sectionlabel').filter({hasText:'Catalog'}).waitFor();
+  const preview=page.frameLocator('.card[data-id="library"] iframe');
+  await preview.getByRole('heading',{name:'Graphics and color'}).waitFor();
+  await page.evaluate(()=>window.atlasLanguage.set('ru'));
+  await preview.getByRole('heading',{name:'Графика и цвет'}).waitFor();
+  await page.evaluate(()=>window.atlasLanguage.set('en'));
+  await button(page.locator('#nav'),'Saved').waitFor();
+  await page.goto(local('examples/live.html')+'#frame=watch');
+  const watchCard=page.locator('.card[data-id="watch"]');
+  await watchCard.locator('.run-inline').click();
+  const live=watchCard.frameLocator('iframe.live-frame');
+  await button(live,'Start').press('Enter');
+  await button(live,'Pause').waitFor();
+  const handle=await live.locator('#clock').elementHandle();
+  await page.evaluate(()=>window.atlasLanguage.set('ru'));
+  await live.getByText(/^00:0[1-9]\./).waitFor();
+  await button(live,'Пауза').press('Enter');
+  const elapsed=await handle.innerText();
+  await page.evaluate(()=>window.atlasLanguage.set('en'));
+  await button(live,'Start').waitFor();
+  assert.equal(await handle.innerText(),elapsed);
+  await button(live,'Reset').press('Enter');
+  assert.equal(await handle.innerText(),'00:00.0');
+  const changed=path.join(web,'edited/examples');
+  await fs.mkdir(changed,{recursive:true});
+  const source=await fs.readFile(example,'utf8');
+  const edited=source.replace('Напишите идею…','Пользовательская подсказка');
+  assert.notEqual(edited,source);
+  await fs.writeFile(path.join(changed,'live.html'),edited);
+  await page.goto(local('edited/examples/live.html'));
+  await button(page.locator('#nav'),'Смета').waitFor();
+  await page.frameLocator('.card[data-id="note"] iframe').getByPlaceholder('Пользовательская подсказка').waitFor();
+  await page.goto(local('library.html'));
+  await byRole(page,'link','Open Estimate').click();
+  await page.frameLocator('.artifact-content iframe').getByLabel('Quantity').waitFor();
+  await page.goto(local('library.html'));
+  await byRole(page,'link','Open Three live tools').waitFor();
+  const library=page.locator('#libresults');
+  const more=library.locator('[data-key="disk:examples/live.html"]');
+  await more.locator('summary').click();
+  await button(more,'Rename').click();
+  const form=page.locator('#libdialog');
+  await form.getByLabel('Name',{exact:true}).fill('Сохранить');
+  await button(form,'Save').click();
+  await byRole(library,'link','Open Сохранить').click();
+  await button(page.locator('#nav'),'Смета').waitFor();
+  await page.waitForFunction(()=>document.querySelector('#projectname').textContent==='Сохранить');
+  await page.goto(local('library.html'));
+  await page.locator('#libfiles').setInputFiles(example);
+  await byRole(library,'link','Open Три живых инструмента').click();
+  await button(page.locator('#nav'),'Смета').waitFor();
+  await page.frameLocator('.card[data-id="estimate"] iframe').getByLabel('Количество').waitFor();
+  assert.equal(await page.locator('#projectname').textContent(),'Три живых инструмента');
+  await page.goto(local('library.html'));
+  const result=page.locator('#hub-hits');
+  await page.locator('#libquery').waitFor();
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('atlas-dashboard',{detail:{
+    inbox:[],jobs:[],projects:[],activity:[
+      {kind:'vote',title:'Выбран вариант · Сохранить',source:'Название проекта'},
+      {kind:'message',title:'Выбран вариант · Сохранить',source:'Название проекта'}
+    ]
+  }})));
+  await page.locator('#libquery').fill('Variant selected');
+  await result.getByText('Variant selected · Сохранить',{exact:true}).waitFor();
+  await page.locator('#libquery').fill('Сохранить');
+  await result.getByText('Выбран вариант · Сохранить',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);
   await page.close();
 }
@@ -196,6 +284,7 @@ async function canvas(browser,web){
     browser=await browserType.launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE||undefined});
     await home(browser,web);
     await canvas(browser,web);
+    await sampleIdentity(browser,web);
     console.log('PASS Atlas locales, isolated content, theme, links and standalone HTML ('+engine+')');
   } finally {
     await browser?.close();

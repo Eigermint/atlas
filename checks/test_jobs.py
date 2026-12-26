@@ -21,6 +21,9 @@ class Model(BaseHTTPRequestHandler):
         req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         task=req['messages'][0]['content']
         self.server.calls.append(req)
+        if hasattr(self.server,'blocked'):
+            self.server.blocked.set()
+            self.server.release.wait(6)
         reply='Вариант '+req['model']
         if 'ATLAS_PROPOSE_HTML' in task:reply='<h1>Отдельный результат</h1>'
         if 'ATLAS_DRAFT' in task:reply='Показать оба адреса.'
@@ -32,7 +35,8 @@ class Model(BaseHTTPRequestHandler):
         self.send_header('Content-Type','application/json')
         self.send_header('Content-Length',str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:self.wfile.write(body)
+        except (BrokenPipeError,ConnectionResetError):pass
 
 
 class Jobs(unittest.TestCase):
@@ -150,13 +154,94 @@ class Jobs(unittest.TestCase):
         self.ask()
         j=self.wait(lambda s:s['jobs'][0]['state']=='permission')['jobs'][0]
         self.assertEqual(self.service.calls,[])
-        self.api('approve',board=self.board,id=j['id'])
+        self.api('approve',board=self.board,id=j['id'],stamp=self.api('result',board=self.board,id=j['id'])['stamp'])
         self.wait(lambda s:s['jobs'][0]['state']=='completed')
         self.ask()
         j=self.wait(lambda s:s['jobs'][0]['state']=='permission')['jobs'][0]
-        self.api('approve',board=self.board,id=j['id'])
+        self.api('approve',board=self.board,id=j['id'],stamp=self.api('result',board=self.board,id=j['id'])['stamp'])
         self.wait(lambda s:s['jobs'][0]['state']=='failed')
         self.assertEqual(len(self.service.calls),1)
+
+    def test_late_permission_and_new_preview_cannot_redirect(self):
+        target=self.models[0]
+        self.permit(target,reply='ask')
+        opts=dict(board=self.board,anchor={'id':'one'},models=[target],text='Check this')
+        preview=self.api('preview',**opts)
+        self.api('ask',**opts)
+        job=self.wait(lambda s:s['jobs'][0]['state']=='permission')['jobs'][0]
+        details=self.api('result',board=self.board,id=job['id'])
+        self.api('model_save',config=dict(id=target,name='first',kind='openai',model='new-endpoint',
+                 url='http://127.0.0.1:'+str(self.service.server_port)+'/v1'))
+        with self.assertRaises(HTTPError):self.api('ask',**opts,version=preview['version'],confirmed=True)
+        with self.assertRaises(HTTPError):self.api('approve',board=self.board,id=job['id'],stamp=details['stamp'])
+        self.assertEqual(self.service.calls,[])
+
+    def test_permissions_do_not_block_other_projects_or_tasks(self):
+        self.permit(self.models[0],reply='ask')
+        for _ in range(25):self.ask()
+        self.wait(lambda s:len(s['jobs'])==25 and all(j['state']=='permission' for j in s['jobs']))
+        self.api('ask',board=self.board,models=self.models[1:],text='Allowed')
+        self.wait(lambda s:any(j['state']=='completed' for j in s['jobs']))
+        self.client.api('library-meta?id='+self.board,{'trashed':True})
+        self.assertTrue(all(j['finished'] for j in self.state()['jobs']))
+        self.client.api('library-meta?id='+self.board,{'trashed':False})
+        self.api('ask',board=self.board,models=self.models[1:],text='Available again')
+        self.wait(lambda s:sum(j['state']=='completed' for j in s['jobs'])==2)
+        self.assertEqual(len(self.service.calls),2)
+
+    def test_note_is_part_of_task_history_without_another_model_call(self):
+        self.permit(self.models[0],reply='ask')
+        self.ask()
+        j=self.wait(lambda s:s['jobs'][0]['state']=='permission')['jobs'][0]
+        self.api('clarify',board=self.board,id=j['id'],text='Review the error state too.')
+        detail=self.api('result',board=self.board,id=j['id'])
+        self.assertEqual(detail['steps'][-1]['kind'],'clarification')
+        self.assertEqual(detail['steps'][-1]['text'],'Review the error state too.')
+        self.assertEqual(len(self.state()['jobs']),1)
+        self.assertEqual(self.service.calls,[])
+
+    def test_in_flight_revocation_stops_without_an_answer(self):
+        for action in ('permission','model_remove'):
+            self.service.blocked=threading.Event()
+            self.service.release=threading.Event()
+            request=self.ask()['id']
+            self.assertTrue(self.service.blocked.wait(5))
+            try:
+                if action=='permission':self.permit(self.models[0],reply='deny')
+                else:self.api('model_remove',model=self.models[0])
+                job=next(j for j in self.state()['jobs'] if j['request']==request)
+                self.assertEqual(job['state'],'cancelled')
+                self.assertFalse(any(e['kind']=='answer' and e.get('request')==request for e in self.state()['feed']))
+            finally:self.service.release.set()
+            if action=='permission':self.permit(self.models[0])
+
+    def test_variant_rechecks_size_and_styles(self):
+        self.api('repo_save',board=self.board,root='',paths=[],cli=True)
+        for key in ('width','css'):
+            ticket=self.api('tool_issue',board=self.board,anchor={'id':'one'},channel='cli',text='Update',propose=True)
+            def run(args,data=''):
+                return subprocess.run([*ticket['launcher'],*args],input=data,text=True,capture_output=True,env={**os.environ,
+                    'ATLAS_STATE_DIR':str(self.client.path),'ATLAS_TASK_TOKEN':ticket['token']})
+            source=json.loads(run(['context']).stdout)['screens'][0]
+            self.assertEqual(run(['claim']).returncode,0)
+            item=self.client.api('items?id='+self.board)
+            pkg=item['value']['package']
+            if key=='width':pkg['screens'][0]['width']=980
+            else:
+                pkg['css']=['theme.css']
+                pkg['files']['theme.css']='body{color:navy}'
+            self.client.api('items?id='+self.board,item)
+            result=run(['propose','--screen-id','one','--expected-sha256',source['sha256']],'<h1>New</h1>')
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(len(self.client.api('items?id='+self.board)['value']['package']['screens']),2)
+
+    def test_old_opinions_available_outside_feed(self):
+        request=self.ask(both=True)['id']
+        self.wait(lambda s:any(e['kind']=='consensus' for e in s['feed']))
+        for i in range(201):self.api('message',board=self.board,text='Status '+str(i))
+        self.assertFalse(any(e['kind']=='answer' for e in self.state()['feed']))
+        items=self.api('opinions',board=self.board,id=request)['answers']
+        self.assertEqual({i['model'] for i in items},set(self.models))
 
     def test_variant_and_separate_code_copy(self):
         self.ask('variant')

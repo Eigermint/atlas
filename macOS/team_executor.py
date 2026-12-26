@@ -99,6 +99,7 @@ def receive(jobs,db,info,e):
         return
     require(job['executor']==e['actor'],'Исполнитель не совпадает.')
     if kind=='job':
+        if job['state']=='cancelling' and e['state'] not in FINAL:return
         require(e['state'] in STEPS and job['state'] not in FINAL,'Состояние задания устарело.')
         db.execute('UPDATE team_jobs SET state=?,step=?,updated=? WHERE board=? AND id=?',
                    (e['state'],text(e['text'],4000),now(),board,job['id']))
@@ -141,7 +142,8 @@ def variant(team,db,board,request,source,html,job):
     require('<' in html and '>' in html,'Исполнитель не вернул HTML.')
     old=variants.run(db,team.root,board,location,{'action':'package'})[0]
     target=projects.screen_index(old).get(source['id'])
-    require(target and variants.digest(old['files'][target['file']])==source['sha256'],
+    require(target and variants.digest(old['files'][target['file']])==source['sha256']
+            and projects.visual_key(old,target)==source.get('version',request['anchor'].get('version')),
             'Исходный экран изменился. Вариант не применён.')
     change=dict(action='create',html=html,screen_id=source['id'],expected_sha256=source['sha256'])
     result=variants.run(db,team.root,board,location,change)

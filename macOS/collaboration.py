@@ -114,9 +114,9 @@ class Team:
             title=e.get('text') or e.get('title') or ''
             if not title:continue
             card=dict(board=bid,title=title[:175],source=label+' · '+e['name'],id=e['id'],
-                      action='message',at=e['at'])
+                      action='message',kind=e['kind'],at=e['at'])
             activity.append(card)
-            if e['kind'] in ('message','conflict','decision','vote','answer','consensus','proposal') and (
+            if e['kind'] in ('message','clarification','conflict','decision','vote','answer','consensus','proposal') and (
                 seq>read and e['actor']!=self.store.actor(db,bid)):
                 inbox.append(card)
         waiting=sum(r['queued'] for r in rooms)
@@ -213,7 +213,7 @@ class Team:
         check_event(event)
         require(actor==event['actor'],'Подмена автора.')
         if db.execute('SELECT 1 FROM team_feed WHERE board=? AND id=?',(board,event['id'])).fetchone():return
-        require(kind in ('message','rules','vote','decision','auto','job','ask','review-request',
+        require(kind in ('message','clarification','rules','vote','decision','auto','job','ask','review-request',
                           'proposal','answer','consensus','agree','cancel','status','summary'),
                 'Неизвестный тип сообщения.')
         text(event.get('text',''),128000,True)
@@ -223,6 +223,10 @@ class Team:
             snap=snapshot(db,self.root,board)
             if projects.signature(snap['package'])==anchor.get('snapshot'):
                 remember_version(db,board,snap)
+        if kind=='clarification':
+            text(event['text'],4000)
+            require(db.execute('SELECT 1 FROM team_jobs WHERE board=? AND id=? AND request=?',
+                               (board,event['job'],event['request'])).fetchone(),'Задание не найдено.')
         if kind=='rules':
             require(actor==info['owner'],'Правила меняет владелец.')
             team_settings.invalidate_votes(db,board)
@@ -242,7 +246,7 @@ class Team:
         store_event(db,board,event)
         db.execute('UPDATE team_rooms SET peer_name=? WHERE board=?',(event['name'],board))
         if kind=='message':self.jobs.schedule(db,board,event)
-        if kind not in ('message','decision','vote','auto','rules'):
+        if kind not in ('message','clarification','decision','vote','auto','rules'):
             self.jobs.received(db,info,event)
 
     def command(self,args):

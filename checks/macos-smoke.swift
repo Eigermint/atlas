@@ -92,5 +92,52 @@ func verifyIcons(_ controller: NSWindowController, start: (URL, URL?) -> Void) {
         chooseTheme(dark ? "light" : "dark", dark: !dark)
         chooseTheme("system", dark: dark)
     }
+    guard view.allowsBackForwardNavigationGestures else { failProbe("Library history gestures disabled") }
+    for (mode, menu) in [("ru","Файл"), ("en","File"), ("ru","Файл")] {
+        var changed = false
+        view.callAsyncJavaScript("window.atlasLanguage.set(mode); return document.documentElement.lang;",
+                                 arguments: ["mode": mode], in: nil, in: .page) { result in
+            if case .success(let value) = result { changed = value as? String == mode }
+        }
+        waitFor("Language or native menu did not change") {
+            changed && NSApp.mainMenu?.items.contains(where: { $0.submenu?.title == menu }) == true
+        }
+    }
+    let sample = server.appendingPathComponent("examples/live.html")
+    start(server, sample)
+    waitFor("Sample canvas did not open") { view.url == sample && !view.isLoading }
+    guard !view.allowsBackForwardNavigationGestures else { failProbe("Browser history consumes horizontal pan") }
+    // WebKit throttles rendering in hidden windows. Verify native input handling here.
+    // checks/gestures.cjs covers the rendered transforms and frame timings in both engines.
+    let verify = """
+    const stage = document.querySelector('#stage'), world = document.querySelector('#world');
+    const matrix = () => new DOMMatrix([camera.k,0,0,camera.k,camera.x,camera.y]);
+    while (!world.querySelector('.card .shield') || document.documentElement.classList.contains('atlas-loading'))
+        await new Promise(done=>setTimeout(done,30));
+    const place = stage.getBoundingClientRect();
+    const before = matrix(), pos = {clientX: place.left+220, clientY: place.top+170, bubbles:true, cancelable:true};
+    const move = new WheelEvent('wheel', {...pos,deltaX:47,deltaY:-26});
+    world.querySelector('.card .shield').dispatchEvent(move);
+    const after = matrix();
+    if(!move.defaultPrevented || Math.abs(after.e-before.e+47)>.02 || Math.abs(after.f-before.f-26)>.02 || after.a!==before.a) throw Error('Pan changed scale or direction');
+    for (const [type,scale] of [['gesturestart',1],['gesturechange',1.25],['gestureend',1.25]]) {
+      const e = new Event(type,pos);
+      Object.assign(e,{scale,clientX:pos.clientX,clientY:pos.clientY});
+      stage.dispatchEvent(e);
+    }
+    const zoomed=matrix();
+    if(Math.abs(zoomed.a/after.a-1.25)>.001 || Math.abs((220-after.e)/after.a-(220-zoomed.e)/zoomed.a)>.05 ||
+       Math.abs((170-after.f)/after.d-(170-zoomed.f)/zoomed.d)>.05) throw Error('Pinch moved the anchor');
+    return true;
+    """
+    var verified = false
+    view.callAsyncJavaScript(verify, arguments: [:], in: nil, in: .page) { result in
+        switch result {
+        case .success(let value): verified = value as? Bool == true
+        case .failure(let error): failProbe(String(describing:error))
+        }
+    }
+    waitFor("Native WebKit gesture check timed out") { verified }
+    print("PASS native menu languages, canvas history guard, WebKit pan and anchored pinch")
     controller.window?.close()
 }

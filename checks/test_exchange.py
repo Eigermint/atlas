@@ -146,6 +146,21 @@ class Exchange(unittest.TestCase):
         self.assertEqual(self.b.call('state',board=self.board)['feed'],other['feed'])
         self.assertIsNone(self.b.call('watch',board='shared-'+'0'*32,rev=0)['presence'])
 
+    def test_model_opt_in_while_waiting_for_guest(self):
+        offer=self.a.call('share',board=self.left,server=self.url,role='editor')
+        self.board=offer['board']
+        spec=dict(kind='openai',name='Local reviewer',model='sample',url='http://127.0.0.1:8000/v1')
+        provider=self.a.call('model_save',config=spec)
+        self.a.call('permission',board=self.board,model=provider['id'],policy={'reply':'ask','initiator':'team'})
+        reply=self.b.call('join',link=offer['link'])
+        pending=self.wait(self.a,lambda s:bool(s['room']['pending']))['room']['pending']
+        self.a.call('accept',board=self.board,device=pending,words=reply['words'])
+        guest=self.wait(self.b,lambda s:len(s['models'])==1)
+        self.assertTrue(guest['models'][0]['remote'])
+        self.assertNotIn('url',guest['models'][0])
+        self.a.call('model_remove',model=provider['id'])
+        self.wait(self.b,lambda s:not s['models'])
+
     def test_delivery_offline_and_revocation(self):
         invitation=self.share()
         self.a.call('message',board=self.board,text='Это приватный вопрос',anchor={'id':'one','label':'Карточка'})

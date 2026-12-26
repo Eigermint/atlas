@@ -46,7 +46,7 @@ def public_models(db,board):
 
 def advertise(store,db,board):
     info=room(db,board)
-    if info and info['state']=='active' and info['role']!='viewer':
+    if info and info['state']=='active' and info['role']!='viewer' and info['peer_role']!='viewer':
         store.queue(db,board,{'kind':'models','name':profile(db)['name'],'models':public_models(db,board)})
 
 
@@ -86,14 +86,15 @@ def update_profile(db,args):
         if k in args:
             require(args[k]=='' or re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',args[k]),'Проверьте время.')
             config[k]=args[k]
-    for k,values in [('reduce',('system','always','never')),('labels',('auto','all','selected'))]:
+    for k,values in [('language',('system','ru','en')),('reduce',('system','always','never')),('labels',('auto','all','selected'))]:
         if k in args:
             require(args[k] in values,'Проверьте настройки интерфейса.')
             config[k]=args[k]
     save_local(db,'profile',config)
 
 
-def model_action(store,action,args):
+def model_action(team,action,args):
+    store=team.store
     source=args.get('config')
     require(isinstance(source,dict),'Нужно подключение.')
     config=providers.validate({key:source[key] for key in ('name','kind','model','url','timeout','path') if key in source})
@@ -117,8 +118,9 @@ def model_action(store,action,args):
         require(models.get(identifier)==prev,'Подключение изменилось в другом окне.')
         models[identifier]=config
         save_local(db,'models',models)
-        if prev and (not same or prev['model']!=config['model']):
-            revoke_grants(store,db,identifier)
+        if prev and prev!=config:
+            team.jobs.access_changed(db,model=identifier)
+            if not same or prev['model']!=config['model']:revoke_grants(store,db,identifier)
     store.notify()
     return {'ok':True,'id':identifier}
 
@@ -183,7 +185,7 @@ def settings(team,db,board,thread):
 def handle(team,action,args):
     store=team.store
     if action in ('model_save','model_check'):
-        return model_action(store,action,args)
+        return model_action(team,action,args)
     with store.db(action!='settings') as db:
         if action=='settings':return settings(team,db,args.get('board',''),args.get('thread') or '')
         if action=='profile':update_profile(db,args)
@@ -191,14 +193,29 @@ def handle(team,action,args):
             mid=text(args.get('model'),64)
             models=local(db,'models',{})
             require(mid in models,'Модель не найдена.')
+            team.jobs.access_changed(db,model=mid)
             del models[mid]
             save_local(db,'models',models)
             revoke_grants(store,db,mid)
         else:
             board=board_id(args)
             info=may_edit(db,board)
-            if action=='permission':change_permissions(store,db,board,args)
-            if action=='repo_save':repository(db,board,args)
+            if action=='permission':
+                previous=policy(db,board,args['model'])
+                change_permissions(store,db,board,args)
+                if previous!=policy(db,board,args['model']):team.jobs.access_changed(db,board,args['model'])
+            if action=='repo_save':
+                previous=local(db,'repo:'+board,{})
+                repository(db,board,args)
+                current=local(db,'repo:'+board,{})
+                if any(previous.get(k)!=current.get(k) for k in ('root','paths')):
+                    team.jobs.access_changed(db,board,code=True)
+                for channel in ('cli','mcp'):
+                    if previous.get(channel) and not current.get(channel):
+                        for row in db.execute("""SELECT j.* FROM team_jobs j JOIN team_keys k
+                                ON j.board=k.board AND j.id=k.job WHERE j.board=? AND j.model=?""",(board,channel)).fetchall():
+                            team.jobs.cancel(db,dict(row))
+                            db.execute('DELETE FROM team_keys WHERE board=? AND job=?',(board,row['id']))
             if action=='rules':
                 require(not info or info['role']=='owner','Правила меняет владелец.')
                 new=validate_rules(args)
