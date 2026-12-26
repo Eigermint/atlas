@@ -114,7 +114,15 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
       if(width>=1024&&process.argv[2]) {
         const name=page.locator('#hub-profile strong');
         await name.waitFor();
-        assert.ok(await name.evaluate(n=>n.scrollWidth<=n.clientWidth),'clipped profile at '+width);
+        const metrics=await name.evaluate(n=>{
+          const measure=()=>[n.scrollWidth,n.clientWidth,n.scrollHeight,n.clientHeight];
+          const normal=measure();
+          n.style.fontSize='19px';
+          const large=measure();
+          n.style.removeProperty('font-size');
+          return [normal,large];
+        });
+        for(const [w,box,h,height] of metrics)assert.ok(w<=box&&h<=height,'clipped profile at '+width+' '+JSON.stringify(metrics));
       }
       if(width<=760) {
         const menu=button('Меню рабочего пространства');

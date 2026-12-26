@@ -41,6 +41,7 @@ body.library {
 .hub-name,.hub-copy small,.hub-copy strong,.hub-mini small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #library .hub-rail #hub-profile{margin:0;padding:18px 10px 0;border-radius:0;gap:9px}
 #library #hub-profile .hub-icon{width:16px;height:16px}
+#library #hub-profile strong:not([translate=no]){white-space:normal;overflow-wrap:anywhere;line-height:1.5;overflow:visible}
 .hub-copy{display:grid;min-width:0;flex:1;gap:4px;text-align:left}
 #library .hub-count{margin-left:auto;background:var(--tint);color:var(--accent);font-weight:600;font-size:13px;padding:1px 7px;border-radius:6px}
 .hub-letter,.hub-avatar{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:7px;background:#1f61b8;color:white;font-size:14px;font-weight:600}
