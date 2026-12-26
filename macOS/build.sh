@@ -41,7 +41,12 @@ for resource in "$root"/ui/*.{js,css,png,ttf,LICENSE}; do
 done
 git archive --format=tar HEAD examples workspace | tar -xf - -C "$assets"
 cp "$src/Info.plist" "$bundle/Contents/Info.plist"
+plutil -replace SUFeedURL -string "https://github.com/washka20/atlas/releases/latest/download/atlas-$(uname -m).xml" "$bundle/Contents/Info.plist"
+"$src/sparkle.sh" "$stage/sparkle"
+ditto --noextattr --norsrc "$stage/sparkle/Sparkle.framework" "$bundle/Contents/Frameworks/Sparkle.framework"
 resources="$bundle/Contents/Resources"
+cp "$src/ReleaseNotes.json" "$resources/"
+cp "$stage/sparkle/LICENSE" "$resources/Sparkle.LICENSE"
 mkdir -p "$resources"/{en,ru}.lproj
 cat > "$resources/en.lproj/InfoPlist.strings" <<'EN'
 "CFBundleName" = "Atlas";
@@ -59,7 +64,8 @@ cargo build --locked --release --manifest-path internet/Cargo.toml
 install -m 755 "$CARGO_TARGET_DIR/release/atlas-internet" "$bin/atlas-internet"
 xcrun --sdk macosx swiftc -swift-version 5 -O -module-cache-path "$stage/module-cache" \
     -target "$(uname -m)-apple-macos14.0" -framework AppKit -framework WebKit -framework UserNotifications \
-    "$src/main.swift" -o "$bin/Atlas"
+    -F "$bundle/Contents/Frameworks" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
+    "$src/main.swift" "$src/Updates.swift" -o "$bin/Atlas"
 
 plutil -lint "$bundle/Contents/Info.plist" "$resources"/{en,ru}.lproj/InfoPlist.strings
 find "$bundle/Contents" -type f \( -name '*.dylib' -o -name '*.so' -o -name Python \

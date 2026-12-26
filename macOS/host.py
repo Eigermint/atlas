@@ -142,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
             if 'library' in parse_qs(urlsplit(self.path).query,keep_blank_values=True):
                 styles+=('setup.css',)
                 scripts=('setup-art.js','setup-lesson.js','setup.js','preferences.js','connect.js','team.js')
-            for name in styles+scripts:
+            for name in styles+('updates.css',)+scripts+('updates.js',):
                 if not (self.server.assets/'ui'/name).is_file():continue
                 if name.endswith('.css'):
                     extra.append(f'<link data-atlas-desktop rel="stylesheet" href="/ui/{name}">')

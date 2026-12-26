@@ -45,6 +45,7 @@ private func atlasLink(_ input: URL, origin: URL) -> URL? {
 
 final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var iconVariant = ""
+    private let updates = AtlasUpdates(testing: isTesting)
     private var service: Process?
     private var lifetime: Pipe?
     private var stopping = false
@@ -83,6 +84,8 @@ final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     func applicationDidFinishLaunching(_ notification: Notification) {
         applyIcon("system")
         buildMenu()
+        updates.changed = { [weak self] in self?.publishUpdates() }
+        updates.start()
         newWindow()
         startService()
     }
@@ -216,6 +219,25 @@ final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         windows.forEach { $0.languageChanged() }
     }
 
+    private func publishUpdates() {
+        let state = updates.state(language)
+        windows.forEach { $0.updateState(state) }
+    }
+    func updateAction(_ action: String, from window: AtlasWindow) {
+        if action == "state" {
+            window.updateState(updates.state(language))
+        } else {
+            updates.handle(action)
+        }
+    }
+    @objc private func showUpdates(_ sender: NSMenuItem) {
+        if windows.isEmpty { newWindow() }
+        let target = windows.first { $0.window?.isKeyWindow == true } ?? windows.last
+        target?.showWindow(nil)
+        if sender.tag == 1 { updates.handle("check") }
+        target?.updateState(updates.state(language), open: true)
+    }
+
     private func buildMenu() {
         let bar = NSMenu()
         func submenu(_ title: String) -> NSMenu {
@@ -223,6 +245,10 @@ final class AtlasApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             item.submenu = menu; bar.addItem(item); return menu
         }
         let app = submenu(appName)
+        let check = app.addItem(withTitle: label("Проверить обновления…", "Check for Updates…"), action: #selector(showUpdates(_:)), keyEquivalent: "")
+        check.target = self; check.tag = 1
+        app.addItem(withTitle:label("Что нового", "What’s New"), action:#selector(showUpdates(_:)), keyEquivalent: "").target = self
+        app.addItem(.separator())
         app.addItem(withTitle: label("Скрыть Атлас", "Hide Atlas"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: label("Выйти из Атласа", "Quit Atlas"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = submenu(label("Файл", "File"))
@@ -349,6 +375,7 @@ final class AtlasWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate
         web.configuration.userContentController.add(self, name:"atlasAppearance")
         web.configuration.userContentController.add(self, name:"atlasLanguage")
         web.configuration.userContentController.add(self, name:"atlasNotification")
+        web.configuration.userContentController.add(self, name:"atlasUpdates")
         web.navigationDelegate = self; web.uiDelegate = self; web.allowsBackForwardNavigationGestures = true
         let toolbar = NSToolbar(identifier:"AtlasNavigation")
         toolbar.delegate = self; toolbar.displayMode = .iconOnly; win.toolbar = toolbar
@@ -437,8 +464,25 @@ final class AtlasWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate
         item.image=NSImage(systemSymbolName:cmd.1,accessibilityDescription:cmd.0);item.target=self;item.action=cmd.2;item.autovalidates=false
         return true
     }
+    private var pendingUpdates = false
+    func updateState(_ state: [String: Any], open: Bool = false) {
+        guard currentPage != nil, !web.isLoading else {
+            if open { pendingUpdates = true }
+            return
+        }
+        let present = open || pendingUpdates
+        pendingUpdates = false
+        web.callAsyncJavaScript("""
+        window.dispatchEvent(new CustomEvent('atlas-update', {detail: state}));
+        if (present) window.dispatchEvent(new Event('atlas-update-open'));
+        """, arguments: ["state":state, "present":present], in:nil, in:.page, completionHandler:nil)
+    }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, local(url) else { return }
+        if message.name == "atlasUpdates", let action = message.body as? String {
+            atlas?.updateAction(action, from: self)
+            return
+        }
         if message.name == "atlasNotification", let body = message.body as? [String: String],
            body.count == (body["preview"] == nil ? 2 : 3), let id = body["id"], let project = body["projectID"] {
             atlas?.notify(id: id, projectID: project, preview: body["preview"])
@@ -462,9 +506,13 @@ final class AtlasWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate
         web.configuration.userContentController.removeScriptMessageHandler(forName:"atlasAppearance")
         web.configuration.userContentController.removeScriptMessageHandler(forName:"atlasLanguage")
         web.configuration.userContentController.removeScriptMessageHandler(forName:"atlasNotification")
+        web.configuration.userContentController.removeScriptMessageHandler(forName:"atlasUpdates")
         observations.removeAll();atlas?.closed(self)
     }
-    func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){loading.isHidden=true;updateTools()}
+    func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){
+        loading.isHidden=true;updateTools()
+        atlas?.updateAction("state", from:self)
+    }
     func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){
         if (error as NSError).code != NSURLErrorCancelled {loading.stringValue=label("Не удалось загрузить библиотеку", "Couldn’t load the library");loading.isHidden=false}
     }

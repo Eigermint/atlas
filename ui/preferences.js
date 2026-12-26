@@ -2,7 +2,9 @@
 
 window.atlasPreferences = (() => {
   const tabs = {
-    profile: 'Мой профиль', appearance: 'Вид и управление', helpers: 'Мои помощники', model: 'Добавление модели',
+    profile: 'Мой профиль', appearance: 'Вид и управление',
+    ...(typeof window.webkit?.messageHandlers?.atlasUpdates?.postMessage==='function'?{updates:'Обновления'}:{}),
+    helpers: 'Мои помощники', model: 'Добавление модели',
     access: 'Права на этом Mac', limits: 'Контекст и лимиты', notifications: 'Уведомления и данные',
     internet: 'Через интернет', servers: 'Служба обмена', direct: 'Напрямую между Mac', devices: 'Приглашение и устройства',
     decisions: 'Правила решений', auto: 'Автоучастие в ветке', repository: 'Репозиторий и инструменты'
@@ -242,7 +244,8 @@ window.atlasPreferences = (() => {
       form.append(note(data.room.role==='viewer'?'Для изменения настроек нужен доступ редактора. Обратитесь к владельцу проекта.':'Сначала проверьте доступ к проекту в разделе «Приглашение и устройства».'));
       actions.append(button('Приглашение и устройства',()=>navigate('devices')));return;
     }
-    const screens={profile,appearance,helpers,model:modelForm,access:policy,limits:policy,notifications,internet,servers,direct,devices,decisions,auto,repository};
+    const updates=()=>window.atlasUpdates.preferences(form,actions,pageEvents.signal);
+    const screens={profile,appearance,updates,helpers,model:modelForm,access:policy,limits:policy,notifications,internet,servers,direct,devices,decisions,auto,repository};
     screens[tab]();
   }
   function open(section='profile',id='',details={}){

@@ -49,14 +49,20 @@ MainActor.assumeIsolated { verifyIcons(probeWindow, start: probeWindow.start) }
     ui.mkdir(parents=True)
     for name in ICONS:
         shutil.copyfile(assets / "ui" / name, ui / name)
+    installed = plistlib.loads((assets.parents[1] / "Info.plist").read_bytes())
+    shutil.copyfile(assets.parent / "ReleaseNotes.json", ui.parents[1] / "ReleaseNotes.json")
+    frameworks = assets.parents[1] / "Frameworks"
     info = {"CFBundleIdentifier": "local.atlas.smoke." + uuid.uuid4().hex,
+            "CFBundleShortVersionString": installed["CFBundleShortVersionString"],
+            "CFBundleVersion": installed["CFBundleVersion"],
             "CFBundleExecutable": binary.name, "CFBundlePackageType": "APPL",
             "LSUIElement": True, "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}
     (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5",
                     "-target", platform.machine() + "-apple-macos14.0",
                     "-module-cache-path", os.environ.get("CLANG_MODULE_CACHE_PATH", scratch / "modules"),
-                    main, Path(__file__).with_suffix(".swift"), "-o", binary],
+                    "-F", frameworks, "-framework", "Sparkle", "-Xlinker", "-rpath", "-Xlinker", frameworks,
+                    main, ROOT / "macOS/Updates.swift", Path(__file__).with_suffix(".swift"), "-o", binary],
                    check=True, timeout=150)
     subprocess.run(["codesign", "--sign", "-", "--timestamp=none", bundle], check=True, timeout=30)
     return binary
@@ -145,6 +151,15 @@ def upgrade(contents, scratch, env):
 def smoke(app, dock, check_upgrade):
     contents = app / "Contents"
     assets = contents / "Resources/ROOT"
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    manifest = json.loads((assets.parent / "ReleaseNotes.json").read_bytes())
+    require(info['CFBundleVersion'] == str(manifest['build']) and info['CFBundleShortVersionString'] == manifest['version'],
+            'Release notes and app versions differ')
+    feed = 'https://github.com/washka20/atlas/releases/latest/download/atlas-' + platform.machine() + '.xml'
+    require(info['SUFeedURL'] == feed and info['SUPublicEDKey'] and all(info[k] for k in (
+        'SURequireSignedFeed','SURequireFeedBundleIdentifier','SUVerifyUpdateBeforeExtraction')),
+        'Missing update verification settings')
+    require((contents/'Frameworks/Sparkle.framework/Sparkle').is_file(), 'Updater missing')
     verify = ["codesign", "--verify", "--deep", "--strict", app]
     subprocess.run(verify, check=True, timeout=30)
     with tempfile.TemporaryDirectory(prefix="atlas-smoke-") as tmp:
@@ -171,7 +186,7 @@ def smoke(app, dock, check_upgrade):
                     route = "/ui/" + name
                     require(route.encode() in page and request(origin,route) == (ROOT/"ui"/name).read_bytes(),
                             "Incomplete desktop UI: " + name)
-            for name in ("hub.css","hub.js","team.js","onest.ttf"):
+            for name in ("hub.css","hub.js","team.js","onest.ttf","updates.css","updates.js"):
                 require(request(origin, "/ui/"+name) == (ROOT/"ui"/name).read_bytes(), "Outdated asset: " + name)
             require((assets/"examples/live.html").read_bytes() == (ROOT/"examples/live.html").read_bytes(),
                     "Packaged example differs from source")
@@ -220,7 +235,12 @@ def smoke(app, dock, check_upgrade):
             post("internet_stop")
             require(not post("settings")["internet"]["running"], "Networking helper did not stop")
             if probe:
-                subprocess.run([probe, origin], env=env, cwd=scratch, check=True, timeout=50)
+                try:
+                    subprocess.run([probe, origin], env=env, cwd=scratch, check=True, timeout=60)
+                finally:
+                    registry = Path('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister')
+                    if registry.is_file():
+                        subprocess.run([registry,'-u',probe.parents[2]],timeout=10,check=False)
         for filename in ("library.sqlite3", "library-data.js", "Local/workspace/screens.json"):
             require((state / filename).is_file(), "Missing isolated file: " + filename)
         for directory in ("ArtifactCanvas", "Library/Application Support/AtlasCanvas"):

@@ -104,10 +104,10 @@ func verifyIcons(_ controller: NSWindowController, start: (URL, URL?) -> Void) {
         }
     }
     let resume = """
-    const practice = document.querySelector('#atlasSetup');
-    while (!practice?.open || !practice.querySelector('#intro-note'))
+    let practice;
+    while (!(practice = document.querySelector('#atlasSetup[open] #intro-note')))
         await new Promise(done=>setTimeout(done,30));
-    if (practice.querySelector('#intro-note').value !== 'Resume here') throw Error('Lesson not restored');
+    if (practice.value !== 'Resume here') throw Error('Lesson not restored');
     return true;
     """
     var resumed = false
@@ -130,6 +130,15 @@ func verifyIcons(_ controller: NSWindowController, start: (URL, URL?) -> Void) {
     const matrix = () => new DOMMatrix([camera.k,0,0,camera.k,camera.x,camera.y]);
     while (!world.querySelector('.card .shield') || document.documentElement.classList.contains('atlas-loading'))
         await new Promise(done=>setTimeout(done,30));
+    const state = await new Promise(resolve=>{
+      window.addEventListener('atlas-update', e=>resolve(e.detail), {once:true});
+      window.webkit.messageHandlers.atlasUpdates.postMessage('state');
+    });
+    if(!state.version || !state.notes || state.available || state.automatic) throw Error('Invalid offline update state');
+    window.dispatchEvent(new Event('atlas-update-open'));
+    const changes=document.querySelector('#atlasUpdateDialog[open]');
+    if(!changes?.textContent.includes(state.version)) throw Error('Release notes unavailable');
+    changes.close();
     const tabs = ['chat', 'jobs', 'canvas'];
     for (const key of tabs) {
         document.querySelector('#mode-' + key).click();
@@ -159,6 +168,6 @@ func verifyIcons(_ controller: NSWindowController, start: (URL, URL?) -> Void) {
         }
     }
     waitFor("Native WebKit gesture check timed out") { verified }
-    print("PASS native menu languages, canvas history guard, WebKit pan and anchored pinch")
+    print("PASS native menu languages, offline release notes, canvas history guard, WebKit pan and anchored pinch")
     controller.window?.close()
 }

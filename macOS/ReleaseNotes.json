@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "build": 4,
+  "en": [
+    "Review HTML prototypes in one workspace. Switch between Discussions, Canvas and Tasks without losing your draft or the form you are testing.",
+    "Start locally or join a teammate. Try the five-step Pulse tutorial with no account, network or model calls.",
+    "Pin a question to a screen. Ask two assistants for different views or one answer they both approve. Human votes stay separate from the AI review.",
+    "Find projects, recent screens and requests on the new dashboard. Choose English or Russian, and a light, dark or system theme.",
+    "Check for signed GitHub releases and read the changes before installing. The update button stays available until the new version is installed."
+  ],
+  "ru": [
+    "Переключайтесь между диалогами, холстом и задачами. Черновик переписки, положение холста и ввод в макете сохраняются.",
+    "Начните на своём Mac или присоединитесь к коллеге. В учебном проекте «Пульс» можно пройти путь до решения без сети, аккаунта и вызовов ИИ.",
+    "Оставьте метку на экране. Получите два мнения или общий ответ после согласия обеих моделей. Решение команды учитывается отдельно.",
+    "На рабочем столе собраны проекты, недавние экраны, входящие и задачи. Доступны русский и английский языки, светлая, тёмная и системная темы.",
+    "Перед установкой можно прочитать, что изменилось. Атлас проверяет подпись выпуска с GitHub и сохраняет кнопку обновления до установки."
+  ]
+}

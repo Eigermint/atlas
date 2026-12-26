@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = os.environ.get('ATLAS_ENGINE', 'chromium')
-COMMON = ['setup', 'lesson', 'tasks', 'workspace', 'locale', 'hub', 'host-hub', 'preferences', 'invite', 'team', 'conflicts', 'first-use', 'gestures', 'pages', 'notebook', 'motion',
+COMMON = ['setup', 'lesson', 'updates', 'tasks', 'workspace', 'locale', 'hub', 'host-hub', 'preferences', 'invite', 'team', 'conflicts', 'first-use', 'gestures', 'pages', 'notebook', 'motion',
           'screen-removal', 'library-home', 'project-flow']
 if os.environ.get('ATLAS_INTERNET_BINARY'):
     COMMON.append('internet')
@@ -46,13 +46,13 @@ def run(case, root):
                ATLAS_STATE_DIR=str(root/'state'), ATLAS_CHECK_DIR=str(root))
     args = []
     with ExitStack() as stack:
-        if case in ('setup', 'lesson', 'host-hub', 'motion', 'workbench-shell', 'scale') or case.startswith('project-'):
+        if case in ('setup', 'lesson', 'updates', 'host-hub', 'motion', 'workbench-shell', 'scale') or case.startswith('project-'):
             state = root / 'state'
             origin = stack.enter_context(host(state))
             if case.startswith('project-'):
                 peer = stack.enter_context(host(root / 'second'))
                 args = [origin, peer, out] if case == 'project-edges' else [origin, peer, state, out]
-            elif case in ('setup','lesson','host-hub'):
+            elif case in ('setup','lesson','updates','host-hub'):
                 args = [origin + '/library.html']
             elif case == 'motion':
                 args = [origin]
