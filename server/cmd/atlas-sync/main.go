@@ -51,25 +51,25 @@ func readConfig(dir string) (config, error) {
 	}
 	host, port, err := net.SplitHostPort(c.listen)
 	if err != nil || !validPort(port) {
-		return c, errors.New("ATLAS_LISTEN должен содержать адрес и порт")
+		return c, errors.New("ATLAS_LISTEN must include an address and port")
 	}
 	if raw := os.Getenv("ATLAS_MAX_BYTES"); raw != "" {
 		c.maxBytes, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || c.maxBytes <= 0 {
-			return c, errors.New("ATLAS_MAX_BYTES должен быть положительным числом байт")
+			return c, errors.New("ATLAS_MAX_BYTES must be a positive number of bytes")
 		}
 	}
 	u, err := url.Parse(c.url)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" && u.Path != "/" ||
 		u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || strings.ContainsAny(c.url, "#%\\") ||
 		strings.HasSuffix(u.Host, ":") || u.Port() != "" && !validPort(u.Port()) {
-		return c, errors.New("ATLAS_PUBLIC_URL должен содержать только схему и адрес службы")
+		return c, errors.New("ATLAS_PUBLIC_URL must include only the scheme, host, and optional port")
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && isLocal(host) && isLocal(u.Hostname()) && c.cert == "") {
-		return c, errors.New("нужен HTTPS или локальный HTTP на обратной петле")
+		return c, errors.New("use HTTPS or bind both ends to loopback for local HTTP")
 	}
 	if (c.cert == "") != (c.key == "") {
-		return c, errors.New("ATLAS_TLS_CERT и ATLAS_TLS_KEY задаются вместе")
+		return c, errors.New("set ATLAS_TLS_CERT and ATLAS_TLS_KEY together")
 	}
 	c.url = u.Scheme + "://" + u.Host
 	return c, nil
@@ -87,7 +87,7 @@ func isLocal(host string) bool {
 func healthcheck(c config) error {
 	host, port, err := net.SplitHostPort(c.listen)
 	if err != nil {
-		return fmt.Errorf("адрес службы: %w", err)
+		return fmt.Errorf("parse service address: %w", err)
 	}
 	if host == "" || host == "0.0.0.0" {
 		host = "127.0.0.1"
@@ -100,15 +100,15 @@ func healthcheck(c config) error {
 	if c.cert != "" {
 		pem, err := os.ReadFile(c.cert)
 		if err != nil {
-			return fmt.Errorf("сертификат службы: %w", err)
+			return fmt.Errorf("read service certificate: %w", err)
 		}
 		roots := x509.NewCertPool()
 		if !roots.AppendCertsFromPEM(pem) {
-			return errors.New("не удалось прочитать сертификат службы")
+			return errors.New("could not parse the service certificate")
 		}
 		u, err := url.Parse(c.url)
 		if err != nil {
-			return fmt.Errorf("адрес сертификата: %w", err)
+			return fmt.Errorf("parse certificate host: %w", err)
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: roots, ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}
 		scheme = "https"
@@ -116,12 +116,12 @@ func healthcheck(c config) error {
 	client := http.Client{Timeout: adminTimeout, Transport: transport, CheckRedirect: noRedirect}
 	res, err := client.Get(scheme + "://" + net.JoinHostPort(host, port) + "/health")
 	if err != nil {
-		return fmt.Errorf("запрос готовности: %w", err)
+		return fmt.Errorf("request health status: %w", err)
 	}
 	defer res.Body.Close()
 	var result struct{ OK bool }
 	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&result) != nil || !result.OK {
-		return fmt.Errorf("служба не готова, HTTP %d", res.StatusCode)
+		return fmt.Errorf("service not ready: HTTP %d", res.StatusCode)
 	}
 	return nil
 }
@@ -132,7 +132,7 @@ func serve(ctx context.Context, c config, listener net.Listener) (err error) {
 	if c.cert != "" {
 		certificate, err := tls.LoadX509KeyPair(c.cert, c.key)
 		if err != nil {
-			return errors.Join(fmt.Errorf("загрузка сертификата службы: %w", err), listener.Close())
+			return errors.Join(fmt.Errorf("load service certificate: %w", err), listener.Close())
 		}
 		listener = tls.NewListener(listener, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
 	}
@@ -172,7 +172,7 @@ func serve(ctx context.Context, c config, listener net.Listener) (err error) {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return errors.New("использование: atlas-sync serve | pair | healthcheck | empty | recover")
+		return errors.New("usage: atlas-sync serve | pair | healthcheck | empty | recover")
 	}
 	dir := os.Getenv("ATLAS_DATA_DIR")
 	if dir == "" {
@@ -197,18 +197,18 @@ func run(ctx context.Context, args []string) error {
 		}
 		listener, err := net.Listen("tcp", c.listen)
 		if err != nil {
-			return fmt.Errorf("прослушивание порта: %w", err)
+			return fmt.Errorf("listen on service port: %w", err)
 		}
 		return serve(ctx, c, listener)
 	default:
-		return errors.New("неизвестная команда atlas-sync")
+		return errors.New("unknown atlas-sync command")
 	}
 }
 
-// В прямом режиме закрытие канала родителя останавливает службу даже при аварии приложения.
+// In direct mode, closing the parent pipe stops the service even if the app crashes.
 func watchParent(input io.Reader, stop context.CancelFunc) {
 	if _, err := io.Copy(io.Discard, input); err != nil {
-		log.Printf("Канал приложения закрыт с ошибкой: %v", err)
+		log.Printf("Application pipe closed with an error: %v", err)
 	}
 	stop()
 }

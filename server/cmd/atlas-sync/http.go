@@ -62,7 +62,7 @@ func respond(w http.ResponseWriter, data any, err error) {
 	if err != nil {
 		var failure *apiError
 		if !errors.As(err, &failure) {
-			log.Printf("Ошибка журнала: %v", err)
+			log.Printf("Journal error: %v", err)
 			failure = unavailable
 		}
 		status = failure.status
@@ -74,7 +74,7 @@ func respond(w http.ResponseWriter, data any, err error) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(data); err != nil {
-		log.Printf("Не удалось передать ответ: %v", err)
+		log.Printf("Failed to send response: %v", err)
 	}
 }
 
@@ -185,7 +185,7 @@ func (s *relay) post(w http.ResponseWriter, r *http.Request, in request) {
 }
 
 func (s *relay) execute(in request) (any, error) {
-	// Присоединение к потоку, смена доступа и публикация идут в порядке транзакций.
+	// Stream subscriptions, access changes, and publications follow transaction order.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := operation{request: in, now: s.now(), result: map[string]bool{"ok": true}}

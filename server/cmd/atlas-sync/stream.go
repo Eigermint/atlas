@@ -104,7 +104,7 @@ func (s *relay) stream(w http.ResponseWriter, r *http.Request, hash string) {
 func (s *relay) publish(c *operation) {
 	raw, err := json.Marshal(c.notice)
 	if err != nil {
-		log.Printf("Не удалось подготовить уведомление: %v", err)
+		log.Printf("Failed to prepare notification: %v", err)
 		raw = []byte(`{"type":"changed"}`)
 	}
 	ephemeral := c.notice.Kind == "presence"
@@ -123,7 +123,7 @@ func (s *relay) publish(c *operation) {
 		select {
 		case peer.queue <- raw:
 		default:
-			// Медленный клиент дочитает журнал с последнего подтверждённого номера.
+			// Slow clients can resume reading the journal from their last acknowledged position.
 			if !ephemeral {
 				peer.cancel()
 			}

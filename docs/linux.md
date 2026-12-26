@@ -20,16 +20,21 @@ If installation fails, use `make logs` and the troubleshooting table before atte
 
 ### Platform coverage
 
-GitHub Actions has exercised all four combinations of installation mode and proxy on Ubuntu 24.04 amd64. The tests use an isolated runner, a local certificate for Caddy, and the loopback upstream for external proxy mode. Public DNS, public certificate issuance, a real external proxy, and physical Macs need separate checks. Consult the [workflow history](https://github.com/washka20/atlas/actions) for the exact revision.
+All ten Linux installation jobs passed in [GitHub Actions run 51956927820](https://github.com/washka20/atlas/actions/runs/51956927820) at [revision 06502b5](https://github.com/washka20/atlas/commit/06502b55483d8119739a065e280aa5379941f085). Each job used a clean runner with the required packages already available.
 
-| Distribution | Versions | Docker instructions |
-|---|---|---|
-| Ubuntu Server LTS | **24.04 tested on amd64**. 22.04 and 26.04 are targets | [Ubuntu, APT](https://docs.docker.com/engine/install/ubuntu/) |
-| Debian | 12 and 13 are targets | [Debian, APT](https://docs.docker.com/engine/install/debian/) |
-| Red Hat Enterprise Linux | 9 and 10 are targets | [RHEL, DNF](https://docs.docker.com/engine/install/rhel/) |
-| Fedora Server | 44 and 45 are targets | [Fedora, DNF5](https://docs.docker.com/engine/install/fedora/) |
+| Distribution | Architecture | Docker + Caddy | Docker + external | Native + Caddy | Native + external |
+|---|---|---|---|---|---|
+| [Ubuntu 22.04 LTS](https://docs.docker.com/engine/install/ubuntu/) | amd64 | Untested | Untested | Passed | Untested |
+| Ubuntu 24.04 LTS | amd64 | Passed | Passed | Passed | Passed |
+| Ubuntu 24.04 LTS | arm64 | Passed | Passed | Passed | Passed |
+| Ubuntu 26.04 LTS | amd64 | Untested | Passed | Untested | Untested |
+| [Debian 12 and 13](https://docs.docker.com/engine/install/debian/) | Both | Untested | Untested | Untested | Untested |
+| [RHEL 9 and 10](https://docs.docker.com/engine/install/rhel/) | Both | Untested | Untested | Untested | Untested |
+| [Fedora Server 44 and 45](https://docs.docker.com/engine/install/fedora/) | Both | Untested | Untested | Untested | Untested |
 
-There are separate archives for x86_64 (amd64) and aarch64 (arm64). Cross-compilation alone does not confirm the runtime behavior on arm64. Use the vendor repository for your exact distribution.
+Use the amd64 archive for x86_64 or the arm64 archive for aarch64. Ubuntu 22.04 and 26.04 on arm64 remain untested. Use the package repository for your exact distribution.
+
+The jobs covered installation, pairing, restart, backup, update, rollback, and recovery. Caddy used a local certificate. In external proxy mode, the checks connected directly to the loopback upstream. Public DNS, public certificate issuance, a production reverse proxy, and physical Macs require separate verification.
 
 ## 1. Prepare the host and domain
 
@@ -47,6 +52,8 @@ sudo ss -ltnp '( sport = :80 or sport = :443 or sport = :8417 )'
 2. If TCP ports 80 and 443 are available, use the bundled Caddy. Allow inbound connections to those ports in the host and provider firewalls. Restrict SSH to trusted networks. Caddy requires outbound access to a certificate authority and persistent writable storage. See [automatic HTTPS](https://caddyserver.com/docs/automatic-https).
 3. If either port is in use, identify the listener. For a working reverse proxy, follow section 4. For a different service, use a separate host or plan a coordinated migration. The installer will not stop unrelated services.
 4. Keep 8417 closed to external IPv4 and IPv6 connections. Check for conflicts before using native mode or an external proxy. With bundled Caddy in Compose, the service port stays inside the container network.
+
+**Local test only.** A hostname ending in `.localhost`, such as `atlas.localhost`, restricts the bundled proxy to `127.0.0.1` on TCP ports 80 and 443 in both modes. A service on `127.0.0.2` can use those port numbers independently. A listener on the required address still blocks installation. Other Macs cannot connect to this local test address. Use a routable domain for a shared service.
 
 On Ubuntu with **UFW already enabled**, check the rules, including the actual SSH port. Apply these rules on the machine accepting public web traffic. See the [Ubuntu firewall guide](https://ubuntu.com/server/docs/how-to/security/firewalls/).
 
@@ -300,9 +307,11 @@ After a scheduled reboot, repeat `make status` and the two-way edit check. Manag
 ### Restore on a clean, isolated instance
 
 1. Keep the new machine inaccessible to clients. Leave production DNS untouched. Install the same version for the same domain. For a private test, choose `PROXY=external` and an isolated test proxy. Do not pair a new owner.
-2. Run `make stop`, then `make restore BACKUP=…` with the absolute archive path. Enter the passphrase at the prompt. The installer checks that the target database is empty, decrypts and validates the archive, and checks the version and domain. Before replacing the empty database, recovery invalidates invitations and removes device access except for the owner.
+2. Run `make stop`, then `make restore BACKUP=…` with the absolute archive path. Enter the passphrase at the prompt. The installer rejects an active service, a nonempty destination, a wrong passphrase, a damaged backup, or a mismatch in domain, release version, or storage format. It checks the recovered database in a temporary directory before replacing the empty destination. On success the service stays stopped.
 3. Run `make start` and `make status`. From the trusted owner device, verify project contents and access. Reinvite only current participants.
 4. For a real recovery, stop the old instance, check TLS, then switch clients to the recovered server. Prevent concurrent writes to both instances.
+
+Recovery preserves the owner and the backed-up journal. It removes all other device credentials, clears invitations, pending requests, and leases, and advances the epoch of each project. A member revoked after the backup cannot use the old credentials to reconnect. The archive cannot restore later edits or client decryption keys. See the [relay protocol](https://github.com/washka20/atlas/blob/main/server/PROTOCOL.md) for recovery details.
 
 ### Troubleshooting
 

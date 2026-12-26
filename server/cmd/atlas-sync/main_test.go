@@ -29,7 +29,7 @@ func TestWatchParent(t *testing.T) {
 	select {
 	case <-ctx.Done():
 	case <-time.After(time.Second):
-		t.Fatal("Потеря родителя не остановила службу")
+		t.Fatal("service kept running after the parent process exited")
 	}
 }
 
@@ -68,10 +68,10 @@ func TestConfiguration(t *testing.T) {
 			t.Setenv("ATLAS_MAX_BYTES", test.size)
 			cfg, err := readConfig(dir)
 			if (err == nil) != test.valid {
-				t.Fatalf("Проверка адреса вернула %v", err)
+				t.Fatalf("address validation returned %v", err)
 			}
 			if test.valid && (cfg.listen == "" || cfg.maxBytes <= 0 || strings.HasSuffix(cfg.url, "/")) {
-				t.Fatal("Неверные параметры запуска")
+				t.Fatal("unexpected startup settings")
 			}
 		})
 	}
@@ -81,7 +81,7 @@ func TestConfiguration(t *testing.T) {
 	}
 	for _, args := range [][]string{nil, {"invalid"}, {"serve"}, {"pair"}, {"recover"}} {
 		if err := run(t.Context(), args); err == nil {
-			t.Fatalf("Неожиданный успех %v", args)
+			t.Fatalf("unexpected success for %v", args)
 		}
 	}
 }
@@ -113,19 +113,19 @@ func TestDirectTLS(t *testing.T) {
 	}
 	pair, err := localPair(cfg.dir)
 	if err != nil || pair.URL != cfg.url {
-		t.Fatalf("Проверка внешнего адреса: %v", err)
+		t.Fatalf("validate public address: %v", err)
 	}
 	cfg.url = "https://wrong.example"
 	if err := healthcheck(cfg); err == nil {
-		t.Fatal("Принят сертификат для чужого узла")
+		t.Fatal("accepted certificate for a different host")
 	}
 	cfg.cert = keyFile
 	if err := healthcheck(cfg); err == nil {
-		t.Fatal("Вместо сертификата принят ключ")
+		t.Fatal("accepted a key as a certificate")
 	}
 	f.stop(t)
 	if err := run(t.Context(), []string{"healthcheck"}); err == nil {
-		t.Fatal("Остановленная служба готова")
+		t.Fatal("stopped service reported ready")
 	}
 }
 
@@ -171,7 +171,7 @@ func TestHealthcheckFailsClosed(t *testing.T) {
 			}))
 			defer server.Close()
 			if err := healthcheck(config{listen: server.Listener.Addr().String()}); err == nil {
-				t.Fatal("Некорректный ответ готовности")
+				t.Fatal("invalid health check response")
 			}
 		})
 	}
@@ -203,7 +203,7 @@ func TestHealthyAfterProcessStart(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("Не появился сокет управления")
+			t.Fatal("control socket did not appear")
 		}
 		select {
 		case err := <-done:

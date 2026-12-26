@@ -1,4 +1,4 @@
-"""Установка и сопровождение проверенного комплекта на одном сервере."""
+"""Install and maintain a verified Atlas release on a single server."""
 import fcntl
 import getpass
 import grp
@@ -50,27 +50,27 @@ def sha(path):
 
 def manifest(root):
     path = root / "release.json"
-    require(path.is_file(), "Сначала выполните make linux-release и распакуйте архив своего процессора.")
+    require(path.is_file(), "Run make linux-release first and extract the archive for your CPU architecture.")
     info = json.loads(path.read_text())
-    require(info["arch"] == ARCH, f"Нужен комплект для Linux {ARCH}")
-    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,80}", info["version"]), "Неверная версия")
-    require(info["storage"] == 1, "Несовместимый формат данных")
+    require(info["arch"] == ARCH, f"Use the Linux {ARCH} release")
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,80}", info["version"]), "Invalid version")
+    require(info["storage"] == 1, "Incompatible storage format")
     for name, digest in info["files"].items():
         file = root / name
         require(not Path(name).is_absolute() and ".." not in Path(name).parts
                 and file.resolve() == file and file.is_file() and sha(file) == digest,
-                f"Комплект повреждён. Проверьте {name}")
+                f"Release integrity check failed. Check {name}")
     return info
 
 
 def options(mode, domain, proxy):
-    require(mode in ("docker", "native"), "Выберите MODE=docker или MODE=native")
-    require(proxy in ("caddy", "external"), "Выберите PROXY=caddy или PROXY=external")
+    require(mode in ("docker", "native"), "Choose MODE=docker or MODE=native")
+    require(proxy in ("caddy", "external"), "Choose PROXY=caddy or PROXY=external")
     domain = domain.lower()
     labels = domain.split(".")
     require(len(domain) <= 253 and len(labels) >= 2 and not labels[-1].isdigit()
             and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", s) for s in labels),
-            "Нужен DOMAIN в формате atlas.example.org без схемы, пути и порта")
+            "Set DOMAIN to a hostname such as atlas.example.org without a scheme, path, or port")
     return {"mode": mode, "domain": domain, "proxy": proxy}
 
 
@@ -83,14 +83,14 @@ def ca_file():
     for path in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"):
         if Path(path).is_file():
             return path
-    raise SystemExit("Установите ca-certificates")
+    raise SystemExit("Install ca-certificates")
 
 
 def doctor():
     print(platform.platform(), ARCH, "systemd:", Path("/run/systemd/system").is_dir())
     for name in ("runuser", "useradd", "gpg", "systemctl", "docker"):
-        print(name, shutil.which(name) or "нет")
-    print("Корневые сертификаты", ca_file())
+        print(name, shutil.which(name) or "not found")
+    print("Trusted CA certificates", ca_file())
     run("df", "-h", "/", "/var")
     if shutil.which("timedatectl"):
         subprocess.run(["timedatectl", "status"])
@@ -99,9 +99,9 @@ def doctor():
     if shutil.which("ss"):
         run("ss", "-ltn", "( sport = :80 or sport = :443 or sport = :8417 )")
     if (BUNDLE / "release.json").exists():
-        print("Проверены файлы комплекта", manifest(BUNDLE)["version"])
+        print("Verified release files for version", manifest(BUNDLE)["version"])
     else:
-        print("Исходники. Для установки соберите комплект командой make linux-release.")
+        print("Source checkout. Run make linux-release to build the installation archives.")
 
 
 def caddy_address(domain):
@@ -113,26 +113,26 @@ def check_port(address, port):
         try:
             sock.bind((address, port))
         except OSError as exc:
-            hint = " Для существующего прокси используйте PROXY=external." if port != 8417 else ""
-            raise SystemExit(f"Порт {port} недоступен. {exc}.{hint}")
+            hint = " For an existing proxy, use PROXY=external." if port != 8417 else ""
+            raise SystemExit(f"Port {port} is unavailable. {exc}.{hint}")
 
 
 def preflight(cfg, fresh):
     for name in ("gpg", "useradd", "runuser"):
-        require(shutil.which(name), f"Отсутствует {name}")
+        require(shutil.which(name), f"Missing command: {name}")
     ca_file()
     if cfg["mode"] == "docker":
         engine = output("docker", "version", "--format", "{{.Server.Version}}")
         compose = output("docker", "compose", "version", "--short").lstrip("v")
-        require(int(engine.split(".")[0]) >= 28, "Нужен Docker Engine 28 или новее")
-        require(tuple(map(int, compose.split(".")[:2])) >= (2, 20), "Нужен Docker Compose 2.20+")
+        require(int(engine.split(".")[0]) >= 28, "Docker Engine 28 or later is required")
+        require(tuple(map(int, compose.split(".")[:2])) >= (2, 20), "Docker Compose 2.20 or later is required")
         if fresh:
             matched = output("docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=atlas-sync")
             volumes = output("docker", "volume", "ls", "-q").splitlines()
             require(not matched and not ({"atlas-sync_packets", "atlas-sync_certificates"} & set(volumes)),
-                    "Уже существует проект или том Docker atlas-sync")
+                    "An atlas-sync Docker project or volume already exists")
     else:
-        require(Path("/run/systemd/system").is_dir(), "Для MODE=native нужен запущенный systemd")
+        require(Path("/run/systemd/system").is_dir(), "MODE=native requires a running systemd instance")
     if not fresh:
         return
     if cfg["proxy"] == "caddy":
@@ -141,28 +141,28 @@ def preflight(cfg, fresh):
     if cfg["mode"] == "native" or cfg["proxy"] == "external":
         check_port("127.0.0.1", 8417)
     for unit in units(cfg):
-        require(not os.path.lexists(UNITS / unit), f"Уже существует {unit}")
+        require(not os.path.lexists(UNITS / unit), f"{unit} already exists")
         if cfg["mode"] == "native":
             state = subprocess.run(["systemctl", "show", "-p", "LoadState", "--value", unit],
                                    stdout=subprocess.PIPE, text=True)
-            require(state.stdout.strip() == "not-found", f"Служба {unit} уже существует или недоступна")
+            require(state.stdout.strip() == "not-found", f"Service {unit} already exists or is unavailable")
         for lookup in (pwd.getpwnam, grp.getgrnam):
             try:
                 lookup(unit.removesuffix(".service"))
             except KeyError:
                 continue
-            raise SystemExit(f"Для {unit} нужна отдельная системная учётная запись и группа")
+            raise SystemExit(f"{unit} requires a dedicated system user and group")
 
 
 def identity(user):
     account = pwd.getpwnam(user)
-    require(account.pw_uid > 0 and account.pw_gid > 0, "Служба не должна иметь права root")
+    require(account.pw_uid > 0 and account.pw_gid > 0, "The service must run without root privileges")
     return account.pw_uid, account.pw_gid
 
 
 def configure(cfg):
     require(not os.path.lexists(APP) and not os.path.lexists(STATE),
-            "Каталог уже занят. Проверьте /opt/atlas-sync и /var/lib/atlas-sync до установки.")
+            "An installation directory already exists. Check /opt/atlas-sync and /var/lib/atlas-sync before installing.")
     APP.mkdir(mode=0o755)
     STATE.mkdir(mode=0o711)
     runtime = [f"ATLAS_DOMAIN={cfg['domain']}", f"ATLAS_PUBLIC_URL=https://{cfg['domain']}",
@@ -209,9 +209,9 @@ def stage(cfg):
                 shutil.copyfile(BUNDLE / name, dest)
                 dest.chmod(0o755 if name.startswith("bin/") else 0o644)
             (release / "image.env").write_text(f"ATLAS_TAG={tag}\n")
-            require(manifest(release) == info, "Файлы изменились во время установки")
+            require(manifest(release) == info, "Release files changed during installation")
             release.rename(target)
-    require(manifest(target) == info, "Установленный комплект повреждён")
+    require(manifest(target) == info, "The installed release is damaged")
     if cfg["mode"] == "docker":
         run(*compose(cfg, "build", root=target))
     return target
@@ -247,7 +247,7 @@ def service(cfg, action):
                 if not os.path.lexists(path):
                     shutil.copyfile(expected, path)
                 require(not path.is_symlink() and sha(path) == sha(expected),
-                        f"Изменена служба {unit}. Сопоставьте её с файлом из комплекта.")
+                        f"Service {unit} has been modified. Compare it with the unit file in the release.")
             run("systemctl", "daemon-reload")
             run("systemctl", "enable", "--now", *units(cfg))
             for _ in range(40):
@@ -255,7 +255,7 @@ def service(cfg, action):
                 if subprocess.run(native_command(cfg, "healthcheck"), stderr=subprocess.DEVNULL).returncode == 0:
                     check_units(cfg)
                     return
-            raise SystemExit("Нет ответа /health. Проверьте make logs")
+            raise SystemExit("No response from /health. Check make logs")
     elif action == "stop":
         if docker:
             run(*compose(cfg, "stop"))
@@ -291,12 +291,12 @@ def stopped(cfg):
 
 def password(confirm=False):
     if sys.stdin.isatty():
-        value = getpass.getpass("Пароль резервной копии: ")
+        value = getpass.getpass("Backup passphrase: ")
         if confirm:
-            require(value == getpass.getpass("Повторите пароль: "), "Пароли не совпали")
+            require(value == getpass.getpass("Repeat passphrase: "), "Passphrases do not match")
     else:
         value = sys.stdin.readline().rstrip("\r\n")
-    require(len(value) >= 12, "Нужен пароль из 12 и более символов")
+    require(len(value) >= 12, "Use a passphrase of at least 12 characters")
     return (value + "\n").encode()
 
 
@@ -310,7 +310,7 @@ def gpg(home, secret, source, target, decrypt=False):
 def backup(folder, secret):
     info = manifest(CURRENT.resolve())
     require((DATA / "atlas.db").is_file() and not (DATA / "atlas.db").is_symlink(),
-            "Установленная база не найдена")
+            "Installed database not found")
     backups = STATE / "backups"
     backups.mkdir(mode=0o700, exist_ok=True)
     metadata = {**json.loads(SETTINGS.read_text()), "storage": info["storage"], "version": info["version"]}
@@ -326,8 +326,8 @@ def backup(folder, secret):
 
 
 def restore(cfg, archive):
-    require(archive.is_absolute() and archive.is_file(), "Укажите BACKUP=/полный/путь/к/архиву")
-    require(stopped(cfg), "Выполните make stop на чистом изолированном сервере")
+    require(archive.is_absolute() and archive.is_file(), "Set BACKUP=/absolute/path/to/archive")
+    require(stopped(cfg), "Run make stop on a clean, isolated instance")
     run(*native_command(cfg, "empty"))
     info = manifest(CURRENT.resolve())
     with tempfile.TemporaryDirectory(dir=STATE) as private, tempfile.TemporaryDirectory(dir=DATA) as stage_dir:
@@ -337,10 +337,10 @@ def restore(cfg, archive):
             members = src.getmembers()
             require([m.name for m in members] == ["metadata.json", "atlas.db"]
                     and all(m.isfile() for m in members) and members[0].size < 4096,
-                    "Повреждённая структура копии")
+                    "Invalid backup structure")
             meta = json.load(src.extractfile(members[0]))
             require(meta["domain"] == cfg["domain"] and meta["storage"] == info["storage"]
-                    and meta["version"] == info["version"], "Нужны те же домен, версия и формат данных")
+                    and meta["version"] == info["version"], "The domain, version, and storage format must match the backup")
             db = stage_dir / "atlas.db"
             with src.extractfile(members[1]) as source, db.open("xb") as target:
                 shutil.copyfileobj(source, target)
@@ -348,19 +348,19 @@ def restore(cfg, archive):
         for path in (db, stage_dir):
             os.chown(path, *identity(SERVICE))
         run(*native_command(cfg, "recover", stage_dir))
-        require(stopped(cfg), "Служба запущена во время восстановления")
+        require(stopped(cfg), "The service started during recovery")
         db.replace(DATA / "atlas.db")
-    print("Копия восстановлена. После make start заново подтвердите устройства участников.")
+    print("Backup restored. Run make start, then confirm participant devices again.")
 
 
 def change_version(cfg, target):
     current = CURRENT.resolve()
-    require(manifest(target)["storage"] == manifest(current)["storage"], "Несовместимый формат данных")
-    require(current != target, "Эта версия уже установлена")
+    require(manifest(target)["storage"] == manifest(current)["storage"], "Incompatible storage format")
+    require(current != target, "This version is already installed")
     if cfg["mode"] == "native":
         for unit in units(cfg):
             require(sha(UNITS / unit) == sha(target / "deploy" / unit),
-                    f"Изменён файл {unit}. Сопоставьте параметры службы до обновления.")
+                    f"Unit file {unit} has changed. Compare the service settings before updating.")
     was_stopped = stopped(cfg)
     secret = password(confirm=True)
     if not was_stopped:
@@ -387,7 +387,7 @@ def admin(action, mode, domain, proxy, version, archive):
         cfg = options(mode or "docker", domain, proxy or "caddy")
         if not fresh:
             require(json.loads(SETTINGS.read_text()) == cfg,
-                    "Другие параметры установки. Миграция автоматически не выполняется.")
+                    "The installation settings differ. Migration is not automatic.")
         manifest(BUNDLE)
         preflight(cfg, fresh)
         if fresh:
@@ -395,10 +395,10 @@ def admin(action, mode, domain, proxy, version, archive):
         if not CURRENT.exists():
             link(CURRENT, stage(cfg))
         require(sha(CURRENT / "release.json") == sha(BUNDLE / "release.json"),
-                "Уже установлен другой комплект. Используйте make update VERSION=…")
+                "A different release is already installed. Use make update VERSION=…")
         service(cfg, "start")
         return
-    require(not fresh and CURRENT.is_dir(), "Сначала выполните make install")
+    require(not fresh and CURRENT.is_dir(), "Run make install first")
     cfg = options(**json.loads(SETTINGS.read_text()))
     if action == "restore":
         restore(cfg, Path(archive))
@@ -415,12 +415,12 @@ def admin(action, mode, domain, proxy, version, archive):
                 service(cfg, "start")
     elif action == "update":
         require(version and version == manifest(BUNDLE)["version"],
-                "Запустите make update VERSION=… из проверенного комплекта той же версии")
-        require(version != manifest(CURRENT.resolve())["version"], "Эта версия уже установлена")
+                "Run make update VERSION=… from the verified release matching that version")
+        require(version != manifest(CURRENT.resolve())["version"], "This version is already installed")
         preflight(cfg, False)
         change_version(cfg, stage(cfg))
     elif action == "rollback":
-        require(PREVIOUS.exists(), "Нет предыдущей версии")
+        require(PREVIOUS.exists(), "No previous version is available")
         change_version(cfg, PREVIOUS.resolve())
     elif action == "restart":
         service(cfg, "stop")
@@ -428,11 +428,11 @@ def admin(action, mode, domain, proxy, version, archive):
     elif action in ("stop", "start", "status", "logs", "pair"):
         service(cfg, action)
     else:
-        raise SystemExit("Неизвестная команда. Выполните make help")
+        raise SystemExit("Unknown command. Run make help")
 
 
 def main():
-    require(sys.platform == "linux" and ARCH, "Поддерживаются Linux amd64 и arm64")
+    require(sys.platform == "linux" and ARCH, "Supported platforms are Linux amd64 and arm64")
     action = sys.argv[1]
     if action == "doctor":
         doctor()
@@ -453,4 +453,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.CalledProcessError) as error:
-        sys.exit(f"Операция прервана. {error}")
+        sys.exit(f"Operation stopped. {error}")

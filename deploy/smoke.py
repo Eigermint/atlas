@@ -1,4 +1,4 @@
-"""Проверка комплекта на одноразовой машине GitHub Actions с чистой Linux."""
+"""Verify the release on a disposable GitHub-hosted Linux runner."""
 import base64
 import http.client
 import json
@@ -37,7 +37,7 @@ def make(folder, *args, fail=False, capture=False, password=""):
     proc = subprocess.run(["make", "--no-print-directory", *args], cwd=folder, text=True,
                           input=password, stdout=subprocess.PIPE if capture else None,
                           env={k: v for k, v in os.environ.items() if not k.startswith("MAKE")})
-    check((proc.returncode != 0) == fail, f"Неверный результат make {args[0]} ({proc.returncode})")
+    check((proc.returncode != 0) == fail, f"Unexpected result from make {args[0]} (exit code {proc.returncode})")
     return proc.stdout
 
 
@@ -54,7 +54,7 @@ def request(token, method, data, expected=(200,)):
             "Host": DOMAIN, "Content-Type": "application/json", "Authorization": "Bearer " + token,
         })
         result = conn.getresponse()
-        check(result.status in expected, f"HTTP {result.status} для /v1/{method}")
+        check(result.status in expected, f"HTTP {result.status} for /v1/{method}")
         return json.load(result)
     finally:
         conn.close()
@@ -64,8 +64,8 @@ def check_local_ports(bundle):
     admin = runpy.run_path(str(bundle / "deploy/admin.py"))
     local = admin["caddy_address"](DOMAIN)
     public = admin["caddy_address"]("atlas.example.org")
-    check(local == "127.0.0.1" and public == "", "Неверная область публикации Caddy")
-    # На раннере может работать другая служба на 127.0.0.2:443.
+    check(local == "127.0.0.1" and public == "", "Unexpected Caddy bind address")
+    # Another service on the runner may already be listening on 127.0.0.2:443.
     for address in ("127.0.0.2", local):
         with socket.socket() as listener:
             listener.bind((address, 0))
@@ -76,9 +76,9 @@ def check_local_ports(bundle):
             try:
                 admin["check_port"](public if address != local else local, port)
             except SystemExit as error:
-                check(isinstance(error.__context__, OSError), "Неожиданный отказ установки")
+                check(isinstance(error.__context__, OSError), "Unexpected installation failure")
             else:
-                raise SystemExit("Установщик пропустил занятый порт")
+                raise SystemExit("The installer missed a port conflict")
 
 
 def smoke(temp):
@@ -102,26 +102,26 @@ def smoke(temp):
                 break
             time.sleep(0.5)
         listings = command("ss", "-ltn", "sport = :8417", stdout=subprocess.PIPE).stdout.splitlines()[1:]
-        check(all(row.split()[3] == "127.0.0.1:8417" for row in listings), "Открыт порт службы")
+        check(all(row.split()[3] == "127.0.0.1:8417" for row in listings), "The service port is exposed outside loopback")
         if PROXY == "caddy" and MODE == "native":
             listeners = command("ss", "-Hltn", "( sport = :80 or sport = :443 )",
                                 stdout=subprocess.PIPE).stdout.splitlines()
             check({"127.0.0.1:80", "127.0.0.1:443"} <= {row.split()[3] for row in listeners},
-                  "Локальный Caddy должен слушать только обратную петлю")
+                  "Local Caddy must listen only on loopback")
         if MODE == "docker":
             port = command("sudo", "docker", "ps", "--filter", "label=com.docker.compose.service=sync",
                            "--format", "{{.Ports}}", stdout=subprocess.PIPE).stdout.strip()
             check(port == ("127.0.0.1:8417->8417/tcp" if PROXY == "external" else ""),
-                  "Публикация порта не совпала с режимом прокси")
+                  "Published port does not match the proxy mode")
             if PROXY == "caddy":
                 ports = command("sudo", "docker", "ps", "--filter", "label=com.docker.compose.service=caddy",
                                 "--format", "{{.Ports}}", stdout=subprocess.PIPE).stdout.strip()
                 check(set(ports.split(", ")) == {"127.0.0.1:80->80/tcp", "127.0.0.1:443->443/tcp"},
-                      "Локальный Caddy опубликован за пределами обратной петли")
+                      "Local Caddy is exposed outside loopback")
         user, guest, device, member = [secrets.token_hex(32) for _ in range(4)]
         project = {"project": secrets.token_hex(16)}
         pair = json.loads(make(bundle, "pair", capture=True))
-        check(pair["url"] == "https://" + DOMAIN and pair["expires"] > time.time(), "Неверная привязка")
+        check(pair["url"] == "https://" + DOMAIN and pair["expires"] > time.time(), "Invalid pairing response")
         request(user, "pair", {"device": device, "code": pair["code"]})
         request(guest, "pair", {"device": member, "code": pair["code"]}, (403,))
         request(user, "create", project)
@@ -135,7 +135,7 @@ def smoke(temp):
         make(bundle, "restart")
         make(bundle, "pair", fail=True, capture=True)
         check(request(guest, "pull", dict(project, after=0))["events"][0]["body"] == packet,
-              "После перезапуска не вернулся исходный пакет")
+              "Could not retrieve the original packet after restart")
         password = secrets.token_hex(32) + "\n"
         result = make(bundle, "backup", capture=True, password=password)
         archive = next(line for line in result.splitlines() if line.startswith(str(STATE / "backups/")))
@@ -151,7 +151,7 @@ def smoke(temp):
         request(guest, "status", project, (403,))
         make(bundle, "stop")
         make(bundle, "restore", "BACKUP=" + archive, fail=True, password=password)
-        # Отдельно сохраняем искусственную базу до инициализации чистого экземпляра.
+        # Preserve the synthetic database before initializing an empty instance.
         command("sudo", "mv", STATE / "data/atlas.db", STATE / "before-restore.db")
         make(bundle, "start")
         make(bundle, "stop")
@@ -160,11 +160,11 @@ def smoke(temp):
         make(bundle, "start")
         make(bundle, "status")
         check(request(user, "pull", dict(project, after=0))["events"][0]["body"] == packet,
-              "После восстановления не вернулся исходный пакет")
+              "Could not retrieve the original packet after recovery")
         request(guest, "status", project, (401, 403))
         logs = make(bundle, "logs", capture=True)
         check(not any(value in logs for value in (pair["code"], user, guest, packet)),
-              "Журнал содержит данные участника")
+              "Logs contain participant data")
     finally:
         make(bundle, "stop")
 
@@ -172,8 +172,8 @@ def smoke(temp):
 if __name__ == "__main__":
     check(os.environ.get("GITHUB_ACTIONS") == "true" and
           os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and platform.system() == "Linux",
-          "Только для одноразового сервера GitHub Actions")
-    check(MODE in ("native", "docker") and PROXY in ("caddy", "external"), "Неверный режим")
-    check(not STATE.exists() and not Path("/opt/atlas-sync").exists(), "Служба уже установлена")
+          "This check requires a disposable GitHub-hosted runner")
+    check(MODE in ("native", "docker") and PROXY in ("caddy", "external"), "Invalid mode")
+    check(not STATE.exists() and not Path("/opt/atlas-sync").exists(), "The service is already installed")
     with tempfile.TemporaryDirectory() as work:
         smoke(Path(work))

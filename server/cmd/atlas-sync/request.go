@@ -29,22 +29,22 @@ type apiError struct {
 func (e *apiError) Error() string { return e.Message }
 
 var (
-	invalid      = &apiError{400, "invalid_request", "Проверьте поля запроса."}
-	unauthorized = &apiError{401, "unauthorized", "Устройство не авторизовано."}
-	forbidden    = &apiError{403, "forbidden", "Доступ закрыт."}
-	invalidCode  = &apiError{403, "invalid_code", "Код привязки недействителен."}
-	missing      = &apiError{404, "not_found", "Такого адреса нет."}
-	wrongMethod  = &apiError{405, "method_not_allowed", "Метод запроса не поддерживается."}
-	conflict     = &apiError{409, "conflict", "Состояние изменилось. Обновите данные проекта."}
-	wrongEpoch   = &apiError{409, "epoch", "Нужно обновить ключи проекта."}
-	wrongLease   = &apiError{409, "lease", "Нет действующей брони на эту цель."}
-	needSnapshot = &apiError{409, "snapshot_pending", "Ожидается первый снимок от владельца."}
-	tooLarge     = &apiError{413, "too_large", "Пакет превышает лимит."}
-	wrongType    = &apiError{415, "unsupported_media_type", "Отправьте объект JSON."}
-	wrongHost    = &apiError{421, "wrong_host", "Проверьте адрес службы."}
-	limited      = &apiError{429, "rate_limited", "Слишком много запросов. Повторите позже."}
-	unavailable  = &apiError{503, "unavailable", "Служба временно недоступна."}
-	storageFull  = &apiError{507, "storage_full", "Журнал заполнен. Обратитесь к владельцу службы."}
+	invalid      = &apiError{400, "invalid_request", "Check the request fields."}
+	unauthorized = &apiError{401, "unauthorized", "This device is not authorized."}
+	forbidden    = &apiError{403, "forbidden", "Access denied."}
+	invalidCode  = &apiError{403, "invalid_code", "The pairing code is invalid."}
+	missing      = &apiError{404, "not_found", "Endpoint not found."}
+	wrongMethod  = &apiError{405, "method_not_allowed", "This request method is not supported."}
+	conflict     = &apiError{409, "conflict", "The project state has changed. Refresh the project."}
+	wrongEpoch   = &apiError{409, "epoch", "Update the project keys."}
+	wrongLease   = &apiError{409, "lease", "There is no active lease for this target."}
+	needSnapshot = &apiError{409, "snapshot_pending", "Waiting for the first snapshot from the owner."}
+	tooLarge     = &apiError{413, "too_large", "The packet exceeds the size limit."}
+	wrongType    = &apiError{415, "unsupported_media_type", "Send a JSON object."}
+	wrongHost    = &apiError{421, "wrong_host", "Check the service address."}
+	limited      = &apiError{429, "rate_limited", "Too many requests. Try again later."}
+	unavailable  = &apiError{503, "unavailable", "The service is temporarily unavailable."}
+	storageFull  = &apiError{507, "storage_full", "The journal is full. Contact the service owner."}
 )
 
 type request struct {

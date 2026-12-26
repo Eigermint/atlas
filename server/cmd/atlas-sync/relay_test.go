@@ -57,7 +57,7 @@ func TestTwoDevices(t *testing.T) {
 	f.stop(t)
 	f = startFixture(t, f.cfg.dir)
 	if got := f.post(t, admin, "push", snapshot, 200)["seq"]; got != float64(2) {
-		t.Fatalf("Повтор создал ещё одно событие, seq=%v", got)
+		t.Fatalf("retry created a duplicate event, seq=%v", got)
 	}
 	result := f.post(t, guest, "pull", object{"project": board, "after": 0}, 200)
 	events := result["events"].([]any)
@@ -71,7 +71,7 @@ func TestTwoDevices(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	if _, _, err := stream.Read(ctx); err == nil || ctx.Err() != nil {
-		t.Fatalf("Ожидалось закрытие канала, получено %v", err)
+		t.Fatalf("expected the stream to close, got %v", err)
 	}
 	if got := f.post(t, admin, "status", project, 200)["epoch"]; got != float64(2) {
 		t.Fatalf("epoch %v", got)
@@ -129,7 +129,7 @@ func (f *fixture) stop(t *testing.T) {
 			t.Fatal(err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("Служба не остановилась")
+		t.Fatal("service failed to stop")
 	}
 }
 
@@ -140,7 +140,7 @@ func (f *fixture) register(t *testing.T) {
 		t.Fatal(err)
 	}
 	if pair.URL != f.cfg.url || len(pair.Code) != 64 || pair.Expires <= time.Now().Unix() {
-		t.Fatal("Неверное приглашение владельца")
+		t.Fatal("invalid owner pairing code")
 	}
 	credentials := object{"code": pair.Code, "device": ownerKey}
 	f.post(t, admin, "pair", credentials, 200)
@@ -188,7 +188,7 @@ func (f *fixture) post(t *testing.T, token, action string, data object, status i
 		t.Fatal(err)
 	}
 	if response.StatusCode != status || status >= 400 && (result["error"] == nil || result["message"] == nil) {
-		t.Fatalf("%s, ожидалось %d, получено %d %.240s", action, status, response.StatusCode, raw)
+		t.Fatalf("%s: expected %d, got %d %.240s", action, status, response.StatusCode, raw)
 	}
 	return result
 }
@@ -211,7 +211,7 @@ func readMessage(t *testing.T, conn *websocket.Conn) object {
 	defer cancel()
 	kind, raw, err := conn.Read(ctx)
 	if err != nil || kind != websocket.MessageText {
-		t.Fatalf("Чтение потока, %v", err)
+		t.Fatalf("read stream: %v", err)
 	}
 	var message object
 	if err = json.Unmarshal(raw, &message); err != nil {

@@ -1,4 +1,4 @@
-"""Сформировать архивы Linux только из явно перечисленных файлов."""
+"""Build Linux archives from an explicit list of files."""
 import gzip
 import hashlib
 import json
@@ -35,7 +35,7 @@ def download_caddy(dest, arch):
                     "-fsSL", "--retry", "3", "--max-time", "180", "-o", archive, url],
                    check=True)
     if hashlib.sha512(archive.read_bytes()).hexdigest() != CADDY_SHA512[arch]:
-        raise SystemExit(f"Неверная контрольная сумма {filename}")
+        raise SystemExit(f"Checksum mismatch for {filename}")
     with tarfile.open(archive, "r:gz") as src:
         for member, path in (("caddy", "bin/caddy"), ("LICENSE", "Caddy-LICENSE")):
             with src.extractfile(member) as source, (dest / path).open("wb") as target:
@@ -73,7 +73,7 @@ def anonymize(info):
 def main():
     version = os.getenv("VERSION", "0.1.0")
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,80}", version):
-        raise SystemExit("Некорректная версия")
+        raise SystemExit("Invalid version")
     DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DIST) as temp:
         tmp = Path(temp)

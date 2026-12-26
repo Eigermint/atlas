@@ -71,7 +71,7 @@ func (c *operation) reserve() error {
 func (c *operation) duplicate(events *bolt.Bucket, seq []byte) error {
 	var event notification
 	if err := json.Unmarshal(events.Get(seq), &event); err != nil {
-		return fmt.Errorf("чтение прежней операции: %w", err)
+		return fmt.Errorf("read previous operation: %w", err)
 	}
 	if event.Op != c.op || event.Device != c.actor || event.Body != c.body {
 		return conflict
@@ -86,7 +86,7 @@ func (c *operation) duplicate(events *bolt.Bucket, seq []byte) error {
 func (c *operation) push(maxBytes int64) error {
 	events := c.bucket.Bucket(eventsBucket)
 	ops := c.bucket.Bucket(opsBucket)
-	// Потерянное подтверждение можно получить и после истечения брони.
+	// Retries can recover a lost acknowledgement even after the lease expires.
 	if previous := ops.Get([]byte(c.op)); previous != nil {
 		return c.duplicate(events, previous)
 	}
@@ -104,19 +104,19 @@ func (c *operation) push(maxBytes int64) error {
 	}
 	seq, err := events.NextSequence()
 	if err != nil {
-		return fmt.Errorf("выделение номера события: %w", err)
+		return fmt.Errorf("allocate event sequence number: %w", err)
 	}
 	event := notification{Seq: seq, Device: c.actor, Epoch: c.epoch, Op: c.op, Body: c.body}
 	raw, err := json.Marshal(event)
 	if err != nil {
-		return fmt.Errorf("подготовка события: %w", err)
+		return fmt.Errorf("encode event: %w", err)
 	}
 	key := binary.BigEndian.AppendUint64(nil, seq)
 	if err = events.Put(key, raw); err != nil {
-		return fmt.Errorf("сохранение события: %w", err)
+		return fmt.Errorf("save event: %w", err)
 	}
 	if err = ops.Put([]byte(c.op), key); err != nil {
-		return fmt.Errorf("сохранение номера операции: %w", err)
+		return fmt.Errorf("save operation sequence number: %w", err)
 	}
 	c.result = map[string]uint64{"seq": seq}
 	c.notice.Kind = "changed"
@@ -144,14 +144,14 @@ func (c *operation) pull() error {
 				break
 			}
 			if len(k) != seqSize || binary.BigEndian.Uint64(k) != after+1 || !json.Valid(v) {
-				return errors.New("повреждена последовательность журнала")
+				return errors.New("corrupt journal sequence")
 			}
 			batch = append(batch, bytes.Clone(v))
 			size += len(v)
 			after++
 		}
 		if len(batch) == 0 {
-			return errors.New("в журнале отсутствует событие")
+			return errors.New("missing journal event")
 		}
 	}
 	c.result = map[string]any{"events": batch, "latest": latest}

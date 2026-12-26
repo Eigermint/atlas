@@ -3,16 +3,16 @@ operations := doctor install status pair logs restart stop start backup update r
 
 help:
 	@printf '%s\n' \
-		'make doctor                    Система, порты и готовность к установке' \
+		'make doctor                    Check the host, ports, and prerequisites' \
 		'make install MODE=docker DOMAIN=atlas.example.org [PROXY=external]' \
 		'make install MODE=native DOMAIN=atlas.example.org [PROXY=external]' \
-		'make status | logs | pair      Состояние, журнал, код владельца' \
-		'make restart | stop | start    Управление службой' \
-		'make backup                    Зашифрованная копия с краткой остановкой' \
-		'make update VERSION=…          Из нового проверенного комплекта' \
-		'make rollback                  Вернуть предыдущую версию' \
-		'make restore BACKUP=/…         На чистом остановленном экземпляре'
-	@if test -d server; then printf '%s\n' 'make linux-release VERSION=…   Архивы для amd64 и arm64'; fi
+		'make status | logs | pair      Inspect status, read logs, or issue a pairing code' \
+		'make restart | stop | start    Control the service' \
+		'make backup                    Pause briefly to create an encrypted backup' \
+		'make update VERSION=…          Run from the new verified release' \
+		'make rollback                  Switch back to the previous version' \
+		'make restore BACKUP=/…         Restore on a clean, stopped instance'
+	@if test -d server; then printf '%s\n' 'make linux-release VERSION=…   Build amd64 and arm64 archives'; fi
 
 $(operations):
 	@python3 -I deploy/admin.py $@

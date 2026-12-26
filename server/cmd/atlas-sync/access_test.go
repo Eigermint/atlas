@@ -31,7 +31,7 @@ func TestMembershipAndIsolation(t *testing.T) {
 	f.register(t)
 	f.post(t, otherToken, "pair", object{"device": otherKey, "code": old.Code}, 403)
 	if _, err = localPair(f.cfg.dir); err == nil {
-		t.Fatal("Повторная выдача кода после привязки")
+		t.Fatal("issued another code after pairing")
 	}
 	if me := f.post(t, admin, "me", object{}, 200); me["device"] != ownerKey || me["owner"] != true {
 		t.Fatal(me)
@@ -112,7 +112,7 @@ func TestJoinRace(t *testing.T) {
 	close(ready)
 	a, b := <-results, <-results
 	if min(a, b) != 200 || max(a, b) != 403 {
-		t.Fatalf("Результаты двух заявок: %d и %d", a, b)
+		t.Fatalf("join request results: %d and %d", a, b)
 	}
 	status := f.post(t, admin, "status", object{"project": board}, 200)
 	if status["pending"] != guestKey && status["pending"] != otherKey {
@@ -179,7 +179,7 @@ func TestExpirationsAndQuota(t *testing.T) {
 	run := func(in request, expected error) {
 		t.Helper()
 		if _, err := s.execute(in); !errors.Is(err, expected) {
-			t.Fatalf("%s, получено %v, ожидалось %v", in.action, err, expected)
+			t.Fatalf("%s: got %v, want %v", in.action, err, expected)
 		}
 	}
 	issue := func() string {
@@ -234,11 +234,11 @@ func TestExpirationsAndQuota(t *testing.T) {
 		}
 	}
 	if err := s.admit(digest(otherToken), "/v1/join"); !errors.Is(err, limited) {
-		t.Fatal("Нет ограничения частоты")
+		t.Fatal("requests exceeded the rate limit without rejection")
 	}
 	for i := range 210 {
 		if err := s.admit(key, "/v1/status"); err != nil {
-			t.Fatal(fmt.Errorf("статус %d: %w", i, err))
+			t.Fatal(fmt.Errorf("status request %d: %w", i, err))
 		}
 	}
 	clock = clock.Add(time.Second)

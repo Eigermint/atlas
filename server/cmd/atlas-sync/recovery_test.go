@@ -18,7 +18,7 @@ func TestRecoverIsOfflineAndOwnerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := maintenance(dir, "recover"); err == nil {
-		t.Fatal("Отсутствующую копию нельзя восстанавливать")
+		t.Fatal("recovery accepted a missing backup")
 	}
 	f := startFixture(t, dir)
 	f.stop(t)
@@ -37,12 +37,12 @@ func TestRecoverIsOfflineAndOwnerOnly(t *testing.T) {
 	f.post(t, admin, "invite", object{"project": otherBoard, "invite": otherInvite, "role": "viewer"}, 200)
 	f.post(t, otherToken, "join", object{"project": otherBoard, "invite": otherInvite, "device": otherKey}, 200)
 	if err := maintenance(dir, "recover"); err == nil {
-		t.Fatal("Восстановление во время работы службы")
+		t.Fatal("recovery started while the service was running")
 	}
 	f.post(t, guest, "status", object{"project": board}, 200)
 	f.stop(t)
 	if err := maintenance(dir, "empty"); err == nil {
-		t.Fatal("Журнал с проектами распознан как чистый")
+		t.Fatal("journal with projects reported empty")
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, dataFile))
 	if err != nil {
@@ -50,7 +50,7 @@ func TestRecoverIsOfflineAndOwnerOnly(t *testing.T) {
 	}
 	for _, value := range []string{cursor, admin, guest, otherToken, invitation, otherInvite} {
 		if bytes.Contains(raw, []byte(value)) {
-			t.Fatal("В файле найдены секреты или присутствие")
+			t.Fatal("found secrets or presence data on disk")
 		}
 	}
 	if err := maintenance(dir, "recover"); err != nil {
@@ -58,7 +58,7 @@ func TestRecoverIsOfflineAndOwnerOnly(t *testing.T) {
 	}
 	f = startFixture(t, dir)
 	if _, err := localPair(dir); err == nil {
-		t.Fatal("После восстановления можно сменить владельца")
+		t.Fatal("recovery allowed replacing the owner")
 	}
 	f.post(t, admin, "me", object{}, 200)
 	f.post(t, guest, "me", object{}, 401)
@@ -86,7 +86,7 @@ func TestRefuseDamagedData(t *testing.T) {
 	path := filepath.Join(dir, dataFile)
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatal("Неверные права файла журнала")
+		t.Fatal("unexpected journal file permissions")
 	}
 	db, err := openStore(dir, "recover")
 	if err != nil {
@@ -102,14 +102,14 @@ func TestRefuseDamagedData(t *testing.T) {
 	for _, action := range []string{"serve", "recover", "empty"} {
 		if db, err = openStore(dir, action); err == nil {
 			db.Close()
-			t.Fatalf("%s принял повреждённую базу", action)
+			t.Fatalf("%s accepted a corrupt database", action)
 		}
 	}
 	if err = os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err = maintenance(dir, "empty"); err == nil {
-		t.Fatal("Не проверяются разрешения файла")
+		t.Fatal("file permissions were not checked")
 	}
 }
 
@@ -120,11 +120,11 @@ func TestPrivateDataDirectory(t *testing.T) {
 	f := startFixture(t, long)
 	f.register(t)
 	if info, err := os.Stat(filepath.Join(long, socketName)); err != nil || info.Mode().Perm() != 0600 {
-		t.Fatal("Неверные права сокета")
+		t.Fatal("unexpected socket permissions")
 	}
 	f.stop(t)
 	if _, err := localPair(long); err == nil {
-		t.Fatal("Привязка без работающей службы")
+		t.Fatal("pairing succeeded without a running service")
 	}
 	name := filepath.Join(long, socketName)
 	if err := os.WriteFile(name, []byte("existing"), 0600); err != nil {
@@ -132,12 +132,12 @@ func TestPrivateDataDirectory(t *testing.T) {
 	}
 	if socket, err := controlSocket(name); err == nil {
 		socket.Close()
-		t.Fatal("Удалён обычный файл вместо сокета")
+		t.Fatal("removed a regular file instead of a socket")
 	}
 	if err := os.Chmod(long, 0755); err != nil {
 		t.Fatal(err)
 	}
 	if err := maintenance(long, "recover"); err == nil {
-		t.Fatal("Не проверяются разрешения каталога")
+		t.Fatal("directory permissions were not checked")
 	}
 }

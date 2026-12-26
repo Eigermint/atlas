@@ -65,10 +65,10 @@ func (p *project) revoke() {
 func checkDir(dir string) error {
 	info, err := os.Lstat(dir)
 	if err != nil {
-		return fmt.Errorf("каталог службы: %w", err)
+		return fmt.Errorf("inspect service directory: %w", err)
 	}
 	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return errors.New("нужен отдельный каталог службы с правами 0700")
+		return errors.New("use a dedicated service directory with permissions 0700")
 	}
 	return nil
 }
@@ -76,7 +76,7 @@ func checkDir(dir string) error {
 func openStore(dir, command string) (*bolt.DB, error) {
 	if command == "serve" {
 		if err := os.MkdirAll(dir, 0700); err != nil {
-			return nil, fmt.Errorf("создание каталога службы: %w", err)
+			return nil, fmt.Errorf("create service directory: %w", err)
 		}
 	}
 	if err := checkDir(dir); err != nil {
@@ -86,14 +86,14 @@ func openStore(dir, command string) (*bolt.DB, error) {
 	info, err := os.Lstat(path)
 	fresh := errors.Is(err, os.ErrNotExist) && command == "serve"
 	if err != nil && !fresh {
-		return nil, fmt.Errorf("файл журнала: %w", err)
+		return nil, fmt.Errorf("inspect journal file: %w", err)
 	}
 	if !fresh && (!info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() == 0) {
-		return nil, errors.New("ожидался непустой обычный файл atlas.db с правами 0600")
+		return nil, errors.New("expected a nonempty regular file named atlas.db with permissions 0600")
 	}
 	db, err := bolt.Open(path, 0600, &bolt.Options{Timeout: lockTimeout, ReadOnly: command == "empty"})
 	if err != nil {
-		return nil, fmt.Errorf("открытие журнала, проверьте, остановлена ли другая служба: %w", err)
+		return nil, fmt.Errorf("open journal (check that no other service instance is running): %w", err)
 	}
 	if fresh {
 		err = db.Update(initialize)
@@ -109,7 +109,7 @@ func openStore(dir, command string) (*bolt.DB, error) {
 func initialize(tx *bolt.Tx) error {
 	for _, name := range tables {
 		if _, err := tx.CreateBucket(name); err != nil {
-			return fmt.Errorf("создание хранилища: %w", err)
+			return fmt.Errorf("initialize storage: %w", err)
 		}
 	}
 	return tx.Bucket(metaBucket).Put(versionKey, []byte(dbVersion))
@@ -118,17 +118,17 @@ func initialize(tx *bolt.Tx) error {
 func checkSchema(tx *bolt.Tx) error {
 	for _, name := range tables {
 		if tx.Bucket(name) == nil {
-			return errors.New("отсутствуют таблицы журнала")
+			return errors.New("missing journal tables")
 		}
 	}
 	meta := tx.Bucket(metaBucket)
 	if string(meta.Get(versionKey)) != dbVersion {
-		return errors.New("несовместимая версия хранилища")
+		return errors.New("incompatible storage version")
 	}
 	if owner := string(meta.Get(adminKey)); owner != "" {
 		hash := tx.Bucket(devicesBucket).Get([]byte(owner))
 		if !isHex(owner, keyChars) || !isHex(string(hash), keyChars) || string(tx.Bucket(tokensBucket).Get(hash)) != owner {
-			return errors.New("повреждена запись владельца")
+			return errors.New("corrupt owner record")
 		}
 	} else {
 		return checkEmpty(tx)
@@ -143,11 +143,11 @@ func createProject(tx *bolt.Tx, id string) error {
 	}
 	bucket, err := projects.CreateBucket([]byte(id))
 	if err != nil {
-		return fmt.Errorf("создание проекта: %w", err)
+		return fmt.Errorf("create project: %w", err)
 	}
 	for _, name := range projectTables {
 		if _, err = bucket.CreateBucket(name); err != nil {
-			return fmt.Errorf("создание журнала проекта: %w", err)
+			return fmt.Errorf("create project journal: %w", err)
 		}
 	}
 	return saveProject(bucket, project{Epoch: 1})
@@ -157,14 +157,14 @@ func readProject(bucket *bolt.Bucket) (project, error) {
 	var p project
 	for _, name := range projectTables {
 		if bucket.Bucket(name) == nil {
-			return p, errors.New("журнал проекта повреждён")
+			return p, errors.New("corrupt project journal")
 		}
 	}
 	if err := json.Unmarshal(bucket.Get(stateKey), &p); err != nil {
-		return p, fmt.Errorf("чтение проекта: %w", err)
+		return p, fmt.Errorf("read project: %w", err)
 	}
 	if p.Epoch == 0 || p.Start > bucket.Bucket(eventsBucket).Sequence() {
-		return p, errors.New("неверная позиция проекта")
+		return p, errors.New("invalid project position")
 	}
 	return p, nil
 }
@@ -172,7 +172,7 @@ func readProject(bucket *bolt.Bucket) (project, error) {
 func saveProject(bucket *bolt.Bucket, p project) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
-		return fmt.Errorf("подготовка проекта к записи: %w", err)
+		return fmt.Errorf("encode project: %w", err)
 	}
 	return bucket.Put(stateKey, raw)
 }
@@ -195,7 +195,7 @@ func maintenance(dir, action string) (err error) {
 		return db.View(checkEmpty)
 	}
 	if action != "recover" {
-		return errors.New("неизвестная команда обслуживания")
+		return errors.New("unknown maintenance command")
 	}
 	if err = db.View(func(tx *bolt.Tx) error {
 		var first error
@@ -206,18 +206,18 @@ func maintenance(dir, action string) (err error) {
 		}
 		return first
 	}); err != nil {
-		return fmt.Errorf("проверка целостности журнала: %w", err)
+		return fmt.Errorf("check journal integrity: %w", err)
 	}
 	return db.Update(recoverAccess)
 }
 
 func checkEmpty(tx *bolt.Tx) error {
 	if tx.Bucket(metaBucket).Get(adminKey) != nil {
-		return errors.New("владелец уже привязан")
+		return errors.New("the owner is already paired")
 	}
 	for _, name := range [][]byte{devicesBucket, tokensBucket, projectsBucket} {
 		if first, _ := tx.Bucket(name).Cursor().First(); first != nil {
-			return errors.New("хранилище содержит данные")
+			return errors.New("storage contains data")
 		}
 	}
 	return nil
@@ -231,10 +231,10 @@ func recoverAccess(tx *bolt.Tx) error {
 	hash := string(tx.Bucket(devicesBucket).Get(owner))
 	for _, name := range [][]byte{devicesBucket, tokensBucket} {
 		if err := tx.DeleteBucket(name); err != nil {
-			return fmt.Errorf("очистка доступа: %w", err)
+			return fmt.Errorf("clear access records: %w", err)
 		}
 		if _, err := tx.CreateBucket(name); err != nil {
-			return fmt.Errorf("подготовка доступа владельца: %w", err)
+			return fmt.Errorf("restore owner access: %w", err)
 		}
 	}
 	if err := register(tx, string(owner), hash); err != nil {
