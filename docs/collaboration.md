@@ -1,0 +1,94 @@
+# Work on the same project from two Macs
+
+A shared project has one owner and one guest. Each person installs [Atlas](macos.md) and keeps a local copy. Only a project you invite someone into is shared. The original personal project stays separate.
+
+## Choose a connection
+
+| Mode | First step | When a Mac goes offline |
+|---|---|---|
+| Local | Create a project and skip invitations | Work stays on this Mac |
+| Direct Mac connection | Start a listener on a private address reachable by the other Mac | Changes wait in the sender's queue until the two apps can reach each other |
+| Over the internet · Trial mode | Both people agree to use the public iroh network | Changes wait until the two apps are online together |
+| Relay service | An administrator sets up a [Linux server](linux.md) and the project owner pairs once | Once the relay acknowledges a change, the other Mac can receive it later, even after the sender quits |
+
+An assistant runs through the Mac where its owner set it up. A relay can deliver a task to that Mac later. It cannot run the model while the app is closed.
+
+### Try it from different networks
+
+1. Each person can choose a display name in **My profile**. This name also appears beside their cursor.
+2. On the owner's Mac, open a canvas and select **Invite**. Choose **Over the internet · Trial mode**. Read the connection notice. Select **Allow iroh connections** if you agree.
+3. Review the project contents and select an editor or viewer. Create and privately send the invitation.
+4. The guest opens the link in Atlas or pastes it into **Invitation** on Home. Compare the owner ID with the sender. Review the same network notice and explicitly agree before connecting.
+5. [Confirm the four words](#confirm-the-four-words) before opening the shared copy.
+
+No public IP, router configuration or SSH is required on the two Macs. The optional helper uses [iroh](https://docs.iroh.computer/) to find the other endpoint and establish an encrypted QUIC connection. The network may carry traffic through a relay if a direct path is unavailable. Public nodes can observe network metadata such as endpoint IDs, connection times, addresses and transfer size. See [iroh security and privacy](https://docs.iroh.computer/deployment/security-privacy).
+
+The provider describes its [public relays](https://docs.iroh.computer/add-a-relay) as development and testing infrastructure. This mode has no Atlas uptime guarantee. Both apps must be reachable at the same time. Use your own relay for unattended delivery or when a third-party rendezvous service is unsuitable.
+
+After consent, Atlas can resume that route for active projects on subsequent launches. **Settings → Over the internet** lets you pause trial connections on this Mac. This leaves private-network and self-hosted connections alone. Check the queue before quitting or switching devices.
+
+### Use a private network
+
+On the owner's Mac, go to **Settings → Direct Mac connection**. Select a reachable private address. Port `0` chooses a free port. Start the connection and invite the other person. The app includes the destination and certificate fingerprint in the invitation. Atlas uses the selected route without silently switching to iroh.
+
+Keep the owner's app running. Restart the listener from settings if it has stopped. Reuse its saved address and port for existing invitations and projects. If the private address is no longer reachable, restore that network or choose another connection for a new shared copy. Do not expose the desktop library port to the internet.
+
+### Use your own Linux relay
+
+Follow [the installation instructions](linux.md) for a dedicated server or an existing reverse proxy. The administrator runs `make pair` on the server. In **Settings → Relay service**, enter the returned URL and single-use code on the owner's Mac. The pairing code is for the owner. Each collaborator uses a project invitation instead.
+
+Both apps make outbound connections to the relay. The Mac addresses can change. If a connection fails, check **Relay service**, the project status in the toolbar and `make status` on the server. A successful connection check measures a request to the service, not end-to-end rendering time.
+
+## Confirm the four words
+
+An invitation is for one project, one guest and one role. It lasts 15 minutes. A replacement closes the previous invitation. Keep the link private. Opening the preview displays the destination and role before joining. The guest receives project contents only after the owner accepts the specific device.
+
+Read the four verification words to each other on a separate trusted channel, such as a call. Compare them in order. The words are intentionally identical across interface languages. If they differ, reject the request and start again. If they match, the owner chooses **Grant access**. Open the **shared** project on each Mac.
+
+| Permission | Owner | Editor | Viewer |
+|---|:---:|:---:|:---:|
+| Inspect and run shared screens | ✓ | ✓ | ✓ |
+| Discuss and propose changes | ✓ | ✓ | |
+| Vote on a revision | According to the rule | According to the rule | |
+| Change project decision rules and manage the guest | ✓ | | |
+| Grant access to another person's files or accounts | | | |
+
+In **Invitations and devices**, the owner can reject a pending device or revoke an active member. Revocation stops new delivery to that member. Previously received copies and exports stay on their devices. Start a fresh shared copy when you need a new membership.
+
+## Discuss a screen
+
+Select a frame, or use **Properties** to pick an element, and open **Chat**. Enter sends a message. Shift-Enter adds a line. The attached screen label returns to the selected element. If the screen has changed and the earlier snapshot is available, Atlas can compare it with the current version. Use **Discuss** on a message to open a thread. Drafts remain separate per project and thread in the current window.
+
+Regular messages do not start a model call by default. Choose **Ask assistant** or enter `@` followed by a configured assistant's name to prepare a request. Review its scope before sending. See [model setup and costs](providers.md).
+
+**Tasks** shows the person who requested the work, the assistant, current step and results. Add a task note to clarify something for your teammate without cancelling the running request. A note does not edit an in-flight prompt. If an assistant needs the new information, start a separate reviewed request when appropriate.
+
+### Choose a version and hand it off
+
+1. Use **Create variant**, or ask an assistant to create a separate variant from one selected screen. Compare the source and proposal. You can also finish a conversation by recording a decision without changing the canvas.
+2. The owner chooses two rules in **Decision rules**. One controls the primary variant, the other controls development. Each can allow any editor, both participants or the project owner. Use the two-person rule with an editor guest.
+3. Approve the exact screen revision or return it with a reason. A change to its source, dimensions or referenced resources invalidates the old revision for new changes. Changes to the rules reset previous votes.
+4. Choose the development action separately. Each executor's Mac checks the approved revision, its own permissions and the selected files. Atlas can prepare a local patch for review. No commit, push or deployment follows automatically.
+
+## Understand sync status
+
+```mermaid
+flowchart LR
+  A["Mac A · local project and outbox"] <-->|"Signed, encrypted changes"| R["Delivery journal"]
+  R <-->|"Live updates and catch-up"| B["Mac B · local project and outbox"]
+  A --> M["Assistant configured on A"]
+  B --> N["Assistant configured on B"]
+```
+
+The journal runs on the Linux host or on the owner's Mac in the two peer modes. A committed local change can appear immediately in your copy. A nonempty outbox means the delivery service has not acknowledged every change. An empty outbox does not prove that your teammate has read the update.
+
+Each client resumes from its saved journal position. Retries reuse operation IDs. Cursors expire and are excluded from history. Your camera, selected screen and prototype input remain local. Changes to different screens can merge. Parallel changes to the same HTML can produce two variants. Review conflicting text or layout choices in chat. Atlas preserves an earlier version for recovery. A stale choice must be reopened against the latest state.
+
+### What leaves the Mac
+
+- A new shared copy includes the selected board's screens, project resources and shared layout. Review the full project folder first. Other bundled assets can be included even if a visible screen does not reference them. Choose whether to include existing notes, comments and version history.
+- The [desktop transport](../macOS/transport.py) uses PyNaCl for [encryption](https://pynacl.readthedocs.io/en/latest/public/) and [signatures](https://pynacl.readthedocs.io/en/latest/signing/) on event content. The [relay](../server/PROTOCOL.md) sees device and project identifiers, authorization metadata, packet size, order and timing. It can delay or interrupt delivery. It has no project decryption key or AI credentials.
+- Each Mac stores project data locally in SQLite. Protect the device and backups. Keychain protects the wrapping key for stored secrets. This does not encrypt the entire local library. A relay backup alone cannot replace a lost device key or recreate a complete working environment.
+- Assistant questions, selected project material, attachments, outputs and progress become part of the shared workflow. A cloud provider sees the submitted prompt. Repository access is separate. Source file selection and generated patches remain on the executing Mac. Review any material before sharing it.
+
+The integration checks use isolated clients on a single machine. See [the benchmark method](development.md#measure-delivery) for interpreting latency. Test a real route with a non-sensitive sample before relying on it.

@@ -1,12 +1,12 @@
 # Atlas for macOS
 
-Atlas runs on macOS 14 or later. Each build targets one CPU architecture. Use an arm64 build for Apple silicon or an x86_64 build for Intel. The app includes its local library service, Python runtime, and native relay helper. You do not need Python, Go, or Docker on the computer running the app.
+Atlas runs on macOS 14 or later. Each build targets one CPU architecture. Use an arm64 build for Apple silicon or an x86_64 build for Intel. The app includes its local library service, Python runtime, relay helper, optional internet transport and task tools. You do not need Python, Go, or Docker on the computer running the app.
 
 ## Install from a disk image
 
-1. Obtain `Atlas.dmg` from a trusted source. Check the release digest if one is available. You can also run `hdiutil verify Atlas.dmg` to check the disk image for damage.
+1. Download the matching preview artifact from a successful [CI run](https://github.com/washka20/atlas/actions/workflows/ci.yml?query=branch%3Amain) or build it locally. Unzip the artifact to get `Atlas.dmg`. Use `Atlas-macos-15` for Apple silicon or `Atlas-macos-15-intel` for Intel. Check the release digest if one is available. You can also run `hdiutil verify Atlas.dmg` to check the disk image for damage.
 2. Open the image in Finder and drag `Атлас.app` to Applications. Finder may display the app as Atlas in English. Eject the image and open the copy in Applications.
-3. Choose a language and appearance in the app. The initial language follows macOS, with English as the fallback. Application menus, toolbar labels and tooltips update without reopening your board. Parts of the system file chooser and privacy dialogs follow macOS language settings.
+3. Choose **Settings → Appearance and controls**. Switch language and theme manually or follow macOS. The illustration, canvas mark, browser icon and running Dock icon respond to the theme. The file icon in Finder uses the standard light artwork. The initial language follows macOS, with English as the fallback. Application menus, toolbar labels and tooltips update without reopening your board. Parts of the system file chooser and privacy dialogs follow macOS language settings.
 4. Work locally or join a project with an invitation. The [Linux service](linux.md) is optional for local work. [Model connections](providers.md) are configured separately on each Mac.
 
 **Signing.** The build scripts use ad hoc signatures. They check bundle integrity, but they do not establish developer identity. These builds do not have a Developer ID signature or [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). [Gatekeeper](https://support.apple.com/en-us/102445) may block a downloaded copy. Use a trusted local build when a notarized release is unavailable. Leave system security controls enabled.
@@ -15,7 +15,7 @@ Atlas runs on macOS 14 or later. Each build targets one CPU architecture. Use an
 
 Choose **Window → Enable Notifications…** to opt in on this Mac. Only this menu action can request [notification permission](https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications). If permission was denied, allow Atlas in System Settings → Notifications and enable it again from the Window menu.
 
-An eligible update can show a generic alert while Atlas is running. It excludes message contents, names, and invitation tokens. Clicking it opens the project in a separate window. Access still depends on project membership. Quit Atlas to stop receiving new events or select **Window → Disable Notifications** to keep using the app without alerts. No permission prompts or notifications run in the test profile.
+An eligible update can show a generic alert while Atlas is running. Message text is hidden by default. Set quiet hours in **Notifications and data**. If you turn off **Hide notification previews**, an alert for an ordinary incoming chat message can include up to 120 characters. Leave previews hidden if other people can see your lock screen. Clicking it opens the project in a separate window. Access still depends on project membership. Quit Atlas to stop receiving new events or select **Window → Disable Notifications** to keep using the app without alerts. No permission prompts or notifications run in the test profile.
 
 ## Update and rollback
 
@@ -25,7 +25,7 @@ Replace only the application bundle. The local library remains in Application Su
 
 ## Build from a trusted checkout
 
-Use a Mac with Xcode Command Line Tools, Git, and the Go version specified in `server/go.mod`. Intel builds also need a current stable Rust compiler and Cargo. The build downloads a private CPython runtime, so it requires network access and leaves the system Python installation untouched.
+Use a Mac with Xcode Command Line Tools, Git, and the Go version specified in `server/go.mod`. Both architectures require Rust 1.91 or later and Cargo to compile the optional internet transport. Intel also builds the Python cryptography module from source. The build downloads a separate CPython runtime, so it requires network access and leaves the system Python installation untouched.
 
 From the repository root, create a private build environment and a fresh output directory.
 
@@ -42,7 +42,7 @@ The first script verifies the SHA-256 digest of the architecture-specific [CPyth
 
 On Apple silicon the build uses a precompiled wheel for [cryptography 51.0.1](https://pypi.org/project/cryptography/51.0.1/#files). That release has no macOS Intel wheel. On Intel the script verifies the package source and [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10), builds OpenSSL for macOS 14, then [links it statically](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos). This avoids importing Homebrew libraries that depend on the runner’s newer macOS version. The first Intel build can take several minutes.
 
-`macOS/build.sh` compiles the Swift shell and Go helper, collects the local service and dependencies with [PyInstaller](https://pyinstaller.org/en/stable/usage.html), and verifies signatures and the minimum OS versions of the Mach-O files. `macOS/dmg.sh` packages the app with an Applications shortcut and verifies the image. Neither script installs the app.
+`macOS/build.sh` compiles the Swift shell and the Go and Rust helpers, collects the local service and dependencies with [PyInstaller](https://pyinstaller.org/en/stable/usage.html), and verifies signatures and the minimum OS versions of the Mach-O files. `macOS/dmg.sh` packages the app with an Applications shortcut and verifies the image. Neither script installs the app.
 
 Run the build on a Mac with the target CPU architecture and matching Swift and Go tools. Use an isolated output directory. A repeat build replaces the previous generated bundle and image there. When updating dependencies, update the corresponding hash pins in `macOS/build-python.sh` and verify both architectures. Do not edit the minimum OS values in a compiled binary to make it pass the compatibility check.
 
@@ -53,6 +53,8 @@ Run the build on a Mac with the target CPU architecture and matching Swift and G
 | `MacOS/Atlas` | Native AppKit window and WebKit navigation |
 | `MacOS/atlas-host` | Local service launched over a private process pipe |
 | `MacOS/atlas-sync` | Native relay executable passed as `ATLAS_RELAY_BINARY` |
+| `MacOS/atlas-internet` | Opt-in iroh transport passed as `ATLAS_INTERNET_BINARY` |
+| `MacOS/atlas-host tools` | [Task CLI and stdio MCP server](team-tools.md) |
 | `Frameworks/` | Embedded Python runtime, native modules, and PyInstaller links |
 | `Resources/ROOT/` | Packaged viewer, library, UI assets, and demonstration files |
 
@@ -60,7 +62,14 @@ The build takes the demo workspace and examples from the Git revision at `HEAD`.
 
 ## Smoke test with an isolated library
 
-Launch the built executable directly with a fresh temporary state directory. This uses a random loopback port, in-memory website data, and the testing profile. Keep test credentials and invitations separate from real accounts.
+From the repository root, verify that the embedded services start, read their packaged assets, handle a temporary task and stop cleanly. The upgrade probe uses the original public Git revision and needs a full clone. The optional Dock probe requires a Mac GUI session.
+
+```sh
+"$ATLAS_PYTHON" -B checks/macos-smoke.py "$out/Атлас.app" --upgrade
+"$ATLAS_PYTHON" -B checks/macos-smoke.py "$out/Атлас.app" --dock
+```
+
+For a manual check, launch the built executable directly with a fresh temporary state directory. This uses a random loopback port, in-memory website data, and the testing profile. Keep test credentials and invitations separate from real accounts.
 
 ```sh
 state=$(mktemp -d)

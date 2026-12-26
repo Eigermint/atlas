@@ -1,143 +1,91 @@
-# Атлас
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="ui/atlas-dark.png">
+    <img alt="" src="ui/atlas-light.png" width="100">
+  </picture>
+</p>
 
-Персональный офлайн-холст. Откройте `index.html` из Finder. Сервер, сборка, учётная запись и сетевые библиотеки не нужны. В комплекте три демонстрационных экрана, объединённых в два сценария.
+<h1 align="center">Atlas</h1>
+<p align="center"><strong>Try an interface before you change the code.</strong></p>
+<p align="center">
+  Run HTML prototypes on a shared canvas. Get a second opinion from a teammate or two AI models.<br>
+  Keep the decision attached to the screen you actually tested.
+</p>
 
-## Приложение для Mac
+<p align="center">
+  <a href="https://github.com/washka20/atlas/actions/workflows/ci.yml"><img alt="Atlas CI" src="https://github.com/washka20/atlas/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="docs/macos.md">Get the Mac app</a> ·
+  <a href="docs/boards.md">Build a canvas</a> ·
+  <a href="docs/collaboration.md">Invite a teammate</a> ·
+  <a href="docs/linux.md">Self-host</a>
+</p>
 
-Откройте **Атлас** в пользовательской папке «Программы». В окне доступны библиотека, импорт HTML, переходы назад и вперёд. Кнопка с компасом открывает текущий холст в системном браузере. Кнопка со звеном копирует локальный адрес. Если есть незавершённый живой сеанс, кнопка «Библиотека» в панели холста открывает отдельное окно.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hub-dark.png">
+  <img src="docs/images/hub-light.png" alt="Atlas Home with Open example, Create project, Import folder, Invitation and model setup" width="100%">
+</picture>
 
-Приложение запускает на этом Mac локальный HTTP-модуль на системном Python 3. Обычный адрес — `http://127.0.0.1:4410/library.html`. Если порт занят, приложение выбирает доступный, а кнопки и мост отдают фактический адрес. Закрытие окна оставляет библиотеку доступной; ⌘Q завершает приложение и локальный процесс. Доступ извне не включается.
+## Start with a working screen
 
-В приложении, обычном браузере и встроенном браузере Codex по этому адресу общие импортированные элементы, содержимое холстов, положения кадров и оформление. Данные хранятся в `~/Library/Application Support/AtlasCanvas/library.sqlite3`. Начатый таймер, ввод внутри живого кадра и масштаб просмотра принадлежат конкретному окну. Импортированные ранее только через file:// записи остаются в профиле того браузера: для переноса скачайте автономную копию доски и импортируйте её HTML в общую библиотеку. Исходные файлы в папке Atlas доступны сразу по каталогу.
+**Try it in a browser.** [Download the source](https://github.com/washka20/atlas/archive/refs/heads/main.zip), unzip it and open [examples/live.html](examples/live.html) in a browser. Run the stopwatch, change the quantity in the estimate, then return to the stopwatch. Both screens keep their state. The offline viewer needs no account, server or build step.
 
-Чтобы агент открыл библиотеку у себя, достаточно сказать «открой Атлас во встроенном браузере». MCP-инструмент **get_browser_url** и команда `python3 ~/ArtifactCanvas/bridge.py browser` возвращают адреса; при необходимости они запустят приложение в фоне. Холст рабочей папки (`?workspace=1`) напрямую читает workspace, обновляется после правок Codex и показывает команды моста, пока вкладка видима.
+**Work on a Mac.** Choose a successful [Atlas CI run on main](https://github.com/washka20/atlas/actions/workflows/ci.yml?query=branch%3Amain). In **Artifacts**, download `Atlas-macos-15` for Apple silicon or `Atlas-macos-15-intel` for Intel. Unzip the download, open `Atlas.dmg` and drag Atlas to Applications. These are temporary preview builds for macOS 14 and later. They use ad hoc signatures and have no Apple notarization. See [installation and source builds](docs/macos.md).
 
-Исходный Swift-код, локальный модуль и скрипт повторной сборки находятся в `macOS/`. Сборка для текущего Mac: `~/ArtifactCanvas/macOS/build.sh /tmp/atlas-build`. Приложение использует установленный Атлас в `~/ArtifactCanvas`.
+**Bring your own project.** Drop an HTML file onto the canvas or import a folder with CSS, scripts and images. For a clickable flow, link two HTML files with a screen ID.
 
-## Тема интерфейса
-
-В правой части шапки библиотеки и в меню «Доска → Тема интерфейса» есть три режима: системный (по умолчанию), светлый и тёмный. Системный следует за настройкой macOS или браузера. Приложение и браузер по его локальному адресу сохраняют выбор в общей библиотеке. Автономный HTML запоминает выбор в хранилище браузера. Каждый импортированный HTML использует своё оформление.
-
-## Личная библиотека
-
-Откройте `library.html` или нажмите «Библиотека» в верхней панели установленного холста. На главной есть превью холстов и отдельных HTML, поиск по названию, фильтр и переключение между сеткой и списком. Кнопка «Библиотека» в холсте и в отдельном артефакте открывает главную страницу в текущем окне.
-
-«Создать холст» создаёт именованную пустую доску. «Импорт HTML» и перетаскивание файлов на главную принимают как экспортированные холсты Атласа, так и отдельные HTML-приложения. В превью код приложения отключён. Отдельный HTML-артефакт открывается на всю рабочую область. «Библиотека» возвращает к списку в том же окне. В её меню «•••» можно выбрать «Добавить на холст…». Содержимое, импортированное через браузер, сохраняется в этом профиле браузера; для резервной копии используйте «Скачать HTML для показа».
-
-Основной холст и готовые примеры уже в каталоге. HTML, экспортированный через мост в `~/ArtifactCanvas/exports/`, попадает в каталог автоматически. Чтобы добавить файлы с диска вручную, положите их в `~/ArtifactCanvas/artifacts/`, выполните `python3 ~/ArtifactCanvas/catalog.py` и обновите главную. Браузер не сканирует папки компьютера самостоятельно.
-
-Меню «•••» на карточке содержит «Переименовать» и «Удалить в корзину». Из вкладки «Корзина» элемент можно восстановить или удалить навсегда. Для окончательного удаления подтвердите выбранный элемент в диалоге. «Очистить корзину» удаляет всю корзину, включая скрытые поиском карточки. Диалог показывает количество холстов и артефактов. Элементы, добавленные или восстановленные после открытия диалога, сохраняются. Копии, хранящиеся в библиотеке, удаляются, а для файловых элементов исходный HTML остаётся на диске. Для файловых холстов название и видимость сохраняются в каталоге; исходный файл остаётся по тому же пути. Приложение и браузер по его локальному адресу используют общую корзину. При открытии HTML с диска метаданные сохраняются в профиле браузера.
-
-## Добавление экранов
-
-- В «Добавить экраны» выберите HTML-артефакты из библиотеки или файлы с компьютера. HTML также можно перетащить на холст. Первый импорт файлов с компьютера на демонстрационной доске заменяет примеры. По умолчанию ID экрана — имя файла без расширения.
-- В библиотеке «Открыть папку проекта…» создаёт отдельный холст из HTML, стилей, шрифтов и изображений. На открытой доске для этого можно перетащить папку или выбрать «Доска → Открыть папку как новый холст…». При работающем HTML появится ссылка для открытия нового холста в отдельном окне.
-- На доске кадр с надписью «Предпросмотр» можно запустить щелчком или кнопкой «Запустить». «Развернуть экран» увеличивает работающий HTML. Ввод, положение внутри приложения и таймеры принадлежат одному сеансу. «На холст» возвращает к кадрам, а «Предыдущий экран» возвращает по истории переходов развёрнутого прототипа.
-- Переход задаётся так: `<button data-proto-goto="detail">Подробнее</button>`. Нет цели — счётчик показывает предупреждение. Изолированные снимки не отправляют формы. Для полностью автономной доски храните ресурсы в папке или используйте data URI. Поддерживаются внешние таблицы стилей из папки, обычные локальные изображения и шрифты; сетевые ресурсы не загружаются.
-
-Текст встроенного «Блокнота» сохраняется автоматически в текущем холсте. После надписи «Сохранено» вкладку можно закрыть. Второе окно того же холста подхватывает изменения, в том числе при открытии из приложения и его локального браузерного адреса. Вариант экрана хранит свою заметку. Если два окна одновременно поменяли текст, блокнот предлагает выбрать версию. В автономном HTML заметка хранится в профиле браузера.
-
-## Управление
-
-Чтобы убрать экран, щёлкните правой кнопкой по кадру или откройте «•••» в его заголовке и выберите «Удалить с холста». Если HTML запущен, Атлас попросит подтвердить завершение сеанса. Удаление можно отменить сразу или позже через «Доска → Удалённые экраны». Файл подключённой папки сохраняется на диске. Полный проект хранит убранные экраны для восстановления; HTML для показа содержит видимые экраны.
-
-
-Колесо масштабирует у курсора; перетаскивание фона сдвигает поле. Заголовок переносит весь кадр. Стрелка соединяет активную область с левым краем другого экрана; наведение выделяет источник и цель. Клик по отмеченной области на холсте приближает цель. Двойной щелчок по заголовку кадра или кнопка ↗ разворачивает работающий экран; здесь переходы меняют текущий экран. «Назад» возвращает на предыдущий экран, Escape — на холст. В боковой панели можно вписать целый сценарий или приблизить один экран.
-
-Размер снимка по умолчанию 1920 × 1080. Строки соответствуют сценариям, группы — разделам; порядок задаёт массив `screens`. Невидимые iframe выгружаются. Пока источник ещё ни разу не появлялся в области просмотра, его переход показан пунктиром от края кадра. После измерения стрелка привязана к элементу. На самом мелком масштабе остаются рамки с названиями.
-
-## Живой HTML в кадре
-
-«Запустить» открывает HTML как работающее приложение на холсте. Для соседнего экрана нажмите его «Запустить», для уже запущенного — «Продолжить» или щёлкните по его содержимому. Метка «Активен» показывает, какой кадр получает ввод. Щелчок по фону или Escape возвращает управление доске. Все начатые сеансы остаются в памяти, включая DOM, введённый текст и таймеры, даже при перемещении и отдалении. «Завершить» освобождает iframe и сбрасывает этот сеанс. При перезагрузке вкладки HTML-сеансы начинаются заново, а «Блокнот» восстанавливает сохранённый текст. Замена HTML самого запущенного экрана также завершает его сеанс. Изменения подключённого JS-файла применяются при следующем запуске.
-
-Живой режим рассчитан на автономные HTML. В пакет можно включить соседние CSS, изображения и классические JS-файлы. Вложенные фреймы, отправка форм на сервер и сетевые зависимости не поддерживаются. Скрипты запускаются в отдельном изолированном контексте без доступа к странице холста, его файлам и хранилищу. Кнопки с \`data-proto-goto\` в живом кадре открывают на холсте целевой кадр. Позиции по-прежнему сохраняются отдельно. Файловый мост возвращает поля \`inline\` (кадр, принимающий ввод) и \`running\` (начатые сеансы).
-
-## Формат папки
-
-`workspace/` — обычный пример, его можно заменить своей подборкой. `screens.json` в корне имеет вид:
-
-```json
-{
-  "name": "Мои экраны",
-  "screens": [
-    {"id":"home","file":"screens/home.html","flow":"Покупка","section":"Каталог","title":"Каталог","url":"/catalog"},
-    {"id":"detail","file":"screens/detail.html","flow":"Покупка","section":"Товар","title":"Карточка"}
-  ],
-  "css":["styles/base.css"],
-  "kits":{"Компактный":"styles/compact.css"},
-  "themes":{"Тёмная":"styles/dark.css"}
-}
+```html
+<!-- checkout.html -->
+<button data-proto-goto="confirmation">Place order</button>
 ```
 
-CSS-поля необязательны. Пути разрешаются относительно папки проекта, ссылки из HTML и CSS — относительно соответствующего файла. После стилей HTML применяется общий CSS, явно указанный в пакете. Для ранее экспортированных холстов поддерживается оформление, записанное в самом пакете. Если манифеста нет, обычный импорт обнаруживает HTML автоматически. Для одиночного HTML поддерживаются meta-теги `artifact-id`, `artifact-flow`, `artifact-section`, `artifact-title`, `artifact-url`.
-
-## Файловый мост
-
-В Chrome или Edge выберите «Доска → Подключить папку к Codex» и разрешите доступ к `workspace/` (или своей папке со `screens.json`). Это обычный системный выбор папки. У браузерного импорта и подключённой папки разные режимы сохранения.
-
-- После подключения холст подхватывает изменения HTML, ресурсов и манифеста примерно раз в 2,3 секунды, пока вкладка видима. Добавленные из браузера HTML-файлы попадают в `incoming/` и сразу видны агенту.
-- Браузер записывает выбранный экран, позиции, масштаб, тему и текущий экран прототипа в `canvas-view.json`. Агент посылает команды через `canvas-command.json`. Одна подключённая вкладка служит активным представлением папки.
-- В автономном режиме импорт и раскладка сохраняются в хранилище этого браузера. «Скачать HTML для показа» создаёт переносимый HTML со всеми снимками, ресурсами и раскладкой. Для других браузеров и компьютеров передавайте этот файл.
-
-## Работа из Codex
-
-Локальный MCP-сервер `artifact-atlas` работает через стандартные потоки процесса Python, без сетевого порта. Путь к рабочей папке передаётся параметром запуска. В новых сессиях Codex доступны инструменты:
-
-| Инструмент | Действие |
-| --- | --- |
-| list_screens | Вернуть ID, пути, названия, сценарии и разделы |
-| read_screen | Прочитать HTML и получить SHA-256 версии |
-| put_screen | Создать экран или обновить HTML/метаданные. Для редактирования нужен expected_sha256 из read_screen |
-| graph | Прочитать связи и найти отсутствующие цели |
-| get_view | Узнать, какой экран пользователь смотрел и как разложены кадры |
-| show_screen | Приблизить экран, открыть прототип или вписать всю доску |
-| export_html | Записать автономную копию в exports рядом с папкой экранов |
-
-Пример запроса: «Добавь экран подтверждения в сценарий регистрации, свяжи его с формой, проверь граф и покажи результат на моём холсте». Без подключения папки команды чтения, редактирования и экспорта продолжают работать с диском; для управления открытой вкладкой нужна связь с папкой.
-
-У CLI нет зависимостей кроме Python 3 на macOS/Linux:
-
-```sh
-cd ~/ArtifactCanvas
-python3 bridge.py list
-python3 bridge.py add ~/Downloads/confirmation.html --id confirmation --flow Регистрация
-python3 bridge.py check
-python3 bridge.py links
-python3 bridge.py play confirmation
-python3 bridge.py status
-python3 bridge.py pack ~/Desktop/Моя-доска.html
+```html
+<!-- confirmation.html -->
+<h1>Order received</h1>
+<button data-proto-goto="checkout">Edit order</button>
 ```
 
-Для отдельной коллекции: `python3 bridge.py --project ~/MyScreens init --name "Мои экраны"`. Передавайте тот же `--project` до команды либо запустите `mcp.py ~/MyScreens`. Файловые инструменты MCP работают в одной заданной папке. Обычная правка HTML-файла на диске тоже поддерживается. CLI и MCP не требуют дополнительной подписки.
+## What happens when two people disagree?
 
+Imagine an address form that suggests a correction. One reviewer wants to keep the value the customer typed. The other wants to show both options.
 
-### Библиотека через MCP
+1. **Run both versions.** Create a variant, Shift-select the two frames and compare them live. Each side keeps its own inputs and navigation.
+2. **Ask about one element.** Pick the submit button in Properties. Open a discussion with its screen, selector and revision attached.
+3. **Choose the review format.** Ask one assistant, collect two independent opinions, or request a joint answer. Both models must approve the same draft for Atlas to mark it as agreed. You can reopen their original answers.
+4. **Decide what ships.** Choose the primary variant. A separate approval controls source changes. The model prepares a local comparison and a patch for review. Your working tree stays untouched.
 
-Сохранённые в приложении доски доступны без открытия вкладки и без переключения текущего ревью. Дисковые примеры и корзина в список не входят.
+![Two clients discussing a checkout flow and a joint answer beside the live variants](docs/images/review.png)
 
-1. Найдите доску через `library_list` с необязательным `query`. Сверьте `board_id` с нужной доской. Для ссылки соедините адрес сервера из `get_browser_url` с полем `path`.
-2. Вызовите `library_read` с `board_id`. В ответе — экраны, их SHA-256, комментарии, заметки и сохранённый выбор. С `screen_id` получите исходный HTML конкретного экрана.
-3. Для новой доски передайте в `library_create` название `title` и массив `screens`. Для дополнения используйте `library_append` с `board_id`, текущей `revision` и `screens`. Пример одного элемента — `{"id":"orders","title":"Заявки","width":390,"height":844,"html":"<h1>Заявки</h1>"}`. Вместо `html` можно задать `workspace_file` с относительным путём к автономному HTML в рабочей папке. Допустимы `flow` и `section`. Повтор ID отклоняет весь пакет.
-4. Для переименования используйте `library_rename` с `board_id`, `revision` и `title`. Для предложения правки — `library_variant` с `board_id`, `revision`, `screen_id`, `expected_sha256` и `action` равным `create`. Поле `html` задаёт новое содержимое. Изменять через `edit` можно только вариант, при этом `html` обязательно.
+*The interface above is running against two isolated profiles and local test models. Responses are fixtures.*
 
-Изменение существующей доски создаёт резервную версию. При конфликте перечитайте холст и сверьте изменения. Для отправки комментария на проверку по-прежнему требуется явно привязанный холст.
+## Share only the project you choose
 
-### Комментарии для Codex
+Atlas creates a shared copy for one owner and one guest. Each person keeps a local library, camera, model accounts and permissions. A viewer can inspect the project. An editor can also discuss and change it.
 
-В приложении или его браузерной версии откройте нужную доску и нажмите «Подключить холст к Codex». В меню «Комментарии» выберите «Добавить комментарий», нажмите на элемент в кадре и сохраните замечание. Комментарии сохраняются на доске. Кнопка «Отключить холст от Codex» снимает выбор. Для повторного подключения нажмите «Подключить холст к Codex». Номер в кадре открывает список замечаний.
+| You need | Choose | Availability |
+|---|---|---|
+| A private workspace | Local | No connection required for the canvas |
+| Two Macs on a reachable private network | Direct | Both apps must be open together to exchange updates |
+| A quick test from different networks | Internet trial | Both people opt in to iroh discovery and relays. No static IP or port setup |
+| Work across time zones | Self-hosted relay | A Linux service stores encrypted changes for the next connection |
 
-Инструмент MCP `get_review_context` читает выбранный холст и комментарии из локальной базы, в том числе при закрытом приложении. Каждый комментарий содержит ID холста и экрана, файл, CSS-селектор, подпись, точку и SHA-256 исходного HTML. Параметр `board_id` позволяет сверить, что выбран нужный холст. Для обращения к элементу после изменения HTML сверяйте версию. Файловые команды MCP работают с настроенной папкой workspace. Комментарии передаются при чтении инструментом, без отправки сообщения в чат.
+The trial uses public infrastructure intended for [development and testing](https://docs.iroh.computer/add-a-relay). Network operators can observe connection metadata. For sustained work, use the [Linux installation guide](docs/linux.md). It covers Docker Compose and native systemd, with bundled Caddy or an existing HTTPS proxy.
 
-В списке комментариев «Показать элемент» приближает экран и обводит элемент на две секунды. Если экран или элемент удалён, Атлас сообщает об этом. Команда MCP `mark_comment_ready` переводит комментарий из «В работе» в «На проверке». Передайте ID выбранного холста, ID замечания и текущую ревизию из `get_review_context`. Оператор принимает правку или возвращает замечание в работу в самом Атласе.
+Read [the latency measurements](docs/measurements.md) for all three routes on one machine, including the limits of that test.
 
-«Создать вариант» в заголовке экрана добавляет справа копию с собственным HTML-файлом. Исходник и вариант запускаются отдельно. Относительные ссылки продолжают использовать ресурсы из той же папки. Для работы через Codex свяжите холст, прочитайте экран командой `read_board_screen` и передайте его SHA-256 в `create_screen_variant`. Она принимает также готовый HTML варианта. Последующие изменения копии сохраняет `edit_screen_variant`. Открытая доска подхватывает изменения автоматически.
+## Use the assistants you already have
 
-## Работа с проектом
+Connect a supported subscription CLI, an OpenAI-compatible endpoint, Anthropic Messages or local Ollama. Any assistant that supports a local process or stdio MCP can use the [task interface](docs/team-tools.md). Each assistant runs through its owner's Mac. The Linux service has no model credentials or shell access to either computer.
 
-В библиотеке «Продолжить» открывает последний доступный холст. Положение камеры, выбранный экран и основные варианты сохраняются. В меню «Доска» доступны связь с Codex и входящие и исходящие переходы выбранного экрана. Стрелка возврата на панели масштаба возвращает прежний вид. После перемещения карточки или автоматической раскладки используйте «Отменить перемещение».
+Ordinary chat leaves models idle unless you enable automatic participation in a particular thread. Review the context before sending. A joint answer can use up to five calls. Each owner controls what may leave the device, who can ask, and how many calls can run.
 
-В «Сравнить экраны» выберите исходник и альтернативу. Обе стороны запускают HTML в изоляции и ведут свою историю переходов. Разворот стороны и возврат к паре сохраняют ввод в этом сеансе. Для семейства вариантов можно назначить основной. Переход на исходный экран в прототипе откроет основной вариант. Явно выбранные экраны остаются доступны.
+| Guide | What it covers |
+|---|---|
+| [Canvas and file format](docs/boards.md) | Trackpad gestures, live frames, linking, version history, imports and exports |
+| [Working together](docs/collaboration.md) | Pairing, encrypted delivery, offline work, conflicts and approval rules |
+| [Model setup](docs/providers.md) | Provider connections, permissions, limits and code proposals |
+| [Task CLI and MCP](docs/team-tools.md) | Give an assistant access to one task with an expiring grant |
+| [Local workspace bridge](docs/local-bridge.md) | Manage a folder of prototypes or a trusted personal library |
+| [Build and test](docs/development.md) | Reproduce checks, measure performance and package the app |
+| [Relay protocol](server/PROTOCOL.md) | HTTP, WebSocket events and recovery semantics |
 
-При передаче замечания через MCP укажите `variant_id`, `expected_sha256` и краткий `summary` в `mark_comment_ready`. Атлас фиксирует содержимое предложения. Пользователь открывает пару из замечания и принимает её или возвращает с пояснением. Причину, идентификатор варианта и редакцию видно в `get_review_context`. Если HTML или связанный ресурс изменились, прежнее согласование относится к сохранённой редакции.
-
-«История версий» сохраняет именованные версии и позволяет посмотреть изменения или восстановить отдельную копию. «Скачать HTML для показа» создаёт автономный просмотр. «Скачать проект целиком» переносит ресурсы, раскладку, варианты, решения, историю, комментарии и сохранённые тексты блокнотов. В библиотеке выберите «Импорт проекта…». Каждый импорт создаёт отдельный холст, а совпадение имён обозначается номером. Произвольный HTML может держать введённые данные только в своём текущем сеансе; для встроенного «Блокнота» поддерживается долговременное сохранение.
+Atlas offers English, Russian and system language settings. Light, dark and automatic appearance are independent of your prototypes' own styles.

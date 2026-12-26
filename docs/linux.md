@@ -20,7 +20,7 @@ If installation fails, use `make logs` and the troubleshooting table before atte
 
 ### Platform coverage
 
-All ten Linux installation jobs passed in [GitHub Actions run 51956927820](https://github.com/washka20/atlas/actions/runs/51956927820) at [revision 06502b5](https://github.com/washka20/atlas/commit/06502b55483d8119739a065e280aa5379941f085). Each job used a clean runner with the required packages already available.
+All ten Linux installation jobs passed in [GitHub Actions run 51958756939](https://github.com/washka20/atlas/actions/runs/51958756939) at [revision 0f38466](https://github.com/washka20/atlas/commit/0f384662791adced1f4f3ecd86e3a75106b0616a). Each job used a clean runner with the required packages already available.
 
 | Distribution | Architecture | Docker + Caddy | Docker + external | Native + Caddy | Native + external |
 |---|---|---|---|---|---|

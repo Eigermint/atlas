@@ -1,0 +1,501 @@
+{
+  "started_utc": "2026-12-26T14:38:31+00:00",
+  "platform": "Darwin arm64",
+  "scope": "One machine, fresh isolated profiles, loopback only. No WAN, physical display or model calls.",
+  "clock": "Node performance.now, cumulative milliseconds. Median and nearest-rank p95.",
+  "chat": "Unique 64-byte messages, serial, alternating sender in shared modes. Timing starts at Playwright Enter after filling the composer.",
+  "file": "Replace one 1 MiB HTML file through the project API with the browser closed. Includes request serialization. Byte equality verified outside the timer.",
+  "commit": "First observation of a newer committed record in each temporary SQLite database, opened read-only.",
+  "queue_drained": "First empty sender outbox after the new commit. This records delivery acknowledgement, not human reading.",
+  "max_poll_gap": "Largest actual interval between database probes in each sample. Detection is an upper bound.",
+  "dom": "First observation of the exact message in the chat DOM, including browser automation overhead.",
+  "visible": "Center of the message passes a viewport hit test after two requestAnimationFrame callbacks. Includes automation overhead. This is a paint proxy.",
+  "recovery": "One sender restart per mode. Shared: disconnect, queue one message, restart offline, resume, observe exactly one copy on each side. Times start at route resume.",
+  "modes": {
+    "personal": {
+      "route": "Private local project. No sync route.",
+      "chat": {
+        "samples": 40,
+        "ms": {
+          "local_commit": {
+            "median": 2.3,
+            "p95": 3.9
+          },
+          "max_poll_gap": {
+            "median": 2.2,
+            "p95": 2.6
+          },
+          "local_dom": {
+            "median": 19.7,
+            "p95": 21.5
+          },
+          "local_visible": {
+            "median": 46.6,
+            "p95": 47.9
+          }
+        }
+      },
+      "file": {
+        "samples": 20,
+        "ms": {
+          "local_commit": {
+            "median": 8.2,
+            "p95": 9.2
+          },
+          "max_poll_gap": {
+            "median": 3.1,
+            "p95": 3.4
+          }
+        }
+      },
+      "recovery": {
+        "sender_restart": true,
+        "local_copies": 1
+      }
+    },
+    "relay": {
+      "route": "Separate Go relay with loopback HTTP and WebSocket.",
+      "chat": {
+        "samples": 40,
+        "ms": {
+          "local_commit": {
+            "median": 4.7,
+            "p95": 5.0
+          },
+          "queue_drained": {
+            "median": 13.6,
+            "p95": 15.8
+          },
+          "peer_commit": {
+            "median": 15.9,
+            "p95": 17.3
+          },
+          "max_poll_gap": {
+            "median": 2.6,
+            "p95": 3.1
+          },
+          "local_dom": {
+            "median": 20.9,
+            "p95": 22.2
+          },
+          "local_visible": {
+            "median": 47.2,
+            "p95": 47.5
+          },
+          "peer_dom": {
+            "median": 22.2,
+            "p95": 25.0
+          },
+          "peer_visible": {
+            "median": 47.2,
+            "p95": 47.5
+          }
+        }
+      },
+      "file": {
+        "samples": 20,
+        "ms": {
+          "local_commit": {
+            "median": 51.3,
+            "p95": 52.3
+          },
+          "queue_drained": {
+            "median": 80.7,
+            "p95": 88.9
+          },
+          "peer_commit": {
+            "median": 126.2,
+            "p95": 136.9
+          },
+          "max_poll_gap": {
+            "median": 3.0,
+            "p95": 3.6
+          }
+        }
+      },
+      "chat_by_direction": {
+        "owner_to_peer": {
+          "samples": 20,
+          "ms": {
+            "local_commit": {
+              "median": 4.7,
+              "p95": 5.0
+            },
+            "queue_drained": {
+              "median": 13.6,
+              "p95": 16.4
+            },
+            "peer_commit": {
+              "median": 15.8,
+              "p95": 18.3
+            },
+            "max_poll_gap": {
+              "median": 2.6,
+              "p95": 2.7
+            },
+            "local_dom": {
+              "median": 20.6,
+              "p95": 22.1
+            },
+            "local_visible": {
+              "median": 47.2,
+              "p95": 47.5
+            },
+            "peer_dom": {
+              "median": 22.0,
+              "p95": 25.0
+            },
+            "peer_visible": {
+              "median": 47.3,
+              "p95": 47.5
+            }
+          }
+        },
+        "peer_to_owner": {
+          "samples": 20,
+          "ms": {
+            "local_commit": {
+              "median": 4.7,
+              "p95": 4.8
+            },
+            "queue_drained": {
+              "median": 14.5,
+              "p95": 15.5
+            },
+            "peer_commit": {
+              "median": 16.6,
+              "p95": 17.3
+            },
+            "max_poll_gap": {
+              "median": 2.6,
+              "p95": 3.1
+            },
+            "local_dom": {
+              "median": 21.3,
+              "p95": 22.5
+            },
+            "local_visible": {
+              "median": 47.2,
+              "p95": 47.5
+            },
+            "peer_dom": {
+              "median": 22.3,
+              "p95": 24.2
+            },
+            "peer_visible": {
+              "median": 47.1,
+              "p95": 47.4
+            }
+          }
+        }
+      },
+      "recovery": {
+        "queue_drained": 243.6,
+        "peer_commit": 250.2,
+        "max_poll_gap": 3.1,
+        "sender_restart": true,
+        "queue_preserved": true,
+        "local_copies": 1,
+        "peer_copies": 1
+      }
+    },
+    "direct": {
+      "route": "Owner-hosted Go service with pinned TLS on 127.0.0.1.",
+      "chat": {
+        "samples": 40,
+        "ms": {
+          "local_commit": {
+            "median": 4.7,
+            "p95": 5.4
+          },
+          "queue_drained": {
+            "median": 14.5,
+            "p95": 18.9
+          },
+          "peer_commit": {
+            "median": 16.4,
+            "p95": 18.3
+          },
+          "max_poll_gap": {
+            "median": 2.6,
+            "p95": 3.0
+          },
+          "local_dom": {
+            "median": 18.6,
+            "p95": 24.2
+          },
+          "local_visible": {
+            "median": 45.2,
+            "p95": 47.5
+          },
+          "peer_dom": {
+            "median": 22.2,
+            "p95": 28.0
+          },
+          "peer_visible": {
+            "median": 44.3,
+            "p95": 47.8
+          }
+        }
+      },
+      "file": {
+        "samples": 20,
+        "ms": {
+          "local_commit": {
+            "median": 51.2,
+            "p95": 53.1
+          },
+          "queue_drained": {
+            "median": 79.7,
+            "p95": 89.4
+          },
+          "peer_commit": {
+            "median": 127.8,
+            "p95": 138.3
+          },
+          "max_poll_gap": {
+            "median": 3.1,
+            "p95": 3.3
+          }
+        }
+      },
+      "chat_by_direction": {
+        "owner_to_peer": {
+          "samples": 20,
+          "ms": {
+            "local_commit": {
+              "median": 4.6,
+              "p95": 5.3
+            },
+            "queue_drained": {
+              "median": 14.5,
+              "p95": 18.9
+            },
+            "peer_commit": {
+              "median": 16.5,
+              "p95": 18.9
+            },
+            "max_poll_gap": {
+              "median": 2.6,
+              "p95": 3.0
+            },
+            "local_dom": {
+              "median": 21.5,
+              "p95": 24.2
+            },
+            "local_visible": {
+              "median": 46.9,
+              "p95": 47.7
+            },
+            "peer_dom": {
+              "median": 22.6,
+              "p95": 28.0
+            },
+            "peer_visible": {
+              "median": 41.6,
+              "p95": 42.5
+            }
+          }
+        },
+        "peer_to_owner": {
+          "samples": 20,
+          "ms": {
+            "local_commit": {
+              "median": 4.7,
+              "p95": 5.4
+            },
+            "queue_drained": {
+              "median": 14.7,
+              "p95": 18.3
+            },
+            "peer_commit": {
+              "median": 16.2,
+              "p95": 17.5
+            },
+            "max_poll_gap": {
+              "median": 2.6,
+              "p95": 3.0
+            },
+            "local_dom": {
+              "median": 16.0,
+              "p95": 17.6
+            },
+            "local_visible": {
+              "median": 42.3,
+              "p95": 43.1
+            },
+            "peer_dom": {
+              "median": 22.0,
+              "p95": 25.8
+            },
+            "peer_visible": {
+              "median": 47.3,
+              "p95": 47.9
+            }
+          }
+        }
+      },
+      "recovery": {
+        "queue_drained": 246.6,
+        "peer_commit": 256.9,
+        "max_poll_gap": 2.7,
+        "sender_restart": true,
+        "queue_preserved": true,
+        "local_copies": 1,
+        "peer_copies": 1
+      }
+    },
+    "internet": {
+      "route": "Test-only iroh QUIC on loopback with pinned TLS. No public rendezvous or relay.",
+      "chat": {
+        "samples": 40,
+        "ms": {
+          "local_commit": {
+            "median": 4.6,
+            "p95": 4.8
+          },
+          "queue_drained": {
+            "median": 14.0,
+            "p95": 15.8
+          },
+          "peer_commit": {
+            "median": 15.9,
+            "p95": 17.8
+          },
+          "max_poll_gap": {
+            "median": 2.6,
+            "p95": 3.1
+          },
+          "local_dom": {
+            "median": 15.9,
+            "p95": 21.5
+          },
+          "local_visible": {
+            "median": 43.0,
+            "p95": 47.7
+          },
+          "peer_dom": {
+            "median": 21.8,
+            "p95": 24.9
+          },
+          "peer_visible": {
+            "median": 42.9,
+            "p95": 47.4
+          }
+        }
+      },
+      "file": {
+        "samples": 20,
+        "ms": {
+          "local_commit": {
+            "median": 51.6,
+            "p95": 53.4
+          },
+          "queue_drained": {
+            "median": 81.8,
+            "p95": 88.7
+          },
+          "peer_commit": {
+            "median": 133.8,
+            "p95": 141.0
+          },
+          "max_poll_gap": {
+            "median": 2.8,
+            "p95": 3.4
+          }
+        }
+      },
+      "chat_by_direction": {
+        "owner_to_peer": {
+          "samples": 20,
+          "ms": {
+            "local_commit": {
+              "median": 4.5,
+              "p95": 4.8
+            },
+            "queue_drained": {
+              "median": 14.0,
+              "p95": 16.0
+            },
+            "peer_commit": {
+              "median": 16.5,
+              "p95": 18.1
+            },
+            "max_poll_gap": {
+              "median": 2.8,
+              "p95": 3.1
+            },
+            "local_dom": {
+              "median": 10.8,
+              "p95": 12.8
+            },
+            "local_visible": {
+              "median": 38.2,
+              "p95": 38.8
+            },
+            "peer_dom": {
+              "median": 21.4,
+              "p95": 24.9
+            },
+            "peer_visible": {
+              "median": 47.1,
+              "p95": 47.5
+            }
+          }
+        },
+        "peer_to_owner": {
+          "samples": 20,
+          "ms": {
+            "local_commit": {
+              "median": 4.6,
+              "p95": 4.7
+            },
+            "queue_drained": {
+              "median": 14.0,
+              "p95": 15.6
+            },
+            "peer_commit": {
+              "median": 15.8,
+              "p95": 16.7
+            },
+            "max_poll_gap": {
+              "median": 2.6,
+              "p95": 2.8
+            },
+            "local_dom": {
+              "median": 20.4,
+              "p95": 21.9
+            },
+            "local_visible": {
+              "median": 47.2,
+              "p95": 48.2
+            },
+            "peer_dom": {
+              "median": 22.0,
+              "p95": 24.4
+            },
+            "peer_visible": {
+              "median": 38.1,
+              "p95": 39.3
+            }
+          }
+        }
+      },
+      "recovery": {
+        "queue_drained": 44.8,
+        "peer_commit": 44.8,
+        "max_poll_gap": 3.6,
+        "sender_restart": true,
+        "queue_preserved": true,
+        "local_copies": 1,
+        "peer_copies": 1
+      }
+    }
+  },
+  "input_fingerprint": "99cb528e93846999",
+  "chromium": "159.0.8154.113",
+  "chat_warmups": 4,
+  "nominal_poll_interval_ms": 2,
+  "source_changed_during_run": false,
+  "finished_utc": "2026-12-26T14:39:01+00:00"
+}

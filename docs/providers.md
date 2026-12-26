@@ -12,6 +12,35 @@ Each Mac has its own connections. Choose a trusted program or API address, selec
 
 Enter a base URL without the final request path. An OpenAI-compatible service on the same Mac might use `http://127.0.0.1:8080/v1`. Its API key is optional. Only `127.0.0.1`, `localhost`, and `[::1]` allow HTTP. Remote services require HTTPS with a trusted certificate. Atlas rejects redirects. Ollama connections require a loopback address and reject model IDs ending in `:cloud` or `-cloud`.
 
+## Permissions on each Mac
+
+1. Open **My assistants**, add a connection, enter the model ID and run its connection check. A successful discovery request only verifies that operation.
+2. In **Permissions on this Mac**, select the project and assistant. Decide whether only you or another editor can initiate a request. Set permission separately for replies, creating variants, external transfers, reading source files and writing a proposal. Blocking a required action prevents the task.
+3. In **Context and limits**, decide if nearby screens or a text attachment may be added. Set the daily call limit, optional character limit and expiry. Limits count calls and submitted characters on the executing Mac. They are not currency budgets. Model connections are private until the owner allows requests from the team. Then a teammate sees the display name, model ID and allowed actions.
+4. To work with source code, open **Repository and tools** and choose the local folder and allowed relative paths. Each participant configures this independently. An invitation alone grants no repository access.
+
+## Ask a question
+
+Select one or more screens or inspect an element. Use **Ask assistant**, the `@` picker, or a configured assistant name at the start of the message. Choose what to do and how to review it.
+
+| Format | Calls for an uninterrupted question | Outcome |
+|---|---:|---|
+| One assistant | 1 | One reply |
+| Two opinions | 2 | Two separate answers, both based on the same captured context |
+| Joint answer | Up to 5 | Two independent answers, a draft by the first assistant, then one vote from each assistant on that exact draft |
+
+For a joint answer the first connection can make three calls and the second can make two. A one-request approval covers those steps for the same model and request, subject to local permissions and limits. Atlas labels the draft as agreed only when both confirm the same text. Use **Show both opinions** to inspect the inputs to the decision. A disagreement, cancellation or missing reply leaves the result unconfirmed. Two connections can point at the same underlying model. Choose different models if you want distinct perspectives.
+
+**Review request** shows the captured context before **Send request**. It contains up to 25 recent messages in the relevant thread, 20 project decisions or votes, selected HTML sources and associated comments. Excerpts can be truncated. The selected element is identified by its selector and screen revision. The overall context must be below 2 MiB. Add adjacent screens or one UTF-8 `.txt`, `.md`, `.csv` or `.json` file up to 64 KiB when each assistant permits it. The question and materials belong to the shared project. Check for secrets first.
+
+Changing a connection, permissions or selected materials can invalidate an open confirmation. Open the request again and inspect it. Changes to a visual revision can invalidate an assistant's proposal even if only a linked stylesheet changed.
+
+## Automatic replies and task history
+
+Open a specific message with **Discuss**, then choose **Automatic replies**. Select assistants, a delay of 5–300 seconds and 1–10 follow-ups. Consecutive human messages restart the delay. Assistant answers, task notes and progress events do not schedule new replies. Disable the option in the same thread to cancel pending automatic participation. Active provider requests have separate cancellation controls.
+
+The **Tasks** tab shows both live and past work. Open a row for the initiating participant, selection, progress, submitted context and available result. A task note preserves the existing chat draft. It informs your teammate without changing a prompt already sent. Closing a running app may interrupt a request. Check the result before explicitly retrying.
+
 ## Subscription tools
 
 1. Install the provider’s official native executable. Sign in personally and check that your plan permits scripted use. Atlas leaves API key environment variables out of the CLI process.

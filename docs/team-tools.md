@@ -1,8 +1,23 @@
 # Work on one Atlas task from a terminal or MCP client
 
-Use [team_tools.py](../team_tools.py) with Python 3.11 or later on the Mac running Atlas. It needs only the Python standard library. The desktop app decides which project, task, screen, actions and expiry belong to a token. The same checks apply to every command and every MCP tool call.
+The [Mac app](macos.md) includes a task client and MCP server. You can also use [team_tools.py](../team_tools.py) with Python 3.11 or later and the standard library from a checkout. The desktop app decides which project, task, screen, actions and expiry belong to a token. The same checks apply to every command and every MCP tool call.
 
 Keep Atlas open. Have the owner grant access to the intended task and give the token to the local tool process through `ATLAS_TASK_TOKEN`. Keep it out of commands, prompts, configuration files and logs. A process that receives this environment variable can use the grant until it expires or the owner revokes it.
+
+## Issue a task
+
+1. Open the shared project. In **Settings → Repository and tools**, enable the intended CLI or MCP integration on your own Mac.
+2. Select the screen or screens to expose. Open the chat actions menu and grant access to one task. Choose the channel, duration and whether a separate variant may be proposed.
+3. Copy the generated command or MCP configuration. Its path matches your installation. Copy the one-time token separately. Issue it only to the intended local process. The grant remains bound to one task until it is completed, cancelled, revoked or expired.
+
+The packaged client needs no source checkout. If Atlas is in Applications, use the following command to inspect its interface. Adjust the path if you installed it elsewhere.
+
+```sh
+atlas="/Applications/Атлас.app/Contents/MacOS/atlas-host"
+"$atlas" tools --help
+```
+
+For the examples below, the packaged equivalent of `python3 -I ./team_tools.py context` is `"$atlas" tools context`. Use the same substitution for other subcommands.
 
 ## Example session
 
@@ -40,7 +55,16 @@ When you need to stop, provide a reason with `printf '%s' 'Waiting for updated c
 
 ## Connect a local MCP client
 
-Configure a stdio server with this executable and argument list. Use absolute paths on your Mac. Supply `ATLAS_TASK_TOKEN` through the client's secret store or its child process environment. Some clients start servers with an empty environment. Check the environment passed to this process before troubleshooting authorization.
+Use the generated configuration. For the packaged application in the default location the command and arguments look like this.
+
+```json
+{
+  "command": "/Applications/Атлас.app/Contents/MacOS/atlas-host",
+  "args": ["tools", "mcp"]
+}
+```
+
+For a checkout, use absolute paths on your Mac. Supply `ATLAS_TASK_TOKEN` through the client's secret store or its child process environment. Some clients start servers with an empty environment. Check the environment passed to this process before troubleshooting authorization.
 
 ```json
 {
