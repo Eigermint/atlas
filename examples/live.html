@@ -1,0 +1,2164 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Атлас · Холст экранов</title>
+<script id="atlas-appearance">// Apply the saved choice before the first paint. The system preference stays live.
+document.documentElement.classList.add('atlas-loading');
+window.addEventListener('pagereveal',e=>{window.atlasPageTransition=e.viewTransition||null;});
+window.atlasAppearance=(()=>{
+  const key='atlas-interface-appearance', modes=['system','light','dark'];
+  const scheme=matchMedia('(prefers-color-scheme: dark)');
+  let mode='system', revision=0, writes=Promise.resolve(), reading=false;
+  try{const saved=localStorage.getItem(key);if(modes.includes(saved))mode=saved;}catch{}
+  let themeTimer;
+  function apply(value){
+    mode=modes.includes(value)?value:'system';
+    const root=document.documentElement;
+    const next=mode==='system'?(scheme.matches?'dark':'light'):mode;
+    if(document.body && root.dataset.atlasColor && root.dataset.atlasColor!==next){
+      root.classList.add('atlas-theme-change');clearTimeout(themeTimer);
+      themeTimer=setTimeout(()=>root.classList.remove('atlas-theme-change'),220);
+    }
+    root.dataset.atlasColor=next;
+    for(const select of document.querySelectorAll('select[data-atlas-appearance]'))select.value=mode;
+    window.webkit?.messageHandlers?.atlasAppearance?.postMessage(mode);
+  }
+  function remember(value){
+    apply(value);
+    try{localStorage.setItem(key,mode);}catch{}
+  }
+  // The host's existing layout store accepts a single theme field on an isolated key.
+  const endpoint='/api/layouts?id=atlas-interface-appearance';
+  async function shared(value){
+    const headers={'X-Atlas-Client':'1'},options={headers,cache:'no-store'};
+    if(value!==undefined){headers['Content-Type']='application/json';options.method='POST';options.body=JSON.stringify({theme:value});}
+    const res=await fetch(endpoint,options);
+    if(!res.ok)throw Error('Не удалось сохранить общую тему.');
+    return res.json();
+  }
+  async function sync(){
+    if(!window.atlasHost||document.hidden||reading)return;
+    const at=revision;reading=true;
+    try{
+      await writes;
+      const result=await shared();
+      if(revision===at&&modes.includes(result.value?.theme)&&result.value.theme!==mode)remember(result.value.theme);
+    }catch{}finally{reading=false;}
+  }
+  function change(value){
+    if(!modes.includes(value))return;
+    revision++;remember(value);
+    if(window.atlasHost)writes=writes.then(()=>shared(value)).catch(()=>{if(typeof tell==='function')tell('Тема применена в этом окне. Общую настройку сохранить не удалось.');});
+  }
+  function bind(select){select.value=mode;select.onchange=()=>change(select.value);}
+  addEventListener('storage',e=>{if(e.key===key){revision++;apply(e.newValue);}});
+  scheme.addEventListener('change',()=>{if(mode==='system')apply(mode);});
+  document.addEventListener('DOMContentLoaded',()=>{
+    for(const select of document.querySelectorAll('select[data-atlas-appearance]'))bind(select);
+    if(window.atlasHost){sync();addEventListener('focus',sync);document.addEventListener('visibilitychange',sync);setInterval(sync,3500);}
+  });
+  apply(mode);
+  return {bind};
+})();
+</script>
+<style>:root{--ink:#282931;--muted:#525767;--quiet:#65697a;--line:#d7d9e1;--rail:#faf9f7;--paper:#f0efed;--base:#f8f7f5;--surface:#fffefd;--field:#ffffff;--accent:#555d97;--on-accent:#ffffff;--accent-hover:#464f86;--tint:#e9eaf6;--tint-hover:#dedff0;--focus:#5965ab;--hover:#f0eff3;--pressed:#e5e5ec;--selection:#d9ddfa;--edge:#747b98;--grid:#c6c6d0;--frame-line:#c4c6cf;--cover:#e7e8ee;--cover-alt:#ebe8e3;--badge:#eeeef3;--shadow:#26294412;--backdrop:#24263652;--toast-bg:#303447;--toast-ink:#ffffff;--warning:#875120;--source-glow:#6672be25}
+:root[data-atlas-color="dark"]{color-scheme:dark;--ink:#e6e6ec;--muted:#bbc0d0;--quiet:#a7aec1;--line:#404552;--rail:#1d2027;--paper:#191c22;--base:#191b21;--surface:#242730;--field:#20232b;--accent:#b6bdf7;--on-accent:#20243d;--accent-hover:#c8ceff;--tint:#33394f;--tint-hover:#404761;--focus:#b4bfff;--hover:#303440;--pressed:#3a3f4c;--selection:#414c75;--edge:#8e98ba;--grid:#353b49;--frame-line:#494e60;--cover:#2e3341;--cover-alt:#302f36;--badge:#343946;--shadow:#00000030;--backdrop:#090b12a6;--toast-bg:#d9def3;--toast-ink:#202334;--warning:#edb988;--source-glow:#9daeff36}
+
+:root{color-scheme:light;--bar:58px;--rail-w:236px;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink)}*{box-sizing:border-box}body{margin:0;overflow:hidden}button,select,input,summary{font:inherit;color:inherit}button,select,summary{cursor:pointer}button,summary{border:0;background:transparent}button,summary,select{border-radius:7px}button:hover,summary:hover{background:var(--hover)}button:active,summary:active{background:var(--pressed)}button:disabled,select:disabled{opacity:.52;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,.handle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}::selection{background:var(--selection)}button,output,small,.count{font-variant-numeric:tabular-nums}svg.ico{width:17px;height:17px;flex:none;pointer-events:none;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}[hidden]{display:none!important}.sprite{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}.grow{flex:1}
+header{height:var(--bar);display:flex;align-items:center;gap:12px;padding:0 20px 0 16px;background:var(--surface);border-bottom:1px solid var(--line);position:relative;z-index:5}.brand{display:flex;align-items:center;gap:9px;font-size:21px;font-weight:690;letter-spacing:-.7px}.mark{width:27px;height:27px;background:var(--accent);border-radius:7px;display:grid;grid-template-columns:repeat(2,5px);grid-template-rows:repeat(2,5px);place-content:center;gap:3px}.mark i{border:1px solid var(--on-accent);border-radius:1px}.mark i:first-child{background:var(--on-accent)}.divider{height:18px;width:1px;background:var(--line);flex:none}.projectname{color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.action,.menu summary,.iconbtn,.expand,.controls button,#player button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:6px 10px}.iconbtn{width:34px;color:var(--muted)}.primary{background:var(--accent);color:var(--on-accent);font-size:13px;font-weight:590;padding:7px 13px}.primary:hover{background:var(--accent-hover)}.menu{position:relative}.menu summary{list-style:none;border:1px solid var(--line);font-size:13px;font-weight:530;gap:7px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary{background:var(--hover)}.menu .dropdown{position:absolute;right:0;top:41px;width:266px;padding:7px;border-radius:11px;background:var(--surface);border:1px solid var(--line);box-shadow:0 9px 26px var(--shadow);max-height:calc(100dvh - 70px);overflow:auto}.dropdown button,.dropdown label{display:block;width:100%;text-align:left;padding:8px 10px;font-size:13px}.dropdown select{display:block;width:100%;margin-top:5px;border:1px solid var(--line);padding:6px;background:var(--surface)}.dropdown hr{border:0;border-top:1px solid var(--line);margin:5px}.dropdown .warn:hover{color:var(--warning)}
+main{display:flex;height:calc(100dvh - var(--bar))}aside{width:var(--rail-w);flex:none;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--rail);padding:20px 12px 12px}.rail-heading{display:flex;align-items:center;justify-content:space-between;margin:0 7px 12px}.rail-heading h2{margin:0;font-size:15px;font-weight:640;letter-spacing:-.25px}.rail-heading small{font-size:12px;color:var(--quiet)}.search{display:flex;align-items:center;gap:8px;padding:0 10px;height:33px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--quiet);margin-bottom:13px}.search input{width:100%;min-width:0;border:0;background:none;outline:0;font-size:12px;caret-color:var(--focus)}.search input::placeholder{color:var(--quiet)}.search:focus-within{outline:2px solid var(--focus);outline-offset:1px}.search input:focus-visible{outline:none}#nav{min-height:0;flex:1;overflow:auto;scrollbar-color:var(--frame-line) transparent;scrollbar-width:thin}aside button{display:flex;align-items:center;width:100%;text-align:left;gap:8px}.flow{margin:7px 0 3px;padding:6px 8px;min-height:31px;font-weight:620;font-size:13px}.flow .ico{width:15px;height:15px;color:var(--muted)}.flow small{margin-left:auto;font-size:11px;font-weight:500;min-width:20px;text-align:center;border-radius:4px;background:var(--badge);color:var(--muted)}.navscreen{min-height:32px;padding:5px 8px 5px 18px;font-size:13px;color:var(--muted)}.navscreen .ord{flex:none;color:var(--quiet);min-width:20px;font-size:11px;font-variant-numeric:tabular-nums}.navtext{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.current{background:var(--tint);color:var(--accent)}.navscreen.current{font-weight:600}.navscreen.current .ord{color:var(--accent)}.rail-footer{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}.rail-footer button{font-size:12px;min-height:34px;padding:6px 8px;color:var(--muted)}.rail-footer button .ico:last-child{margin-left:auto;width:13px}.noresult{margin:12px 8px;color:var(--muted);font-size:13px}
+#stage{flex:1;min-width:0;position:relative;overflow:hidden;background:var(--paper) radial-gradient(circle,var(--grid) 1px,transparent 1.15px) 0 0/20px 20px;touch-action:none;cursor:grab}#world{position:absolute;inset:0 auto auto 0;transform-origin:0 0;width:0;height:0}.flowlabel,.sectionlabel{position:absolute;white-space:nowrap;pointer-events:none}.flowlabel{font-size:25px;line-height:1.1;font-weight:650;letter-spacing:-.85px}.sectionlabel{font-size:14px;color:var(--muted);display:flex;align-items:center;gap:9px}.sectionlabel::after{content:"";flex:1;height:1px;background:var(--frame-line)}.card{position:absolute;overflow:hidden;background:var(--surface);border-radius:10px;outline:1px solid var(--frame-line);box-shadow:0 3px 8px var(--shadow)}.card.selected,.card.target{outline:2px solid var(--focus)}.handle{height:38px;display:flex;align-items:center;gap:9px;padding:0 8px 0 11px;background:var(--surface);border-bottom:1px solid var(--line);cursor:grab;user-select:none;touch-action:none}.selected .handle,.target .handle{background:var(--tint)}.handle:active{cursor:grabbing}.handle b{font-size:calc(13px * var(--read-scale,1));font-weight:600;letter-spacing:-.15px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}.handle small{flex:none;font-size:calc(10px * var(--read-scale,1));font-weight:600;color:var(--muted);background:var(--badge);border-radius:4px;padding:2px 4px;line-height:1.3}.expand{margin-left:auto;min-width:32px;min-height:30px;padding:4px;color:var(--muted)}.expand .ico{width:16px;height:16px}.viewport{position:relative;overflow:hidden;background:rgb(255 255 255);color-scheme:light}.viewport iframe{position:absolute;left:0;top:0;transform-origin:0 0;border:0;background:rgb(255 255 255);color-scheme:light;pointer-events:none}.shield{position:absolute;inset:0;cursor:zoom-in}.low .viewport,.low .handle small,.low .expand{display:none}.low .handle{height:100%;justify-content:center}.low .handle b{font-size:55px}
+#edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:2}.edge{fill:none;stroke:var(--edge);stroke-width:1.45;vector-effect:non-scaling-stroke}.edge.unrelated{opacity:.18}.edge.related{stroke:var(--accent);stroke-width:1.85}.hit{fill:none;stroke:transparent;stroke-width:11;vector-effect:non-scaling-stroke;pointer-events:stroke;cursor:pointer}.edge.active-edge{opacity:1;stroke:var(--focus);stroke-width:2.8}.sourcebox{position:absolute;outline:3px solid var(--focus);border-radius:4px;background:var(--source-glow);pointer-events:none;z-index:3}
+.controls{position:absolute;right:18px;bottom:16px;display:flex;align-items:center;gap:2px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 3px 12px var(--shadow);white-space:nowrap;cursor:default}.controls button{min-width:32px;min-height:32px;padding:4px 8px;font-size:12px;font-weight:550}.controls output{width:41px;text-align:center;font-size:12px;font-weight:580}.controls .divider{margin:0 3px}#linksToggle[aria-pressed=true]{color:var(--accent);background:var(--tint)}#linksToggle[aria-pressed=false]{color:var(--muted)}.count{position:absolute;bottom:19px;left:17px;color:var(--muted);font-size:12px;background:var(--paper);padding:2px 5px;pointer-events:auto}.toast{position:fixed;left:50%;bottom:75px;transform:translateX(-50%);z-index:12;max-width:min(660px,92vw);padding:10px 15px;border-radius:8px;background:var(--toast-bg);color:var(--on-accent);pointer-events:none}.empty{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);text-align:center;max-width:320px}.empty p{color:var(--muted)}body.dragover #stage{outline:3px dashed var(--focus);outline-offset:-10px}
+#player{position:fixed;inset:0;background:var(--paper);z-index:8;display:flex;flex-direction:column}#player header{flex:none}#player button{font-size:13px}body.presenting #player{bottom:auto}
+body.presenting>header,body.presenting #side,body.presenting #stage>.controls,body.presenting #stage>.count,body.presenting #world>:not(.presented){display:none}
+body.presenting #stage,body.presenting #world,body.presenting .card.presented,body.presenting .presented .viewport{position:fixed;inset:var(--bar) 0 0;width:auto!important;height:auto!important;transform:none!important;overflow:hidden;border:0;border-radius:0;box-shadow:none;outline:none}
+body.presenting .presented .viewport{display:block}
+body.presenting .presented .handle,body.presenting .presented .shield,body.presenting .presented .review-pin{display:none}
+body.presenting .presented iframe.live-frame{width:calc(100% / var(--player-scale,1))!important;height:calc(100% / var(--player-scale,1))!important;transform:scale(var(--player-scale,1))!important;pointer-events:auto}
+.shield::after{content:"Предпросмотр · Нажмите для запуска";position:absolute;inset:auto 8px 8px auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;pointer-events:none}
+.review-picking .shield::after{display:none}
+#help{width:min(490px,92vw);border:1px solid var(--line);border-radius:14px;color:var(--ink);padding:26px}#help::backdrop{background:var(--backdrop)}#help h2{margin:0}#help p{line-height:1.6}#closehelp{padding:7px 12px;background:var(--accent);color:var(--on-accent)}.alert{color:var(--warning)}
+@media(min-width:781px){.compactlabel{display:none}}@media(max-width:780px){:root{--rail-w:196px}header{gap:7px;padding:0 10px}.projectname,header>.divider,.widelabel{display:none}.controls{right:10px;bottom:12px}.count{bottom:59px;left:10px}}@media(max-width:630px){:root{--bar:54px}.brand{font-size:19px}.mark{width:23px;height:23px}aside{position:absolute;z-index:4;inset:var(--bar) auto 0 0;width:min(270px,82vw);box-shadow:8px 0 24px var(--shadow)}header{gap:5px}.iconbtn{width:32px}.controls{right:50%;transform:translateX(50%);bottom:max(12px,env(safe-area-inset-bottom))}.count{display:none}.primary{padding:7px 10px}#ptitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#player header{gap:3px}#pid{display:none}}@media(prefers-reduced-motion:no-preference){button,summary{transition:background-color .12s,color .12s}.card{transition:outline-color .15s}}
+.run-inline,.end-inline{font-size:12px;padding:4px 8px;line-height:1.4;white-space:nowrap;min-height:28px}.run-inline{margin-left:auto;color:var(--accent);background:var(--tint);font-weight:600}.run-inline:hover{background:var(--tint-hover)}.end-inline{color:var(--muted)}.handle .expand{margin-left:0}.running .handle{background:var(--tint)}.running .viewport iframe.live-frame{pointer-events:auto}.running .shield,.low .run-inline,.low .end-inline{display:none}.running:not(.engaged) .shield{cursor:pointer}.live-status{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-size:12px;font-weight:600;white-space:nowrap;cursor:inherit}.live-status::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}.low .live-status{display:none}
+#libraryHome{color:var(--accent);font-size:13px;font-weight:570;text-decoration:none;padding:6px;border-radius:6px}#libraryHome:hover{background:var(--tint)}@media(max-width:630px){body>header:has(#libraryHome) .brand{display:none}#libraryHome{font-size:12px;padding:4px}}
+
+body{background:var(--base)}#help,#libdialog{background:var(--surface);color:var(--ink)}.toast{color:var(--toast-ink)}
+select[data-atlas-appearance]{background:var(--field);color:var(--ink);border:1px solid var(--line);font:inherit;border-radius:7px;padding:5px 8px;cursor:pointer}
+.handle .variant{font-size:12px;padding:4px 7px;white-space:nowrap;color:var(--accent)}.handle .variant:hover{background:var(--tint)}.low .variant{display:none}.screen-picker{padding:22px;width:min(410px,94vw);max-height:85dvh;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink)}.screen-picker::backdrop{background:var(--backdrop)}.screen-picker h2{margin:0 0 14px;font-size:20px}.screen-picker h3{margin:18px 0 6px;font-size:14px}.screen-picker footer{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:16px}.screen-picker label{display:flex;align-items:center;gap:9px;padding:8px 0;cursor:pointer}.screen-picker a{text-decoration:none}#artifactChoices{max-height:38vh;overflow:auto}#pickFiles{border:1px solid var(--line);border-radius:7px;padding:7px 10px}.screen-picker p{color:var(--muted)}
+.route-choice{display:block;width:100%;text-align:left;padding:7px;border-radius:4px}.route-choice:hover{background:var(--tint)}#routeScreen{min-width:0;max-width:100%}
+@media(max-width:630px){body>header{gap:4px;padding:0 6px}body>header .grow{min-width:0}body>header #libraryHome{font-size:12px;padding:2px}body>header #reviewButton{font-size:12px;padding:4px}body>header .menu summary{padding:4px 6px;font-size:12px}body>header #add{padding:4px 6px;min-width:30px}body>header .compactlabel{display:none}.libactions{justify-content:flex-start}}
+.variant-label{font-size:11px;white-space:nowrap;color:var(--accent);max-width:100px;overflow:hidden;text-overflow:ellipsis}#compareView{margin:auto;padding:0;width:calc(100vw - 32px);max-width:none;height:calc(100dvh - 32px);max-height:none;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px}#compareView::backdrop{background:var(--backdrop)}#compareView>header{height:48px}#comparePanes{height:calc(100% - 48px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line)}.one-pane #comparePanes{grid-template-columns:1fr}.compare-pane{min-width:0;display:flex;flex-direction:column;background:var(--surface)}.compare-bar{display:flex;align-items:center;flex-wrap:wrap;padding:6px;gap:4px;border-bottom:1px solid var(--line)}.compare-bar select{flex:1;min-width:90px;max-width:100%}.compare-bar button,#closeCompare{padding:5px 8px;border-radius:5px;background:var(--tint)}.compare-label{color:var(--muted);font-size:12px}.compare-body{position:relative;overflow:hidden;flex:1;min-height:0;background:var(--paper)}.compare-body iframe{border:0;width:100%;height:100%;background:white}
+@media(max-width:700px){#quickCompare{display:none!important}#compareView{width:100%;height:100dvh;border-radius:0}#comparePanes{grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(0,1fr))}.one-pane #comparePanes{grid-template-rows:1fr}}
+.version-row{display:grid;gap:5px;border-top:1px solid var(--line);padding:12px 0}.version-row small{color:var(--muted)}.version-controls{display:flex;flex-wrap:wrap;gap:6px}.version-controls button{padding:4px 6px;background:var(--tint)}#versions{width:min(590px,94vw)}#versionList{margin-top:16px;max-height:51vh;overflow:auto}#versionName{min-width:0;flex:1}
+.menu .dropdown{max-height:calc(100dvh - var(--bar) - 12px);overflow-y:auto;overscroll-behavior:contain}.review-log{font-size:12px;color:var(--muted)}.review-log summary{cursor:pointer}#screenMenu{position:fixed;z-index:18;min-width:172px;max-width:min(300px,95vw);padding:5px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);box-shadow:0 6px 22px var(--shadow)}#screenMenu strong{display:block;color:var(--muted);font-size:12px;padding:4px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#screenMenu small{display:block;color:var(--muted);padding:0 8px 4px}#screenMenu button{display:block;width:100%;text-align:left;padding:7px 8px;border-radius:4px}#screenMenu button:hover,#screenMenu button:focus-visible{background:var(--tint)}.handle .more-screen{min-width:28px;font-size:16px;line-height:1}.low .more-screen{display:none}.removed-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.removed-row span{overflow-wrap:anywhere}.removed-row button{flex:none;color:var(--accent)}.undo-screen{pointer-events:auto;color:inherit;text-decoration:underline;font-weight:600}
+.atlas-annotation-layer{position:fixed;inset:0;pointer-events:none;z-index:90}
+.atlas-annotation-target{position:absolute;margin:0;padding:0;pointer-events:auto;border:0;border-radius:0;background:transparent!important;color:transparent!important;font-size:1px;overflow:hidden;box-shadow:none!important}
+.atlas-annotation-target:hover{outline:2px solid #2783f5}
+html.atlas-loading body>header,html.atlas-loading body>main,html.atlas-loading #library{visibility:hidden}
+.card,#stage,aside,.compare-pane{transform-origin:0 0}
+@keyframes atlas-pop{from{opacity:0;translate:0 -4px;scale:.985}to{opacity:1;translate:0 0;scale:1}}
+@keyframes atlas-dialog{from{opacity:0;translate:0 9px;scale:.985}to{opacity:1;translate:0 0;scale:1}}
+@media(prefers-reduced-motion:no-preference){
+  button,summary,.navscreen,.libcard,.review-pin{transition:background-color 130ms,color 130ms,border-color 130ms,box-shadow 150ms}
+  button:active:not(:disabled),summary:active{filter:brightness(.95)}
+  .card{transition:box-shadow 160ms,outline-color 140ms}
+  .menu[open] .dropdown,.libmore[open] .libmore-panel{animation:atlas-pop 150ms cubic-bezier(.2,.78,.2,1);transform-origin:top right}
+  .review-pin{animation:atlas-pop 130ms ease-out}
+}
+@supports (transition-behavior: allow-discrete){
+  dialog{opacity:0;translate:0 6px;scale:.99;transition:opacity 110ms ease-in,translate 110ms ease-in,scale 110ms ease-in,display 110ms allow-discrete,overlay 110ms allow-discrete}
+  dialog[open]{opacity:1;translate:0 0;scale:1;transition-duration:190ms;transition-timing-function:cubic-bezier(.2,.78,.2,1)}
+  dialog::backdrop{opacity:0;transition:opacity 120ms,display 120ms allow-discrete,overlay 120ms allow-discrete}
+  dialog[open]::backdrop{opacity:1}
+  dialog:not([open]),dialog:not([open])::backdrop{pointer-events:none}
+  @starting-style{dialog[open]{opacity:0;translate:0 8px;scale:.985}dialog[open]::backdrop{opacity:0}}
+  @media(prefers-reduced-motion:reduce){dialog,dialog[open]{translate:none;scale:none;transition-duration:70ms}dialog::backdrop{transition-duration:70ms}
+    @starting-style{dialog[open]{translate:none;scale:none}}}
+}
+@supports not (transition-behavior: allow-discrete){
+  @media(prefers-reduced-motion:no-preference){dialog[open]{animation:atlas-dialog 180ms ease-out}}
+}
+
+
+@view-transition{navigation:auto}
+@keyframes atlas-old-view{from{opacity:1}to{opacity:0}}
+@keyframes atlas-new-view{from{translate:0 6px}to{translate:0 0}}
+::view-transition{pointer-events:none}
+::view-transition-group(root){animation:none}
+::view-transition-old(root){z-index:1;mix-blend-mode:normal;animation:atlas-old-view 210ms cubic-bezier(.36,0,.35,1) both}
+::view-transition-new(root){z-index:0;mix-blend-mode:normal;animation:atlas-new-view 230ms cubic-bezier(.2,.78,.2,1) both}
+html.atlas-loading::view-transition-old(root),html.atlas-loading::view-transition-new(root){animation-play-state:paused}
+
+@media(prefers-reduced-motion:reduce){::view-transition-old(root){animation-duration:75ms}::view-transition-new(root){animation:none}}
+@supports selector(details::details-content){
+  @media(prefers-reduced-motion:no-preference){
+    :is(.menu,.libmore)::details-content{opacity:0;transition:opacity 105ms,content-visibility 105ms allow-discrete}
+    :is(.menu,.libmore)[open]::details-content{opacity:1}
+    :is(.menu,.libmore):not([open])::details-content{pointer-events:none}
+  }
+}
+@media(max-width:629px) and (prefers-reduced-motion:no-preference){
+  @supports (transition-behavior: allow-discrete){
+    #side{transition:translate 170ms cubic-bezier(.2,.78,.2,1),opacity 140ms,display 170ms allow-discrete}
+    #side[hidden]{translate:-100% 0;opacity:0;pointer-events:none}
+    @starting-style{#side:not([hidden]){translate:-100% 0;opacity:0}}
+  }
+}
+/* Keep transient surfaces and the controls under the pointer independent. */
+/* The canvas is moved by its camera. Focusing a child control must not scroll its outer crop. */
+#stage,.card,.card .viewport{overflow:clip}
+#edges{opacity:1;transition:opacity 140ms ease-out}
+#edges.links-off{opacity:0}
+#edges.links-off .hit{pointer-events:none}
+@keyframes atlas-content-in{from{opacity:.55}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+  :is(body,body>header,aside,#stage,.handle,.libbar,.controls,.dropdown,.libmore-panel,select[data-atlas-appearance]){
+    transition:background-color 170ms,color 140ms,border-color 140ms;
+  }
+  button,summary,.libcard,a.action,input,select{transition:background-color 130ms,color 130ms,border-color 130ms,box-shadow 130ms,filter 100ms}
+  :is(button:enabled,summary,.libcard,a.action):active{filter:brightness(.91)}
+  .version-differences,.review-row form,.review-log[open]>:not(summary),.libempty:not([hidden]),.noresult:not([hidden]),.compare-feedback:not(:empty){animation:atlas-content-in 155ms ease-out}
+}
+@supports (transition-behavior: allow-discrete){
+  #screenMenu{opacity:1;transition:opacity 105ms ease-out,display 105ms allow-discrete}
+  #screenMenu[hidden]{opacity:0;pointer-events:none}
+  @starting-style{#screenMenu:not([hidden]){opacity:0}}
+}
+@media(prefers-reduced-motion:reduce){
+  #edges,#screenMenu{transition-duration:65ms}
+  :is(body,body>header,aside,#stage,.handle,.libbar,.controls,.dropdown,.libmore-panel,select[data-atlas-appearance]){transition:background-color 70ms,color 70ms,border-color 70ms}
+}
+
+/* Switch text once across the midpoint to keep it legible as the surfaces change brightness. */
+html.atlas-theme-change :is(body,body>header,aside,#stage,.handle,.libbar,.controls,.dropdown,.libmore-panel,button,summary,select,.libcard){
+  transition:background-color 160ms ease-in-out,border-color 160ms ease-in-out,color 80ms steps(1,end);
+}
+html.atlas-theme-change .libcard{color:var(--ink)}
+@media(prefers-reduced-motion:reduce){
+  html.atlas-theme-change :is(body,body>header,aside,#stage,.handle,.libbar,.controls,.dropdown,.libmore-panel,button,summary,select,.libcard){transition-duration:70ms,70ms,35ms}
+}
+</style></head>
+<body><!-- Lucide icons 1.89.0
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+—-
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+<svg class="sprite" aria-hidden="true"><defs><symbol id="atlas-icon-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M9 3v18" /></symbol><symbol id="atlas-icon-plus" viewBox="0 0 24 24"><path d="M5 12h14" />
+  <path d="M12 5v14" /></symbol><symbol id="atlas-icon-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol><symbol id="atlas-icon-sliders-horizontal" viewBox="0 0 24 24"><path d="M10 5H3" />
+  <path d="M12 19H3" />
+  <path d="M14 3v4" />
+  <path d="M16 17v4" />
+  <path d="M21 12h-9" />
+  <path d="M21 19h-5" />
+  <path d="M21 5h-7" />
+  <path d="M8 10v4" />
+  <path d="M8 12H3" /></symbol><symbol id="atlas-icon-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol><symbol id="atlas-icon-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></symbol><symbol id="atlas-icon-plug" viewBox="0 0 24 24"><path d="M12 22v-5" />
+  <path d="M15 8V2" />
+  <path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z" />
+  <path d="M9 8V2" /></symbol><symbol id="atlas-icon-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol><symbol id="atlas-icon-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" /></symbol><symbol id="atlas-icon-maximize-2" viewBox="0 0 24 24"><path d="M15 3h6v6" />
+  <path d="m21 3-7 7" />
+  <path d="m3 21 7-7" />
+  <path d="M9 21H3v-6" /></symbol><symbol id="atlas-icon-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" /></symbol><symbol id="atlas-icon-workflow" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2" />
+  <path d="M7 11v4a2 2 0 0 0 2 2h4" />
+  <rect width="8" height="8" x="13" y="13" rx="2" /></symbol><symbol id="atlas-icon-waypoints" viewBox="0 0 24 24"><path d="m10.586 5.414-5.172 5.172" />
+  <path d="m18.586 13.414-5.172 5.172" />
+  <path d="M6 12h12" />
+  <circle cx="12" cy="20" r="2" />
+  <circle cx="12" cy="4" r="2" />
+  <circle cx="20" cy="12" r="2" />
+  <circle cx="4" cy="12" r="2" /></symbol><symbol id="atlas-icon-corner-up-left" viewBox="0 0 24 24"><path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+  <path d="M9 14 4 9l5-5" /></symbol><symbol id="atlas-icon-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7" />
+  <path d="M19 12H5" /></symbol></defs></svg><header><button id="navtoggle" class="iconbtn" aria-label="Сценарии" title="Сценарии" aria-controls="side" aria-expanded="true"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-panel-left"/></svg></button><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Атлас</div><button id="libraryHome" data-library="../library.html" type="button" title="Открыть библиотеку холстов">Библиотека</button><i class="divider"></i><span id="projectname" class="projectname"></span><span class="grow"></span><button id="quickCompare" class="action" hidden>Сравнить варианты</button><button id="add" title="Добавить HTML-файлы на текущий холст" class="action primary" aria-label="Добавить экраны"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-plus"/></svg><span class="widelabel">Добавить экраны</span><span class="compactlabel">Добавить</span></button><details class="menu"><summary><svg class="ico" aria-hidden="true"><use href="#atlas-icon-sliders-horizontal"/></svg>Доска</summary><div class="dropdown">
+<button id="importdir" title="Создать отдельный холст со всеми экранами и ресурсами папки">Открыть папку как новый холст…</button><button id="connect">Подключить папку к Codex…</button><button id="disconnect" hidden>Отключить папку</button><button id="openVersions" hidden>История версий…</button><button id="exportProject" hidden>Скачать проект целиком</button><button id="export">Скачать HTML для показа</button><button id="bridgeMenu" hidden>Связь с Codex</button><button id="compareAction">Сравнить экраны…</button><button id="connections">Переходы экрана…</button><button id="removedScreens" hidden>Удалённые экраны…</button><button id="undoLayout" disabled>Отменить перемещение</button><button id="reflow" title="Сбросить ручные позиции и сгруппировать экраны по сценариям">Расставить экраны автоматически</button><hr><label>Тема интерфейса<select data-atlas-appearance aria-label="Тема интерфейса"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><hr><button id="guide">Как работать с холстом</button></div></details></header>
+<main><aside id="side"><div class="rail-heading"><h2>Сценарии</h2><small id="flowCount"></small></div><label class="search"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-search"/></svg><input id="findScreen" type="search" aria-label="Найти экран" placeholder="Найти экран"></label><nav id="nav" aria-label="Сценарии и экраны"></nav><div class="rail-footer"><button id="bridgeAction"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-plug"/></svg><span id="bridgeText">Подключить Codex</span><svg class="ico" aria-hidden="true"><use href="#atlas-icon-chevron-right"/></svg></button></div></aside><div id="stage" tabindex="0" aria-label="Холст экранов"><div id="world"><svg id="edges" aria-label="Переходы"></svg></div><div class="empty" id="empty" hidden><h2>Добавьте первый экран</h2><p>Нажмите «Добавить экраны», чтобы выбрать HTML из библиотеки или с компьютера.</p></div><div class="controls"><button id="returnView" hidden aria-label="Вернуться к прежнему виду" title="Вернуться к прежнему виду">↶</button><button id="minus" aria-label="Уменьшить масштаб"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-minus"/></svg></button><output id="zoom"></output><button id="plus" aria-label="Увеличить масштаб"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-plus"/></svg></button><i class="divider"></i><button id="fit"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-scan"/></svg>Вписать всё</button><i class="divider"></i><button id="linksToggle" aria-label="Показывать переходы" aria-pressed="true" title="Показывать переходы"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-waypoints"/></svg></button></div><span class="count" id="count"></span></div></main>
+<div id="player" hidden><header><button id="exit"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-arrow-left"/></svg>На холст</button><button id="back" aria-label="Предыдущий экран"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-corner-up-left"/></svg></button><strong id="ptitle"></strong><span class="grow"></span><small id="pid"></small></header></div>
+<dialog id="versions" class="screen-picker" aria-labelledby="versionsTitle"><h2 id="versionsTitle">История версий</h2><p>Версия хранит экраны, ресурсы, решения и заметки блокнота. Ввод в других HTML может жить только до закрытия сеанса.</p><form id="saveVersion"><label>Название версии <input id="versionName" required maxlength="160" placeholder="Например, согласовано"></label><button class="action primary">Сохранить версию</button></form><div id="versionList"></div><footer><button id="closeVersions">Закрыть</button></footer></dialog>
+<dialog id="compareView" aria-labelledby="compareTitle"><header><b id="compareTitle">Сравнение экранов</b><span class="grow"></span><button id="closeCompare">На холст</button></header><div id="comparePanes"></div></dialog>
+<dialog id="routes" class="screen-picker" aria-labelledby="routesTitle"><h2 id="routesTitle">Переходы экрана</h2><label>Экран <select id="routeScreen"></select></label><div id="routeLinks"></div><footer><button id="closeRoutes">Закрыть</button></footer></dialog>
+<div id="screenMenu" role="menu" aria-label="Действия с экраном" hidden><strong id="screenMenuTitle"></strong><small id="removalLinks" hidden></small><button id="removeScreen" role="menuitem">Удалить с холста</button></div>
+<dialog id="removedDialog" class="screen-picker" aria-labelledby="removedTitle"><h2 id="removedTitle">Удалённые экраны</h2><div id="removedList"></div><footer><button id="closeRemoved">Закрыть</button></footer></dialog>
+<dialog id="addScreens" class="screen-picker" aria-labelledby="addTitle"><h2 id="addTitle">Добавить экраны</h2><button id="pickFiles" type="button">Выбрать HTML с компьютера…</button><h3>Из библиотеки</h3><div id="artifactChoices"></div><footer><button id="cancelAdd">Отмена</button><button id="addChosen" class="action primary" disabled>Добавить на холст</button></footer></dialog>
+<dialog id="folderReady" class="screen-picker" aria-labelledby="folderTitle"><h2 id="folderTitle">Новый холст создан</h2><p></p><footer><button id="stayOnBoard">Остаться здесь</button><a id="openFolderBoard" class="action primary" target="_blank" rel="noopener">Открыть холст</a></footer></dialog>
+<dialog id="help"><h2>Холст экранов</h2><p>Перетащите на холст файлы HTML. ID по умолчанию — имя файла без расширения. Атрибут <code>data-proto-goto="details"</code> ведёт на экран с ID <code>details</code>.</p><p>Колесо меняет масштаб, фон можно тянуть. Кадр перемещается за заголовок. Щелчок внутри экрана или кнопка «Запустить» включает HTML. «Развернуть экран» увеличивает тот же работающий кадр. Метка «Активен» показывает, какой кадр получает ввод. Щёлкните по фону или нажмите Esc, чтобы управлять доской. «Завершить» сбрасывает сеанс этого кадра. В развёрнутом экране переходите по кнопкам прототипа. Escape возвращает на холст.</p><p>Для структуры сценариев и локальных CSS или картинок импортируйте папку целиком. В Chrome/Edge «Подключить папку к Codex» включает обмен файлами. Инструкции для агента — в README рядом с холстом.</p><button id="closehelp">Закрыть</button></dialog>
+<div id="toast" class="toast" role="status" hidden></div><input hidden id="files" type="file" accept=".html,.htm" multiple><input hidden id="dir" type="file" webkitdirectory multiple>
+<script id="seed" type="application/json">{"name":"Три живых инструмента","screens":[{"id":"note","title":"Блокнот","file":"screens/note.html","width":420,"height":340,"flow":"Инструменты"},{"id":"watch","title":"Секундомер","file":"screens/watch.html","width":420,"height":340,"flow":"Инструменты"},{"id":"estimate","title":"Смета","file":"screens/estimate.html","width":420,"height":340,"flow":"Инструменты"}],"schema":1,"key":"d34abddd-3514-4ef4-b677-a790dbbd54a7","files":{"screens/estimate.html":"\u003c!doctype html>\u003chtml lang=\"ru\">\u003chead>\u003cmeta charset=\"utf-8\">\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\u003ctitle>Смета\u003c/title>\u003cstyle>:root{--bg:#f1f3fc;--ink:#283455;--muted:#566384;--line:#bec7e1;--accent:#435b96;--surface:#fff}*{box-sizing:border-box}body{margin:0;padding:32px 28px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:520px;margin:auto}h1{font-size:29px;letter-spacing:-.04em;line-height:1.15;margin:0 0 27px}label{display:block;font-size:13px;font-weight:600;margin:0 0 8px}input,textarea,button{font:inherit}input,textarea{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:inherit;padding:10px 12px}textarea{height:114px;resize:vertical}button{border:0;border-radius:8px;background:var(--accent);color:white;padding:9px 16px;cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}p{margin:15px 0}.muted{color:var(--muted);font-size:13px}.result{font:600 45px/1.15 system-ui;font-variant-numeric:tabular-nums;letter-spacing:-.05em;display:block;margin:12px 0 22px}.row{display:flex;gap:12px;align-items:center}.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}hr{border:0;border-top:1px solid var(--line);margin:24px 0}output{display:block}\u003c/style>\u003c/head>\u003cbody>\u003cmain>\u003ch1>Смета\u003c/h1>\u003cdiv class=\"fields\">\u003cdiv>\u003clabel for=\"qty\">Количество\u003c/label>\u003cinput id=\"qty\" type=\"number\" min=\"0\" value=\"2\">\u003c/div>\u003cdiv>\u003clabel for=\"price\">Цена, ₽\u003c/label>\u003cinput id=\"price\" type=\"number\" min=\"0\" value=\"450\">\u003c/div>\u003c/div>\u003chr>\u003clabel for=\"sum\">Итого\u003c/label>\u003coutput class=\"result\" id=\"sum\">900 ₽\u003c/output>\u003c/main>\u003cscript>const q=document.querySelector('#qty'),p=document.querySelector('#price');function update(){document.querySelector('#sum').textContent=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(Math.max(0,+q.value)*Math.max(0,+p.value))+' ₽';}q.oninput=p.oninput=update;\u003c/script>\u003c/body>\u003c/html>\n","screens/note.html":"\u003c!doctype html>\u003chtml lang=\"ru\">\u003chead>\u003cmeta charset=\"utf-8\">\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\u003ctitle>Блокнот\u003c/title>\u003cstyle>:root{--bg:#fcf8ed;--ink:#443727;--muted:#756b54;--line:#cfbf9b;--accent:#806426;--surface:#fff}*{box-sizing:border-box}body{margin:0;padding:32px 28px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:520px;margin:auto}h1{font-size:29px;letter-spacing:-.04em;line-height:1.15;margin:0 0 27px}label{display:block;font-size:13px;font-weight:600;margin:0 0 8px}input,textarea,button{font:inherit}input,textarea{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:inherit;padding:10px 12px}textarea{height:114px;resize:vertical}button{border:0;border-radius:8px;background:var(--accent);color:white;padding:9px 16px;cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}p{margin:15px 0}.muted{color:var(--muted);font-size:13px}.result{font:600 45px/1.15 system-ui;font-variant-numeric:tabular-nums;letter-spacing:-.05em;display:block;margin:12px 0 22px}.row{display:flex;gap:12px;align-items:center}.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}hr{border:0;border-top:1px solid var(--line);margin:24px 0}output{display:block}\u003c/style>\u003c/head>\u003cbody>\u003cmain>\u003ch1>Блокнот\u003c/h1>\u003clabel for=\"draft\">Текст заметки\u003c/label>\u003ctextarea data-atlas-note id=\"draft\" placeholder=\"Напишите идею…\">\u003c/textarea>\u003cp class=\"muted\" id=\"chars\">Символов: 0\u003c/p>\u003c/main>\u003cscript>const draft=document.querySelector('#draft');draft.addEventListener('input',()=>document.querySelector('#chars').textContent='Символов: '+Array.from(draft.value).length);\u003c/script>\u003c/body>\u003c/html>\n","screens/watch.html":"\u003c!doctype html>\u003chtml lang=\"ru\">\u003chead>\u003cmeta charset=\"utf-8\">\u003cmeta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\u003ctitle>Секундомер\u003c/title>\u003cstyle>:root{--bg:#eef6f3;--ink:#1d3f32;--muted:#4b675b;--line:#b7cec2;--accent:#2a654b;--surface:#fff}*{box-sizing:border-box}body{margin:0;padding:32px 28px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:520px;margin:auto}h1{font-size:29px;letter-spacing:-.04em;line-height:1.15;margin:0 0 27px}label{display:block;font-size:13px;font-weight:600;margin:0 0 8px}input,textarea,button{font:inherit}input,textarea{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:inherit;padding:10px 12px}textarea{height:114px;resize:vertical}button{border:0;border-radius:8px;background:var(--accent);color:white;padding:9px 16px;cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}p{margin:15px 0}.muted{color:var(--muted);font-size:13px}.result{font:600 45px/1.15 system-ui;font-variant-numeric:tabular-nums;letter-spacing:-.05em;display:block;margin:12px 0 22px}.row{display:flex;gap:12px;align-items:center}.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}hr{border:0;border-top:1px solid var(--line);margin:24px 0}output{display:block}\u003c/style>\u003c/head>\u003cbody>\u003cmain>\u003ch1>Секундомер\u003c/h1>\u003clabel for=\"clock\">Прошло времени\u003c/label>\u003coutput class=\"result\" id=\"clock\">00:00.0\u003c/output>\u003cdiv class=\"row\">\u003cbutton id=\"toggle\">Старт\u003c/button>\u003cbutton class=\"ghost\" id=\"reset\">Сброс\u003c/button>\u003c/div>\u003c/main>\u003cscript>const clock=document.querySelector('#clock'),toggle=document.querySelector('#toggle');let since=null,total=0,tick=null;function draw(){const n=total+(since===null?0:performance.now()-since);clock.textContent=String(Math.floor(n/60000)).padStart(2,'0')+':'+String(Math.floor(n/1000)%60).padStart(2,'0')+'.'+Math.floor(n/100)%10;}toggle.onclick=()=>{if(since===null){since=performance.now();tick=setInterval(draw,80);toggle.textContent='Пауза';}else{total+=performance.now()-since;since=null;clearInterval(tick);toggle.textContent='Старт';}draw();};document.querySelector('#reset').onclick=()=>{clearInterval(tick);total=0;since=null;toggle.textContent='Старт';draw();};\u003c/script>\u003c/body>\u003c/html>\n"},"view":{}}</script>
+<script id="runtime">'use strict';
+const byId = id => document.getElementById(id);
+let seed = JSON.parse(byId('seed').textContent);
+const world = byId('world'), stage = byId('stage'), edges = byId('edges');
+const svgNS = 'http://www.w3.org/2000/svg';
+const CARD = 600, HEAD = 38, GUTTER = 90, LOD = .21;
+let localKey = 'atlas-v1:' + location.pathname + ':' + seed.key;
+let data, model = [], records = new Map(), view = {}, camera = {x: 30,y: 60,k: 1};
+let observer, drawPending = false, tipTimer, activeId = '', playerId = '', historyIds = [];
+let handle = null, folderStamp = '', polling = false, viewTimer, writeQueue = Promise.resolve();
+let dragging, hovered, highlightBox, activeFlow = '';
+let cameraTimer;
+let fileDb, saveQueue = Promise.resolve(), syncGeneration = 0, externalCommand = '';
+let primary=Object.create(null),moveHistory=[],routeOrigin=null,visits=[];
+let linksVisible=true, inlineId='', standaloneArtifact=null;
+function toolIcon(name){
+  const node=document.createElementNS(svgNS,'svg'), use=document.createElementNS(svgNS,'use');
+  node.classList.add('ico');node.setAttribute('aria-hidden','true');use.setAttribute('href','#atlas-icon-'+name);node.append(use);return node;
+}
+function closeMobileNav(){if(innerWidth<630)setNav(false);}
+function setNav(open){
+  const before=sceneReady && !motionPreference.matches && byId('side').hidden===open?stage.getBoundingClientRect():null;
+  byId('side').hidden=!open;
+  byId('navtoggle').setAttribute('aria-expanded',String(open));
+  if(before){
+    if(open && innerWidth>=630)animateAtlas(byId('side'),[{translate:'-14px 0',opacity:.25},{translate:'0 0',opacity:1}],175,'sidebar');
+    flipAtlas(stage,before,'sidebar-layout',180);
+  }
+}
+function filterNav(){
+  const q=byId('findScreen').value.trim().toLocaleLowerCase();
+  for(const group of byId('nav').querySelectorAll('section')){
+    let any=false;
+    for(const row of group.querySelectorAll('.navscreen')){
+      const s=records.get(row.dataset.id);
+      row.hidden=![s.title,s.id,s.flow,s.section].join(' ').toLocaleLowerCase().includes(q);
+      any=any||!row.hidden;
+    }
+    group.hidden=!any;
+  }
+  byId('noResult').hidden=!q||!!byId('nav').querySelector('section:not([hidden])');
+}
+// Motion belongs to the Atlas shell. Imported documents keep their own styles.
+const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+const arrivalEase='cubic-bezier(.2,.78,.2,1)',exitEase='cubic-bezier(.4,0,.8,.4)';
+const activeMotion=new Set();
+let sceneReady=false,routePending=false;
+function animateAtlas(node,frames,ms,kind,options={}){
+  if(!node?.animate || motionPreference.matches || document.hidden)return null;
+  const id='atlas-'+kind;
+  for(const a of node.getAnimations())if(a.id===id)a.cancel();
+  const a=node.animate(frames,{duration:ms,easing:arrivalEase,...options});a.id=id;
+  activeMotion.add(a);
+  const settle=()=>{activeMotion.delete(a);invalidateAnnotations();};
+  a.finished.then(settle,settle);
+  return a;
+}
+motionPreference.addEventListener('change',()=>{if(motionPreference.matches)for(const a of activeMotion)a.cancel();});
+function sceneNode(){return byId('library')?.querySelector('.libwrap') || document.querySelector('body>main');}
+const nativeRoute='onpagereveal' in window && 'CSSViewTransitionRule' in window && location.protocol!=='file:';
+document.addEventListener('load',e=>{
+  if(e.target instanceof HTMLIFrameElement){e.target.atlasPainted=true;invalidateAnnotations();}
+},true);
+let entering=false;
+function enterScene(){
+  if(entering||sceneReady)return;
+  entering=true;
+  const started=performance.now(),surface=sceneNode(),shelf=document.body.classList.contains('library');
+  function reveal(){
+    const visiblePreviews=shelf?[...document.querySelectorAll('.libcover')].filter(n=>nearView(n.getBoundingClientRect())):[];
+    const waiting=visiblePreviews.some(n=>!n.childElementCount || [...n.querySelectorAll('iframe')].some(f=>!f.atlasPainted)) ||
+      (!shelf && [...(surface?.querySelectorAll('iframe')||[])].some(f=>!f.atlasPainted && nearView(f.getBoundingClientRect())));
+    if(waiting && performance.now()-started<180 && !document.hidden){requestAnimationFrame(reveal);return;}
+    sceneReady=true;document.documentElement.classList.remove('atlas-loading');
+    if(!window.atlasPageTransition)animateAtlas(surface,[{opacity:.55,translate:'0 '+(shelf?'-5px':'8px')},{opacity:1,translate:'0 0'}],200,'arrival');
+  }
+  if(document.hidden)reveal();else requestAnimationFrame(reveal);
+}
+function presentTransition(s,change){
+  const opening=!playerId;
+  change();
+  if(!sceneReady || !s)return;
+  // Animate the reveal around the live document so controls keep their final hit areas.
+  animateAtlas(s.area,[{opacity:.68,clipPath:'inset('+ (opening?'12px 12px 0':'0 5px 5px') +' round 8px)'},{opacity:1,clipPath:'inset(0 round 0px)'}],opening?200:160,'present');
+}
+async function goToScene(url,save){
+  if(routePending)return;
+  routePending=true;
+  const a=nativeRoute?null:animateAtlas(sceneNode(),[{opacity:1,translate:'0 0'},{opacity:.2,translate:'0 '+(document.body.classList.contains('library')?'-6px':'6px')}],110,'departure',{easing:exitEase,fill:'forwards'});
+  try{
+    await Promise.all([save,a && Promise.race([a.finished.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,150))])]);
+    location.assign(url);
+  }finally{
+    // A cancelled beforeunload or a restored history entry must stay interactive.
+    setTimeout(()=>{a?.cancel();routePending=false;},400);
+  }
+}
+window.addEventListener('pageshow',e=>{
+  if(e.persisted){routePending=false;for(const a of sceneNode()?.getAnimations()||[])if(a.id==='atlas-departure')a.cancel();}
+});
+function nearView(rect){
+  return rect.width>0 && rect.height>0 && rect.right>0 && rect.bottom>0 && rect.left<innerWidth && rect.top<innerHeight;
+}
+function flipAtlas(node,before,kind,ms=260){
+  if(!before || !sceneReady || motionPreference.matches || !nearView(before))return;
+  for(const a of node.getAnimations())if(a.id==='atlas-'+kind)a.cancel();
+  const after=node.getBoundingClientRect();if(!nearView(after))return;
+  const unit=after.width/(node.offsetWidth||after.width);
+  const x=(before.left-after.left)/unit,y=(before.top-after.top)/unit;
+  const sx=before.width/after.width,sy=before.height/after.height;
+  if(Math.abs(x)+Math.abs(y)<1 && Math.abs(sx-1)+Math.abs(sy-1)<.01)return;
+  const resizing=Math.abs(sx-1)+Math.abs(sy-1)>.25;
+  const scale=resizing?Math.min(1.06,Math.max(.94,Math.min(sx,sy))):1;
+  animateAtlas(node,[{translate:x+'px '+y+'px',scale:String(scale),opacity:resizing?.8:1},{translate:'0 0',scale:'1',opacity:1}],ms,kind);
+}
+function surfaceArrival(node,kind='surface'){
+  if(sceneReady)animateAtlas(node,[{opacity:.35,translate:'0 5px'},{opacity:1,translate:'0 0'}],170,kind);
+}
+
+
+const annotationAPI=document.oai?.annotation;
+let annotationLayer,annotationRefresh=0,annotationArtifact,annotationPending=0;
+const annotationFrames=new Set();
+
+function annotationSnapshot(doc){
+  if(!doc.body)return [];
+  const controls='button,a[href],input:not([type=hidden]),select,textarea,label,summary,[role=button],[role=link],[contenteditable]';
+  const skip='script,style,template,noscript,svg,iframe,[hidden]';
+  const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_ELEMENT,{
+    acceptNode:node=>node.matches(skip)||node.matches(controls)?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT
+  });
+  const result=[],overflow=new WeakMap();
+  const candidates=[...doc.querySelectorAll(controls),...doc.querySelectorAll('svg,img')];
+  for(let node=walker.nextNode();node;node=walker.nextNode())candidates.push(node);
+  const vw=doc.defaultView.innerWidth,vh=doc.defaultView.innerHeight;
+  for(const node of candidates){
+    if(node.parentElement?.closest(controls))continue;
+    const r=node.getBoundingClientRect();
+    let left=Math.max(0,r.left),top=Math.max(0,r.top);
+    let right=Math.min(vw,r.right),bottom=Math.min(vh,r.bottom);
+    for(let n=node.parentElement;n&&n!==doc.body;n=n.parentElement){
+      let clip=overflow.get(n);
+      if(!clip){
+        const {overflowX,overflowY}=doc.defaultView.getComputedStyle(n),box=n.getBoundingClientRect();
+        clip={x:overflowX!=='visible',y:overflowY!=='visible',box};overflow.set(n,clip);
+      }
+      if(clip.x){left=Math.max(left,clip.box.left);right=Math.min(right,clip.box.right);}
+      if(clip.y){top=Math.max(top,clip.box.top);bottom=Math.min(bottom,clip.box.bottom);}
+    }
+    const width=right-left,height=bottom-top;
+    if(width<2||height<2||width*height>=vw*vh*.9)continue;
+    const visibleAt=(x,y)=>node.contains(doc.elementFromPoint(x,y));
+    if(!visibleAt(left+width/2,top+height/2) &&
+      ![left+1,right-1].some(x=>[top+1,bottom-1].some(y=>visibleAt(x,y))))continue;
+    const path=[];
+    for(let n=node;n;n=n.parentElement){
+      const id=n.id?'#'+CSS.escape(n.id):'';
+      if(id && doc.querySelectorAll(id).length===1){path.unshift(id);break;}
+      let index=1;
+      for(let prev=n.previousElementSibling;prev;prev=prev.previousElementSibling)if(prev.localName===n.localName)index++;
+      path.unshift(CSS.escape(n.localName)+':nth-of-type('+index+')');
+    }
+    const editing='input,textarea,select,[contenteditable]';
+    const ownText=[...node.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join(' ');
+    const text=node.matches(editing)?'':node.querySelector(editing)?ownText:node.innerText||node.textContent;
+    const label=node.getAttribute('aria-label')||node.getAttribute('alt')||node.labels?.[0]?.textContent||text||node.localName;
+    result.push({node,selector:path.join(' > '),label:label.trim().replace(/\s+/g,' ').slice(0,120)||node.localName,box:[left,top,right,bottom]});
+    if(result.length>=512)break;
+  }
+  return result.sort((a,b)=>{
+    if(a.node.contains(b.node))return -1;
+    if(b.node.contains(a.node))return 1;
+    const left=Math.max(a.box[0],b.box[0]),top=Math.max(a.box[1],b.box[1]);
+    const right=Math.min(a.box[2],b.box[2]),bottom=Math.min(a.box[3],b.box[3]);
+    if(left<right&&top<bottom){
+      const front=doc.elementFromPoint((left+right)/2,(top+bottom)/2);
+      if(a.node.contains(front))return 1;
+      if(b.node.contains(front))return -1;
+    }
+    return area(b.box)-area(a.box);
+  }).map(({selector,label,box})=>({selector,label,box}));
+  function area([left,top,right,bottom]){return (right-left)*(bottom-top);}
+}
+
+function annotationFrameListener(snapshot){
+  let watching=false,pending=0;
+  function changed(){
+    if(!watching || pending)return;
+    pending=requestAnimationFrame(()=>{
+      pending=0;
+      if(watching)parent.postMessage({atlasAnnotation:'changed'},'*');
+    });
+  }
+  const mutations=new MutationObserver(changed);
+  const events=['scroll','resize','load','transitionend','animationend'];
+  const space=e=>{
+    if(e.code!=='Space')return;
+    if(e.type==='keydown')e.preventDefault();
+    if(!e.repeat)parent.postMessage({atlasAnnotation:'space',held:e.type==='keydown'},'*');
+  };
+  function watch(active){
+    if(watching===active)return;
+    watching=active;
+    if(active)mutations.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
+    else mutations.disconnect();
+    for(const type of ['keydown','keyup']){
+      if(active)window.addEventListener(type,space,true);
+      else window.removeEventListener(type,space,true);
+    }
+    for(const type of events){
+      if(active)window.addEventListener(type,changed,true);
+      else window.removeEventListener(type,changed,true);
+    }
+  }
+  window.addEventListener('message',e=>{
+    if(e.source!==parent)return;
+    const action=e.data?.atlasAnnotation;
+    if(action==='stop'){watch(false);return;}
+    if(action!=='snapshot'||!e.ports[0])return;
+    const port=e.ports[0];
+    try{
+      port.postMessage(document.body?snapshot(document):[]);
+      if(document.body)watch(true);
+    }finally{port.close();}
+  });
+}
+
+function readAnnotationTargets(frame){
+  if(frame.contentDocument)return annotationSnapshot(frame.contentDocument);
+  annotationFrames.add(frame);
+  return new Promise(resolve=>{
+    const {port1,port2}=new MessageChannel();
+    const done=value=>{clearTimeout(timer);port1.close();resolve(Array.isArray(value)?value:[]);};
+    const timer=setTimeout(()=>done([]),180);
+    port1.onmessage=e=>done(e.data);
+    try{frame.contentWindow.postMessage({atlasAnnotation:'snapshot'},'*',[port2]);}catch{port2.close();done([]);}
+  });
+}
+
+function mountAnnotations(artifact){
+  if(typeof annotationAPI?.isActive!=='function')return;
+  annotationArtifact=artifact;
+  annotationLayer=el('div','atlas-annotation-layer');
+  annotationLayer.hidden=true;
+  annotationLayer.setAttribute('oai-annotation-container','');
+  document.body.append(annotationLayer);
+  function setSpace(held){
+    const show=annotationAPI.isActive()&&!held;
+    annotationLayer.hidden=!show;
+    if(show)invalidateAnnotations();
+  }
+  function setMode(active){
+    setSpace(false);
+    if(!active){
+      annotationRefresh++;
+      cancelAnimationFrame(annotationPending);annotationPending=0;
+      annotationLayer.replaceChildren();
+      for(const frame of annotationFrames)frame.contentWindow?.postMessage({atlasAnnotation:'stop'},'*');
+      annotationFrames.clear();
+    }
+  }
+  document.addEventListener('oaiannotationmodechange',e=>setMode(e.detail.active===true));
+  window.addEventListener('resize',invalidateAnnotations);
+  for(const type of ['keydown','keyup'])window.addEventListener(type,e=>{
+    if(e.code!=='Space'||!annotationAPI.isActive())return;
+    if(type==='keydown')e.preventDefault();
+    if(!e.repeat)setSpace(type==='keydown');
+  },true);
+  window.addEventListener('message',e=>{
+    const action=e.data?.atlasAnnotation;
+    if(action!=='changed' && action!=='space')return;
+    for(const frame of annotationFrames){
+      if(!frame.isConnected){annotationFrames.delete(frame);continue;}
+      if(e.source!==frame.contentWindow)continue;
+      if(action==='space')setSpace(e.data.held===true);
+      else invalidateAnnotations();
+      break;
+    }
+  });
+  setMode(annotationAPI.isActive());
+}
+
+function intersectAnnotation(a,b){
+  return [Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a[2],b[2]),Math.min(a[3],b[3])];
+}
+
+function invalidateAnnotations(){
+  if(!annotationLayer || !annotationAPI.isActive() || annotationPending)return;
+  annotationPending=requestAnimationFrame(()=>{
+    annotationPending=0;
+    refreshAnnotations().catch(report);
+  });
+}
+
+async function refreshAnnotations(){
+  const revision=++annotationRefresh;
+  const bounds=node=>{const r=node.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom];};
+  const screens=annotationArtifact?[annotationArtifact]:playerId?[records.get(playerId)]:model;
+  const stageBox=annotationArtifact?[0,0,innerWidth,innerHeight]:bounds(stage);
+  const picks=await Promise.all(screens.map(async screen=>{
+    const frame=screen?.live||screen?.frame;
+    if(!frame?.isConnected || !frame.clientWidth || !frame.clientHeight)return [];
+    const box=bounds(frame),sx=(box[2]-box[0])/frame.clientWidth,sy=(box[3]-box[1])/frame.clientHeight;
+    const clip=intersectAnnotation(intersectAnnotation(box,bounds(frame.parentElement)),stageBox);
+    if(clip[2]<=clip[0]||clip[3]<=clip[1])return [];
+    const targets=await readAnnotationTargets(frame);
+    // The iframe stays isolated. Its report only supplies labels and visible bounds.
+    return targets.slice(0,512).flatMap(target=>{
+      if(typeof target?.selector!=='string'||!target.selector||target.selector.length>2048||
+        typeof target.label!=='string'||!Array.isArray(target.box)||target.box.length!==4||!target.box.every(Number.isFinite))return [];
+      const [x,y,right,bottom]=target.box;
+      const rect=intersectAnnotation([box[0]+x*sx,box[1]+y*sy,box[0]+right*sx,box[1]+bottom*sy],clip);
+      if(rect[2]-rect[0]<2||rect[3]-rect[1]<2)return [];
+      return [{screen,target,rect}];
+    });
+  }));
+  if(revision!==annotationRefresh || !annotationAPI.isActive())return;
+  const existing=new Map([...annotationLayer.children].map(node=>[node.dataset.key,node]));
+  for(const {screen,target,rect} of picks.flat()){
+    const key=JSON.stringify([screen.id,target.selector]);
+    let proxy=existing.get(key);
+    if(proxy)existing.delete(key);
+    else{
+      proxy=el('button','atlas-annotation-target');
+      proxy.type='button';proxy.tabIndex=-1;proxy.dataset.key=key;
+      annotationLayer.append(proxy);
+    }
+    const label=target.label.slice(0,120);
+    const metadata={screen:screen.title.slice(0,120),screenId:screen.id.slice(0,120),file:screen.file.slice(0,256)};
+    if(target.selector.length<=256)metadata.selector=target.selector;
+    proxy.textContent=label;
+    proxy.setAttribute('aria-label',label);
+    proxy.setAttribute('oai-annotatable',label);
+    proxy.setAttribute('oai-annotation-metadata',JSON.stringify(metadata));
+    const [left,top,right,bottom]=rect;
+    Object.assign(proxy.style,{left:left+'px',top:top+'px',width:right-left+'px',height:bottom-top+'px'});
+    annotationLayer.append(proxy);
+  }
+  for(const node of existing.values())node.remove();
+}
+
+const cleanTemplate = document.documentElement.cloneNode(true);
+// The desktop host cancels nested viewer requests. Standalone boards only embed srcdoc screens.
+if(!window.atlasHost){
+  const frames=document.createElement('meta');
+  frames.httpEquiv='Content-Security-Policy';frames.content="frame-src about:";
+  document.head.append(frames);
+}
+const el = (tag, cls, text) => {const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node;};
+const svg = tag => document.createElementNS(svgNS, tag);
+let toastCycle=0;
+function tell(msg,duration=5000){
+  const toast=byId('toast'),cycle=++toastCycle;clearTimeout(tipTimer);
+  for(const a of toast.getAnimations())if(a.id==='atlas-toast-out')a.cancel();
+  toast.textContent=msg;toast.hidden=false;surfaceArrival(toast,'toast-in');
+  tipTimer=setTimeout(async()=>{
+    const a=animateAtlas(toast,[{opacity:1},{opacity:0}],110,'toast-out');
+    if(a)await a.finished.catch(()=>{});if(cycle===toastCycle)toast.hidden=true;
+  },duration);
+}
+function report(err){document.documentElement.classList.remove('atlas-loading');tell(err.message||String(err),9000);}
+function canPath(path) {return typeof path === 'string' && path.length && !path.includes('\\') && !path.startsWith('/') && !path.split('/').some(s=>s === '..' || s === '.' || !s);}
+function resolvePath(from, rel) {
+  if (!rel || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(rel)) return '';
+  const parts = rel.startsWith('/') ? [] : from.split('/').slice(0,-1);
+  try { for (const bit of decodeURIComponent(rel.split(/[?#]/)[0]).split('/')) {
+    if (!bit || bit === '.') continue;
+    if (bit === '..') { if (!parts.length) return ''; parts.pop(); } else parts.push(bit);
+  }} catch {return '';}
+  return parts.join('/');
+}
+function database() {
+  if (!fileDb) fileDb = new Promise((ok,fail)=>{
+    const req = indexedDB.open('atlas-personal-v1',1);
+    req.onupgradeneeded = ()=>req.result.createObjectStore('boards');
+    req.onsuccess = ()=>ok(req.result); req.onerror = ()=>fail(req.error);
+  });
+  return fileDb;
+}
+async function cacheGet(key) {
+  if(window.atlasHost&&key===':draft')return window.atlasHost.get('drafts',localKey+key);
+  if(window.atlasHost&&key.startsWith(':view:'))return window.atlasHost.getLayout(localKey+key);
+  const db=await database(); return new Promise((ok,fail)=>{const r=db.transaction('boards').objectStore('boards').get(localKey + key);r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});}
+  let libraryDb;
+  function openLibraryDb(){
+    if(!libraryDb)libraryDb=new Promise((ok,fail)=>{
+      const req=indexedDB.open('atlas-library-v1',1);
+      req.onupgradeneeded=()=>req.result.createObjectStore('items',{keyPath:'id'});
+      req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error);
+    });
+    return libraryDb;
+  }
+  async function entryIO(method,arg){
+    if(window.atlasHost)return window.atlasHost.entry(method,arg);
+    if(method==='put')return guardCatalogWrite(arg.id,()=>offlineEntry(method,arg));
+    return offlineEntry(method,arg);
+  }
+  async function offlineEntry(method,arg){
+    const db=await openLibraryDb();
+    return new Promise((ok,fail)=>{
+      const tx=db.transaction('items',method==='get'||method==='getAll'?'readonly':'readwrite');
+      const store=tx.objectStore('items'),r=arg===undefined?store[method]():store[method](arg);
+      tx.oncomplete=()=>ok(r.result);tx.onabort=()=>fail(tx.error);tx.onerror=()=>fail(tx.error);
+    });
+  }
+let metaDb;
+async function catalogMeta(id,patch){
+  if(window.atlasHost){
+    const headers={'X-Atlas-Client':'1'},options={headers,cache:'no-store'};
+    if(patch){headers['Content-Type']='application/json';options.method='POST';options.body=JSON.stringify(patch);}
+    const res=await fetch('/api/library-meta'+(id?'?id='+encodeURIComponent(id):''),options);
+    if(!res.ok){
+      if(res.status===404){if(!patch)return id?null:[];throw Error('Перезапустите приложение «Атлас», чтобы включить управление библиотекой.');}
+      const error=await res.json().catch(()=>({}));throw Error(error.error||'Не удалось обновить библиотеку.');
+    }
+    const result=await res.json();return patch?null:id?result.value:result;
+  }
+  if(!metaDb)metaDb=new Promise((ok,fail)=>{
+    const req=indexedDB.open('atlas-catalog-metadata-v1',1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('metadata',{keyPath:'id'});
+    req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error);
+  });
+  const db=await metaDb;
+  return new Promise((ok,fail)=>{
+    const tx=db.transaction('metadata',patch?'readwrite':'readonly'),store=tx.objectStore('metadata');
+    const req=id?store.get(id):store.getAll();
+    let rejected;
+    if(patch)req.onsuccess=()=>{
+      const old=req.result||{id};
+      if(patch.purge){
+        if(!old.purged && (!old.trashed || (old.ticket??null)!==patch.ticket)){
+          rejected=Error('Элемент в корзине изменился. Обновите список.');tx.abort();return;
+        }
+        store.put({id,purged:true,pending:true});return;
+      }
+      if(old.purged){
+        if(patch.finished===true){store.put({id,purged:true});return;}
+        rejected=Error('Элемент уже удалён.');tx.abort();return;
+      }
+      const updated={...old,...patch};
+      if(patch.trashed===true&&!old.trashed)updated.ticket=crypto.randomUUID();
+      if(patch.trashed===false)delete updated.ticket;
+      store.put(updated);
+    };
+    tx.oncomplete=()=>ok(req.result);tx.onabort=()=>fail(rejected||tx.error);tx.onerror=()=>fail(tx.error);
+  });
+}
+function withCatalogLock(id,work){
+  return navigator.locks?navigator.locks.request('atlas-catalog:'+id,work):work();
+}
+function guardCatalogWrite(id,write){
+  return withCatalogLock(id,async()=>{
+    if((await catalogMeta(id))?.purged)throw Error('Элемент удалён из библиотеки.');
+    return write();
+  });
+}
+async function purgeCatalogEntry(id,ticket){
+  if(window.atlasHost){await catalogMeta(id,{purge:true,ticket});return;}
+  // Each legacy store is in its own IndexedDB database. Finish interrupted cleanup on the next visit.
+  await withCatalogLock(id,async()=>{
+    await catalogMeta(id,{purge:true,ticket});
+    await offlineEntry('delete',id);
+    const db=await database();
+    const prefix='atlas-library-view:'+new URL('index.html',location.href).pathname+':'+id+':';
+    await new Promise((ok,fail)=>{
+      const tx=db.transaction('boards','readwrite'),store=tx.objectStore('boards'),request=store.openCursor();
+      request.onsuccess=()=>{
+        const c=request.result;if(!c)return;
+        if(c.key.startsWith('note:['+JSON.stringify(id)+',')||c.key.startsWith(prefix+'view:')||c.key===prefix+'draft'||c.key===prefix+'directory')c.delete();
+        else if(id.startsWith('board:')&&c.key.endsWith(':draft')&&c.value?.key===id.slice(6)){
+          store.delete(c.key.slice(0,-6)+':view:'+c.value.key);c.delete();
+        }
+        c.continue();
+      };
+      tx.oncomplete=ok;tx.onabort=()=>fail(tx.error);tx.onerror=()=>fail(tx.error);
+    });
+    await catalogMeta(id,{finished:true});
+  });
+}
+let aliasKey='',aliasName='';
+function currentCatalogKey(){
+  const home=byId('libraryHome');
+  if(!home||!data)return '';
+  const item=new URLSearchParams(location.search).get('item');
+  if(item)return item;
+  if(data.key!==seed.key)return 'board:'+data.key;
+  const root=new URL('.',libraryURL).pathname;
+  return location.pathname.startsWith(root)?'disk:'+decodeURIComponent(location.pathname.slice(root.length)):'';
+}
+function displayBoardName(){return aliasName||data?.name||'Мои экраны';}
+async function refreshBoardAlias(force=false){
+  const key=currentCatalogKey();
+  if(!key||(!force&&key===aliasKey))return;
+  if(key!==aliasKey){aliasName='';aliasKey=key;}
+  try{
+    const meta=await catalogMeta(key);if(key!==currentCatalogKey())return;
+    aliasName=meta?.title||'';connectionUi();
+    document.title=displayBoardName()+' · Атлас';
+  }catch{}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&data)refreshBoardAlias(true);});
+
+
+function storeBoardCopy(pkg,id){
+  return entryIO('put',{id,kind:'board',title:String(pkg.name||'Мои экраны'),count:pkg.screens.length,time:Date.now(),package:pkg});
+}
+function cachePut(key,value) {
+  if(key===':draft' && window.atlasSaveLibraryDraft){
+    saveQueue=saveQueue.catch(()=>{}).then(()=>window.atlasSaveLibraryDraft(value)).catch(report);
+    return;
+  }
+  if(window.atlasHost && (key===':draft'||key.startsWith(':view:'))){
+    const sharedKey=localKey+key;
+    saveQueue=saveQueue.catch(()=>{}).then(async()=>{
+      if(key.startsWith(':view:'))return window.atlasHost.saveLayout(sharedKey,value);
+      await window.atlasHost.put('drafts',sharedKey,value);
+      if(byId('libraryHome')&&value.key!==seed.key)await storeBoardCopy(value,'board:'+value.key);
+    }).catch(report);
+    return;
+  }
+  saveQueue = saveQueue.catch(()=>{}).then(async()=>{
+    const write=async()=>{const db=await database();await new Promise((ok,fail)=>{const tx=db.transaction('boards','readwrite');tx.objectStore('boards').put(value,localKey+key);tx.oncomplete=ok;tx.onabort=()=>fail(tx.error);});};
+    if(key===':draft' && value?.key && byId('libraryHome'))await guardCatalogWrite('board:'+value.key,write);else await write();
+    if(key===':draft' && byId('libraryHome') && value.key!==seed.key)await storeBoardCopy(value,'board:'+value.key);
+  }).catch(()=>tell('Локальное сохранение недоступно. Скачайте автономную копию доски.'));
+}
+function xmlSafe(text) {return String(text).replace(/</g,'\\u003c');}
+async function exportBoard() {
+  await refreshBoardAlias(true);
+  const clean=cleanTemplate.cloneNode(true);clean.querySelector('#libraryHome')?.remove();clean.querySelectorAll('#atlas-host-client,[src="/atlas-review.js"],[href="/atlas-review.css"]').forEach(n=>n.remove());
+  const {removedScreens=[],...pkg}=data,visibleFiles={...data.files},used=new Set(data.screens.map(s=>s.file));
+  for(const {screen} of removedScreens)if(!used.has(screen.file))delete visibleFiles[screen.file];
+  clean.querySelector('#seed').textContent=xmlSafe(JSON.stringify({...pkg,files:visibleFiles,name:displayBoardName(),key:crypto.randomUUID(),view:state()}));
+  const blob=new Blob(['<!doctype html>\n',clean.outerHTML],{type:'text/html'});
+  const url=URL.createObjectURL(blob), a=el('a');a.href=url;a.download=(displayBoardName() || 'Атлас')+'.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function state() {return {positions:view,primary:{...primary},theme:data.view?.theme||'',kit:data.view?.kit||'',showLinks:linksVisible,selected:activeId,flow:activeFlow,player:playerId,inline:inlineId,running:model.filter(s=>s.live).map(s=>s.id),camera:{...camera},updatedAt:new Date().toISOString()};}
+async function writeText(dir,name,value) {
+  const f=await dir.getFileHandle(name,{create:true}), writer=await f.createWritable();
+  await writer.write(value);await writer.close();
+}
+function saveView(immediate=false) {
+  if (!data) return;
+  const snapshot=structuredClone(state());
+  cachePut(':view:'+data.key,snapshot);
+  if (!handle) return;
+  clearTimeout(viewTimer);
+  const target=handle;
+  const write=()=>{writeQueue=writeQueue.catch(()=>{}).then(()=>writeText(target,'canvas-view.json',JSON.stringify(snapshot,null,2))).catch(report);};
+  if(immediate)write();else viewTimer=setTimeout(write,180);
+}
+function readAppliedState(saved) {
+  linksVisible=saved?.showLinks!==false;edges.classList.toggle('links-off',!linksVisible);byId('linksToggle').setAttribute('aria-pressed',String(linksVisible));
+  view=Object.fromEntries(Object.entries(saved?.positions || {}).filter(([,p])=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)));
+  primary=Object.assign(Object.create(null),saved?.primary||{});
+  activeId=saved?.selected || '';activeFlow=saved?.flow || '';
+}
+const policy="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; object-src 'none'; form-action 'none'; base-uri 'none'";
+function parse(raw) {return new DOMParser().parseFromString(raw,'text/html');}
+function info(doc,name) {return doc.querySelector('meta[name="artifact-'+name+'"]')?.content || '';}
+function inferred(file,html) {
+  const doc=parse(html);
+  return {file,id:info(doc,'id') || file.split('/').pop().replace(/\.html?$/i,''),title:info(doc,'title') || doc.title || file.split('/').pop(),flow:info(doc,'flow') || 'Без сценария',section:info(doc,'section') || '',url:info(doc,'url') || ''};
+}
+function normalize(input) {
+  if (!input || input.schema!==1 || !Array.isArray(input.screens) || !input.files) throw Error('Ожидается проект Атласа со списком screens и файлами.');
+  const ids=new Set();
+  return input.screens.map((meta,index)=>{
+    const file=meta.file;
+    if (!canPath(file) || !Object.hasOwn(input.files,file) || typeof input.files[file]!=='string') throw Error('Не найден HTML экрана: '+file);
+    const doc=parse(input.files[file]);
+    const id=String(meta.id || info(doc,'id') || file.split('/').pop().replace(/\.html?$/i,'')).trim();
+    if (!id || ids.has(id)) throw Error('Повторяющийся или пустой ID: '+id);
+    ids.add(id);
+    return {id,file,variantOf:meta.variantOf,title:String(meta.title || doc.title || id),flow:String(meta.flow || info(doc,'flow') || 'Без сценария'),section:String(meta.section ?? info(doc,'section')),url:String(meta.url || info(doc,'url') || ''), index,
+      width:Math.min(8192,Math.max(100,Number(meta.width||info(doc,'width'))||1920)),height:Math.min(8192,Math.max(100,Number(meta.height||info(doc,'height'))||1080)),
+      targets:[...doc.querySelectorAll('[data-proto-goto]')].map(n=>n.getAttribute('data-proto-goto').trim()),anchors:[]};
+  });
+}
+function cssSource(text,file,seen=new Set(),project=data) {
+  if (seen.has(file)) return '';
+  const stack=new Set([...seen,file]);
+  let css=text.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi,(all,q,url)=>{
+    const asset=project.files[resolvePath(file,url.trim())]; return typeof asset==='string' && asset.startsWith('data:') ? 'url("'+asset+'")' : all;
+  });
+  return css.replace(/@import\s+(?:url\(\s*)?["']([^"']+)["']\s*\)?\s*;/gi,(all,url)=>{
+    const path=resolvePath(file,url);return typeof project.files[path]==='string'?cssSource(project.files[path],path,stack,project):'';
+  });
+}
+function cssAt(path,project=data) {return path && typeof project.files[path]==='string'?cssSource(project.files[path],path,new Set(),project):'';}
+function source(s, live=false, project=data, forImport=false) {
+  const doc=parse(project.files[s.file]);
+  // Older saved copies of the bundled notebook predate the opt-in attribute.
+  const legacyNotebook="const draft=document.querySelector('#draft');draft.addEventListener('input',()=>document.querySelector('#chars').textContent='Символов: '+Array.from(draft.value).length);";
+  if([...doc.scripts].some(script=>script.textContent===legacyNotebook))doc.querySelector('textarea#draft')?.setAttribute('data-atlas-note','');
+  const noteField=doc.querySelector('textarea[data-atlas-note]'),isNote=!!noteField;
+  if(isNote && s.historical && typeof s.historicalText==='string'){
+    noteField.textContent=s.historicalText;const count=doc.querySelector('#chars');if(count)count.textContent='Символов: '+Array.from(s.historicalText).length;
+  }
+  if((project===data || s===standaloneArtifact) && !forImport)s.notebook=isNote;
+  if(doc.querySelector('script#seed[type="application/json"]') && doc.querySelector('script#runtime')){
+    return '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Файл холста</title><body><p>Это холст Атласа. Откройте его через «Импорт HTML» в библиотеке.</p></body></html>';
+  }
+  doc.querySelectorAll('base,iframe,frame,frameset,object,embed,portal,meta[http-equiv]').forEach(n=>n.remove());
+  for(const script of doc.querySelectorAll('script')){
+    if(!live){script.remove();continue;}
+    if(!script.hasAttribute('src'))continue;
+    const url=script.getAttribute('src'),path=resolvePath(s.file,url);
+    if(/^data:(?:application|text)\/javascript[;,]/i.test(url))continue;
+    if(path && /\.m?js$/i.test(path) && Object.hasOwn(project.files,path)){
+      script.src='data:text/javascript;charset=utf-8,'+encodeURIComponent(project.files[path]);
+    }else script.remove();
+  }
+  doc.querySelectorAll('*').forEach(n=>{
+    for(const a of Array.from(n.attributes)) if((!live&&/^on/i.test(a.name))||['srcdoc','autofocus','formaction','action','ping','target'].includes(a.name)) n.removeAttribute(a.name);
+    if(n.hasAttribute('style'))n.setAttribute('style',cssSource(n.getAttribute('style'),s.file,new Set(),project));
+    if(n.hasAttribute('srcset'))n.removeAttribute('srcset');
+    for(const key of ['src','poster','xlink:href','href']){
+      if(!n.hasAttribute(key))continue;
+      const asset=project.files[resolvePath(s.file,n.getAttribute(key))];
+      if(typeof asset==='string' && asset.startsWith('data:')) n.setAttribute(key,asset);
+    }
+  });
+  for (const n of doc.querySelectorAll('style')) n.textContent=cssSource(n.textContent,s.file,new Set(),project);
+  for (const n of doc.querySelectorAll('link')) {
+    if(n.relList.contains('stylesheet')) {const st=doc.createElement('style');st.textContent=cssAt(resolvePath(s.file,n.getAttribute('href')),project);n.replaceWith(st);}else n.remove();
+  }
+  const csp=doc.createElement('meta');csp.httpEquiv='Content-Security-Policy';csp.content=live?policy.replace("script-src 'none'","script-src 'unsafe-inline' data:"):policy;if(!forImport)doc.head.prepend(csp);
+  const base=doc.createElement('style');base.textContent=(project.css||[]).map(path=>cssAt(path,project)).join('\n');doc.head.append(base);
+  const kit=project.kits?.[project.view?.kit],theme=project.themes?.[project.view?.theme];
+  if(kit || theme){
+    const style=doc.createElement('style');style.textContent=[cssAt(kit,project),cssAt(theme,project)].join('\n');doc.head.append(style);
+    if(theme)doc.documentElement.dataset.theme=project.view.theme;
+  }
+  if(live && !forImport){
+    const helper=doc.createElement('script');
+    helper.textContent='('+liveControls.toString()+')('+(s===standaloneArtifact)+','+!!s.card+');';
+    if(s!==standaloneArtifact && window.atlasReview)helper.textContent+=window.atlasReview.liveScript;
+    if(annotationAPI?.isActive)helper.textContent+=';('+annotationFrameListener.toString()+')('+annotationSnapshot.toString()+');';
+    if(isNote && !s.historical)helper.textContent+=';('+notebookControls.toString()+')();';
+    doc.head.insertBefore(helper,csp.nextSibling);
+  }
+  return '<!doctype html>\n'+doc.documentElement.outerHTML;
+}
+// Notes are stored by the board. The isolated HTML can only edit its own field.
+const notebooks=new Map();
+const noteUpdates=typeof BroadcastChannel==='function'?new BroadcastChannel('atlas-notebook-v1'):null;
+function noteBoard(){
+  if(standaloneArtifact)return libParams.get('item');
+  return currentCatalogKey() || new URLSearchParams(location.search).get('localboard') || 'standalone:'+data.key;
+}
+function notebook(s){
+  const board=noteBoard(),key=JSON.stringify([board,s.id]);
+  let n=notebooks.get(key);
+  if(!n){
+    n={board,key,id:s.id,writer:crypto.randomUUID(),seq:0,rev:0,saved:null,draft:null,loaded:false,problem:'',reading:false};
+    notebooks.set(key,n);
+  }
+  return n;
+}
+async function noteRecord(n,change){
+  if(window.atlasHost){
+    const headers={'X-Atlas-Client':'1'},options={headers,cache:'no-store'};
+    let url='/api/notes?id='+encodeURIComponent(n.key);
+    if(change){
+      headers['Content-Type']='application/json';options.method='POST';options.body=JSON.stringify(change);
+      options.keepalive=new Blob([options.body]).size<=8192;
+    }else if(n.loaded)url+='&since='+n.rev;
+    const r=await fetch(url,options),value=await r.json();if(!r.ok)throw Error(value.error||'Нет связи с Атласом');
+    return value;
+  }
+  const db=await database(),key='note:'+n.key;
+  function access(){
+    return new Promise((ok,fail)=>{
+      const tx=db.transaction('boards',change?'readwrite':'readonly'),store=tx.objectStore('boards'),request=store.get(key);
+      let result;
+      request.onsuccess=()=>{
+        result=request.result||{rev:0,value:null};
+        if(!change)return;
+        const old=result.value,same=old?.writer===change.value.writer;
+        if(same && old.seq>=change.value.seq)return;
+        if(result.rev!==change.rev && !same){result={...result,conflict:true};return;}
+        result={rev:result.rev+1,value:change.value};store.put(result,key);
+      };
+      tx.oncomplete=()=>ok(result);tx.onerror=tx.onabort=()=>fail(tx.error);
+    });
+  }
+  return change?guardCatalogWrite(n.board,access):access();
+}
+function renderNote(n){
+  if(n.board!==noteBoard())return;
+  for(const s of noteScreens()){
+  if(s.id!==n.id || !s.notebook)continue;
+  const text=n.draft??n.saved,state=n.problem || (!n.loaded?'loading':n.draft!==null?'saving':'saved');
+  const doc=s.frame?.contentDocument,field=doc?.querySelector('textarea[data-atlas-note]');
+  if(field && text!==null && field.value!==text){
+    field.value=text;
+    const count=doc.querySelector('#chars');if(count)count.textContent='Символов: '+Array.from(text).length;
+  }
+  s.live?.contentWindow?.postMessage({atlasNote:'state',ack:s.noteAck||0,rev:n.rev,text,state},'*');
+  }
+}
+function absorbNote(n,r){
+  if(!r.unchanged && r.rev>=n.rev){n.rev=r.rev;n.saved=r.value?.text??null;}
+  n.loaded=true;
+}
+async function refreshNote(n){
+  if(n.reading)return;
+  n.reading=true;
+  try{
+    const r=await noteRecord(n);
+    const changed=!n.loaded || (!r.unchanged && r.rev>n.rev) || n.problem==='load-error';
+    absorbNote(n,r);
+    if(n.problem==='load-error')n.problem='';
+    if(changed)renderNote(n);
+  }catch{if(!n.loaded){n.problem='load-error';renderNote(n);}}
+  finally{n.reading=false;}
+}
+async function saveNote(n,rev){
+  const seq=++n.seq,value={writer:n.writer,seq,text:n.draft};
+  n.base=rev;n.problem='';
+  try{
+    const r=await noteRecord(n,{rev,value});
+    absorbNote(n,r);
+    if(seq===n.seq){
+      if(r.conflict && n.saved!==n.draft)n.problem='conflict';
+      else n.draft=null;
+    }
+    if(!r.conflict)noteUpdates?.postMessage(n.key);
+  }catch{if(seq===n.seq)n.problem='save-error';}
+  renderNote(n);
+}
+window.addEventListener('message',e=>{
+  if(typeof e.data?.atlasNote!=='string')return;
+  const s=noteScreens().find(s=>s.notebook && s.live && e.source===s.live.contentWindow);
+  if(!s)return;
+  const n=notebook(s),m=e.data;
+  if(m.atlasNote==='ready'){s.noteAck=0;renderNote(n);refreshNote(n);return;}
+  if(m.atlasNote==='reload'){s.noteAck=m.seq;refreshNote(n);return;}
+  if(!n.loaded || !Number.isSafeInteger(m.seq) || m.seq<=(s.noteAck||0))return;
+  s.noteAck=m.seq;
+  if(m.atlasNote==='input' && typeof m.text==='string' && Number.isSafeInteger(m.rev) && m.rev>=0 && m.rev<=n.rev){
+    n.draft=m.text;
+    if(n.problem==='conflict')renderNote(n);else saveNote(n,m.rev);
+  }else if(m.atlasNote==='discard' && n.problem==='conflict'){
+    n.draft=null;n.problem='';renderNote(n);
+  }else if(m.atlasNote==='retry' && n.draft!==null && n.problem){
+    saveNote(n,n.problem==='conflict'?n.rev:n.base);
+  }
+});
+function noteScreens(){
+  if(standaloneArtifact)return [standaloneArtifact];
+  if(!comparePanes.length)return model;
+  return [...model,...comparePanes.flatMap(p=>p.pkg===data?[...p.frames.values()]:[])];
+}
+function syncNotebooks(){
+  if(document.hidden)return;
+  for(const s of noteScreens())if(s.notebook && (s.frame||s.live))refreshNote(notebook(s));
+}
+if(noteUpdates)noteUpdates.onmessage=e=>{const n=notebooks.get(e.data);if(n && n.board===noteBoard())refreshNote(n);};
+window.addEventListener('focus',syncNotebooks);document.addEventListener('visibilitychange',syncNotebooks);
+setInterval(syncNotebooks,1800);
+window.addEventListener('beforeunload',e=>{
+  if([...notebooks.values()].some(n=>n.draft!==null)){e.preventDefault();e.returnValue='';}
+});
+function notebookControls(){
+  document.addEventListener('DOMContentLoaded',()=>{
+    const field=document.querySelector('textarea[data-atlas-note]');if(!field)return;
+    const counter=document.querySelector('#chars'),bar=document.createElement('div'),status=document.createElement('span');
+    const retry=document.createElement('button'),discard=document.createElement('button');
+    bar.className='muted';bar.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap';
+    retry.type=discard.type='button';retry.hidden=discard.hidden=true;
+    bar.append(status,retry,discard);(counter||field).after(bar);
+    let seq=0,rev=0;
+    const send=(action,body={})=>parent.postMessage({atlasNote:action,seq:++seq,rev,...body},'*');
+    field.readOnly=true;status.textContent='Открываем заметку…';
+    field.addEventListener('input',()=>{
+      status.textContent=discard.hidden?'Сохранение…':'Текст изменился в другом окне.';
+      send('input',{text:field.value});
+    });
+    let mode='loading';
+    retry.onclick=()=>send(mode==='load-error'?'reload':'retry');
+    discard.onclick=()=>send('discard');
+    window.addEventListener('message',e=>{
+      const m=e.data;if(e.source!==parent || m?.atlasNote!=='state' || m.ack<seq)return;
+      rev=m.rev;mode=m.state;
+      if(typeof m.text==='string' && field.value!==m.text)field.value=m.text;
+      if(counter)counter.textContent='Символов: '+Array.from(field.value).length;
+      field.readOnly=mode==='loading'||mode==='load-error';
+      status.textContent=({loading:'Открываем заметку…',saved:'Сохранено',saving:'Сохранение…',conflict:'Текст изменился в другом окне. Какую версию оставить?','load-error':'Не удалось открыть заметку.','save-error':'Не удалось сохранить заметку.'})[mode];
+      retry.hidden=!['conflict','save-error','load-error'].includes(mode);
+      retry.textContent=mode==='conflict'?'Оставить мой текст':'Повторить';
+      discard.hidden=mode!=='conflict';discard.textContent='Загрузить сохранённый';
+    });
+    parent.postMessage({atlasNote:'ready'},'*');
+  });
+}
+
+
+// Runs inside the opaque-origin frame; it has no direct access to the board.
+function liveControls(standalone,onBoard){
+  // A srcdoc link inherits the board URL. Resolve fragments within the running screen.
+  window.addEventListener('click',e=>{
+    if(e.defaultPrevented || e.button!==0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)return;
+    const link=e.target.closest?.('a[href],area[href]');
+    const href=link?.getAttribute('href')?.trim();
+    if(!href?.startsWith('#') || link.hasAttribute('download'))return;
+    e.preventDefault();
+    location.assign('about:srcdoc'+href);
+  });
+  if(standalone)return;
+  if(onBoard)document.addEventListener('contextmenu',e=>{
+    if(e.target.closest?.('input,textarea,[contenteditable="true"]') || window.getSelection()?.toString())return;
+    e.preventDefault();parent.postMessage({atlasLive:'menu',x:e.clientX/innerWidth,y:e.clientY/innerHeight},'*');
+  });
+  function prepareLinks(){
+    for(const n of document.querySelectorAll('[data-proto-goto]')){
+      if(!n.matches('a,button,input,select,textarea,[tabindex]')){n.tabIndex=0;n.setAttribute('role','button');}
+    }
+  }
+  document.addEventListener('DOMContentLoaded',prepareLinks);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && !document.querySelector('dialog[open]'))parent.postMessage({atlasLive:'leave'},'*');
+    if((e.key==='Enter'||e.key===' ')&&e.target.matches('[role="button"][data-proto-goto]:not(button,a)')){e.preventDefault();e.target.click();}
+  });
+  document.addEventListener('pointerdown',()=>parent.postMessage({atlasLive:'engage'},'*'),true);
+
+  document.addEventListener('click',e=>{
+    const trigger=e.target.closest?.('[data-proto-goto]');
+    if(trigger){e.preventDefault();parent.postMessage({atlasLive:'goto',id:trigger.getAttribute('data-proto-goto').trim()},'*');}
+  },true);
+
+}
+function syncLiveControls(s){
+  const current=s.id===inlineId && !!s.live;
+  s.card.classList.toggle('running',!!s.live);
+  s.card.classList.toggle('engaged',current);
+  s.runButton.textContent=s.live?'Продолжить':'Запустить';
+  s.runButton.hidden=current;
+  s.liveStatus.hidden=!current;
+  s.runButton.setAttribute('aria-label',s.runButton.textContent+' · '+s.title);
+  s.stopButton.hidden=!s.live;
+  if(s.live)s.live.tabIndex=current?0:-1;
+}
+function engage(id){
+  const old=records.get(inlineId);
+  inlineId=id;
+  if(old)syncLiveControls(old);
+  const s=records.get(id);
+  if(s){syncLiveControls(s);selectCard(id);}else saveView();
+}
+function runInline(s){
+  if(!s.live){
+    const f=el('iframe','live-frame');
+    f.title='Живой HTML · '+s.title;
+    f.setAttribute('sandbox','allow-scripts');
+    f.referrerPolicy='no-referrer';
+    f.style.width=s.width+'px';f.style.height=s.height+'px';f.style.transform='scale('+CARD/s.width+')';
+    f.srcdoc=source(s,true);
+    s.live=f;mount(s);
+    s.area.prepend(f);
+  }
+  for(const a of s.card.getAnimations())if(a.id==='atlas-new-screen')a.finish();
+  engage(s.id);
+  s.live.focus({preventScroll:true});
+}
+function stopInline(s){
+  if(inlineId===s.id)engage('');
+  s.live?.remove();s.live=null;syncLiveControls(s);mount(s);saveView();
+}
+window.addEventListener('message',e=>{
+  if(e.data?.atlasLive==='menu'){
+    const owner=model.find(s=>s.live && e.source===s.live.contentWindow),{x,y}=e.data;
+    if(owner && !playerId && Number.isFinite(x) && Number.isFinite(y) && x>=0 && x<=1 && y>=0 && y<=1){
+      const r=owner.live.getBoundingClientRect();openScreenMenu(owner,r.left+x*r.width,r.top+y*r.height);
+    }
+    return;
+  }
+  if(e.data?.atlasLive==='engage'){
+    const owner=model.find(screen=>screen.live && e.source===screen.live.contentWindow);
+    if(owner && !playerId){interruptCamera();if(owner.id!==inlineId)engage(owner.id);}
+    return;
+  }
+  const s=records.get(inlineId);
+  if(!s?.live||e.source!==s.live.contentWindow)return;
+  if(e.data?.atlasLive==='leave'){if(playerId)closePlayer();else{engage('');s.runButton.focus({preventScroll:true});}}
+  if(e.data?.atlasLive==='goto' && s.targets.includes(e.data.id)){
+    if(records.has(e.data.id)){const dest=defaultTarget(e.data.id);if(playerId)openPlayer(dest);else{focusCard(dest);runInline(records.get(dest));}}
+    else tell('Нет экрана с ID '+e.data.id);
+  }
+});
+function relayout() {
+  const groups=new Map();
+  for(const s of model){
+    if(!groups.has(s.flow))groups.set(s.flow,new Map());
+    const sections=groups.get(s.flow);
+    if(!sections.has(s.section))sections.set(s.section,[]);
+    sections.get(s.section).push(s);
+  }
+  let y=66;
+  const labels=[];
+  for(const [flow,sections] of groups){
+    if(groups.size>1||flow!=='Без сценария')labels.push({name:flow,x:0,y:y-65,cls:'flowlabel'});
+    let x=0,rowHeight=0;
+    for(const [section,screens] of sections){
+      if(section)labels.push({name:section,x,y:y-31,cls:'sectionlabel',w:screens.length*(CARD+GUTTER)-GUTTER});
+      for(const s of screens){
+        s.h=HEAD+CARD*s.height/s.width;
+        s.x=view[s.id]?.x ?? x;s.y=view[s.id]?.y ?? y;
+        rowHeight=Math.max(rowHeight,s.h);x+=CARD+GUTTER;
+      }
+      x+=42;
+    }
+    y+=rowHeight+150;
+  }
+  for(const copy of model){
+    const src=records.get(copy.variantOf);
+    if(!src || view[copy.id])continue;
+    copy.x=src.x+CARD+GUTTER;copy.y=src.y;
+    view[copy.id]={x:copy.x,y:copy.y};
+    let edge=copy.x+CARD;
+    const neighbors=model.filter(n=>n!==src && n!==copy && n.x+CARD>copy.x && n.y<copy.y+copy.h && n.y+n.h>copy.y).sort((a,b)=>a.x-b.x);
+    for(const n of neighbors){
+      if(n.x>=edge)break;
+      n.x=edge+GUTTER;view[n.id]={x:n.x,y:n.y};edge=n.x+CARD;
+    }
+  }
+  return labels;
+}
+function loadBoard(next, parsed, saved) {
+  closeScreenMenu();observer?.disconnect(); closePlayer(false); clearHover();
+  const previous=records, previousData=data;
+  if(previousData?.key!==next.key){visits=[];byId('returnView').hidden=true;moveHistory=[];byId('undoLayout').disabled=true;}
+  const sameBoard=previousData?.key===next.key && saved===undefined;
+  model=parsed.map(s=>{
+    const old=previous.get(s.id);
+    if(!sameBoard || !old?.live || old.file!==s.file || old.width!==s.width || old.height!==s.height || previousData.files[old.file]!==next.files[s.file])return s;
+    const anchors=old.anchors;
+    Object.assign(old,s,{anchors});
+    return old;
+  });
+  const oldPositions=new Map();
+  if(sceneReady && sameBoard && !motionPreference.matches)for(const [id,s] of previous)oldPositions.set(id,{x:s.x,y:s.y});
+  const retained=new Set(model.filter(s=>s.live).map(s=>s.card));
+  for(const old of previous.values())old.ro?.disconnect();
+  for(const child of [...world.children])if(child!==edges&&!retained.has(child))child.remove();
+  data=next;records=new Map(model.map(s=>[s.id,s]));
+  if(!records.get(inlineId)?.live)inlineId='';
+  if(saved!==undefined)readAppliedState(saved);
+  edges.replaceChildren();byId('nav').replaceChildren();byId('empty').hidden=!!model.length;
+  byId('projectname').textContent=displayBoardName();
+  const labels=relayout();
+  const incoming=new Map();
+  for(const s of model){
+    s.ports=s.targets.map(id=>{const index=incoming.get(id)||0;incoming.set(id,index+1);return index;});
+  }
+  for(const s of model)s.incomingCount=incoming.get(s.id)||0;
+  for(const l of labels){const n=el('div',l.cls,l.name);n.style.left=l.x+'px';n.style.top=l.y+'px';if(l.w)n.style.width=l.w+'px';world.append(n);}
+  const flows=new Map();
+  observer=new IntersectionObserver(entries=>{
+    for(const e of entries){const s=records.get(e.target.dataset.id);if(!s||e.target!==s.card)continue;s.near=e.isIntersecting;mount(s);}
+    schedule();
+  },{root:stage,rootMargin:'100px'});
+  for(const s of model){
+    if(s.live){
+      place(s);
+      s.card.querySelector('.handle b').textContent=s.title;
+      s.card.querySelector('.handle small').textContent=String(s.index+1).padStart(2,'0');
+      s.card.querySelector('.expand').setAttribute('aria-label','Развернуть экран «'+s.title+'»');
+      s.card.querySelector('.more-screen').setAttribute('aria-label','Действия: '+s.title);
+      s.live.title='Живой HTML · '+s.title;
+      syncLiveControls(s);
+    }else{
+      const c=el('article','card');c.dataset.id=s.id;s.card=c;c.style.width=CARD+'px';c.style.height=s.h+'px';place(s);
+      const hd=el('div','handle');hd.tabIndex=0;hd.title='Перетащить экран. Enter — открыть';hd.append(el('small','',String(s.index+1).padStart(2,'0')),el('b','',s.title));
+      s.runButton=el('button','run-inline','Запустить');
+      s.runButton.onclick=e=>{e.stopPropagation();runInline(s);};
+      s.liveStatus=el('span','live-status','Активен');
+      s.liveStatus.title='Можно работать внутри кадра. Щёлкните по фону или нажмите Esc для управления доской.';
+      s.stopButton=el('button','end-inline','Завершить');s.stopButton.title='Завершить сеанс экрана';s.stopButton.hidden=true;
+      s.stopButton.onclick=e=>{e.stopPropagation();stopInline(s);s.runButton.focus({preventScroll:true});};
+      hd.append(el('span','variant-label'),s.runButton,s.liveStatus,s.stopButton);syncLiveControls(s);
+      const variant=el('button','variant','Создать вариант');
+      variant.title='Создать независимый вариант рядом с экраном';
+      variant.onclick=guarded(async e=>{
+        e.stopPropagation();variant.disabled=true;
+        try{
+          const id=window.atlasHost?await window.atlasHost.createVariant(s):await localVariant(s);
+          if(records.has(id)){selectCard(id);fit([records.get(s.id),records.get(id)]);}
+        }finally{variant.disabled=false;}
+      });
+      hd.append(variant);
+      const button=el('button','expand');button.append(toolIcon('maximize-2'));button.title='Развернуть экран';button.setAttribute('aria-label','Развернуть экран «'+s.title+'»');button.onclick=e=>{e.stopPropagation();openPlayer(s.id);};hd.append(button);
+      const area=el('div','viewport');area.style.height=(s.h-HEAD)+'px';const shield=el('div','shield');area.append(shield);
+      shield.title='Нажмите, чтобы работать с экраном';
+      shield.onclick=e=>{
+        e.stopPropagation();
+        const rect=area.getBoundingClientRect(),x=(e.clientX-rect.left)*s.width/rect.width,y=(e.clientY-rect.top)*s.height/rect.height;
+        const index=s.anchors.findIndex(a=>a && x>=a.x && x<=a.x+a.w && y>=a.y && y<=a.y+a.h);
+        if(index<0){runInline(s);return;}
+        const goal=s.targets[index];
+        if(records.has(goal))focusCard(defaultTarget(goal));else tell('Нет экрана с ID '+goal);
+      };
+      const more=el('button','more-screen','•••');more.title='Действия с экраном';more.setAttribute('aria-label','Действия: '+s.title);more.setAttribute('aria-haspopup','menu');
+      more.onclick=e=>{e.stopPropagation();const r=more.getBoundingClientRect();openScreenMenu(s,r.left,r.bottom,more);};hd.append(more);
+      c.oncontextmenu=e=>screenActions(e,s);
+      c.append(hd,area);world.append(c);s.area=area;
+      c.ondblclick=e=>{if(!e.target.closest('button'))openPlayer(s.id);};hd.onkeydown=e=>{if(e.target===hd&&e.key==='Enter')openPlayer(s.id);};hd.onpointerdown=e=>{if(!e.target.closest('button'))startDrag(e,s);};
+      c.onclick=()=>selectCard(s.id);
+    }
+    if(sceneReady && sameBoard && !motionPreference.matches && camera.k>=LOD){
+      const old=oldPositions.get(s.id),onScreen=s.x*camera.k+camera.x<stage.clientWidth && (s.x+CARD)*camera.k+camera.x>0 && s.y*camera.k+camera.y<stage.clientHeight && (s.y+s.h)*camera.k+camera.y>0;
+      if(onScreen && !old)animateAtlas(s.card,[{opacity:.55},{opacity:1}],160,'new-screen');
+      else if(onScreen && (old.x!==s.x || old.y!==s.y))animateAtlas(s.card,[{translate:(old.x-s.x)+'px '+(old.y-s.y)+'px'},{translate:'0 0'}],240,'arrange');
+    }
+    observer.observe(s.card);
+    if(!flows.has(s.flow))flows.set(s.flow,[]);flows.get(s.flow).push(s);
+  }
+  for(const [flow,items] of flows){
+    const group=el('section');const b=el('button','flow');
+    b.append(toolIcon('workflow'),el('span','navtext',flow),el('small','',items.length));
+    b.onclick=()=>{activeFlow=flow;selectCard('');closeMobileNav();fit(items);saveView();};
+    if(flows.size>1||flow!=='Без сценария')group.append(b);byId('nav').append(group);
+    for(const s of items){
+      const link=el('button','navscreen');link.dataset.id=s.id;link.title=s.title+' · '+s.id;
+      link.append(el('small','ord',String(s.index+1).padStart(2,'0')),el('span','navtext',s.title));
+      link.oncontextmenu=e=>screenActions(e,s);link.setAttribute('aria-label',s.title);link.onclick=()=>{closeMobileNav();focusCard(s.id);};s.nav=link;group.append(link);
+    }
+  }
+  const flat=!flows.size || (flows.size===1 && flows.has('Без сценария'));
+  byId('side').querySelector('h2').textContent=flat?'Экраны':'Сценарии';
+  byId('flowCount').textContent=String(flat?model.length:flows.size);
+  byId('removedScreens').hidden=!next.removedScreens?.length;
+  if(byId('removedDialog').open)renderRemoved();
+  byId('connections').disabled=!model.length;byId('compareAction').disabled=model.length<2;variantLabels();
+  const none=el('p','noresult','Экраны не найдены');none.id='noResult';byId('nav').append(none);filterNav();
+  const missing=model.flatMap(s=>s.targets.filter(t=>!records.has(t)).map(t=>s.id+' → '+t));
+  const plural=new Intl.PluralRules('ru');
+  const quantity=(n,one,few,many)=>n+' '+({one,few,many}[plural.select(n)]||many);
+  const links=model.reduce((n,s)=>n+s.targets.length,0);
+  const count=byId('count');count.textContent=quantity(model.length,'экран','экрана','экранов')+' · '+quantity(links,'переход','перехода','переходов')+(missing.length?' · Нет целей: '+missing.length:'');count.title=missing.join('\n');
+  selectCard(activeId,false);paint();refreshBoardAlias();window.atlasReview?.refresh();if(missing.length)tell('Отсутствуют цели переходов: '+missing.slice(0,4).join(', '));
+}
+function place(s){s.card.style.left=s.x+'px';s.card.style.top=s.y+'px';}
+function selectCard(id,save=true){
+  if(inlineId&&inlineId!==id){const old=records.get(inlineId);inlineId='';if(old)syncLiveControls(old);}
+  activeId=records.has(id)?id:'';
+  for(const s of model){s.card?.classList.toggle('selected',s.id===activeId);s.nav?.classList.toggle('current',s.id===activeId);}
+  for(const s of model){if(s.nav)s.nav.setAttribute('aria-current',s.id===activeId?'true':'false');}
+  schedule();if(save){saveView();window.atlasReview?.selection();}
+}
+function fit(items=model,smooth=true){
+  if(!items.length)return;
+  const minX=Math.min(...items.map(s=>s.x)), minY=Math.min(...items.map(s=>s.y))-68;
+  const marginX=innerWidth<630?36:70;
+  const w=Math.max(...items.map(s=>s.x+CARD))-minX,h=Math.max(...items.map(s=>s.y+s.h))-minY;
+  camera.k=Math.max(.00005,Math.min(1.6,(stage.clientWidth-marginX)/w,(stage.clientHeight-110)/h));
+  camera.x=(stage.clientWidth-w*camera.k)/2-minX*camera.k;
+  camera.y=(innerWidth<630 && items.length===1 ? 36 : (stage.clientHeight-45-h*camera.k)/2)-minY*camera.k;paint(smooth);
+}
+function resumeView(saved){
+  const c=saved?.camera;
+  if(c && Number.isFinite(c.x)&&Number.isFinite(c.y)&&Number.isFinite(c.k)&&c.k>0){Object.assign(camera,c);paint();}
+  else fitOnLoad();
+}
+function rememberBoard(){
+  const item=currentCatalogKey();if(!item || standaloneArtifact || !data)return;
+  const recent={id:item,path:location.pathname+location.search,time:Date.now()};
+  try{localStorage.setItem('atlas-recent-board',JSON.stringify(recent));}catch{}
+  if(window.atlasHost)window.atlasHost.remember(recent).catch(report);
+}
+function fitOnLoad(){if(innerWidth<630 && model.length)focusCard(activeId||model[0].id,false,false);else fit(model,false);}
+let comparePanes=[],expandedPane=null,returnFromCompare=null;
+function family(id){
+  const indexed=records,seen=new Set();
+  while(indexed.get(id)?.variantOf && !seen.has(id)){seen.add(id);id=indexed.get(id).variantOf;}
+  return id;
+}
+function familyLabel(s){
+  const root=family(s.id);
+  if(!s.variantOf && !variantRoots.has(s.id))return '';
+  return defaultTarget(root)===s.id?(s.variantOf?'Основной вариант':'Исходный · основной'):(s.variantOf?'Вариант':'Исходный');
+}
+let variantRoots=new Set();
+function variantLabels(){
+  variantRoots=new Set(model.filter(s=>s.variantOf).map(s=>family(s.id)));
+  for(const s of model){
+    const tag=familyLabel(s),label=s.card?.querySelector('.variant-label');
+    if(label){label.textContent=tag;label.hidden=!tag;}
+    if(s.nav)s.nav.title=[s.title,tag,s.id].filter(Boolean).join(' · ');
+  }
+  byId('quickCompare').hidden=!model.some(s=>s.variantOf);
+}
+function defaultTarget(id){
+  const main=primary[id];
+  return main&&records.has(main)&&family(main)===id?main:records.has(id)?id:(model.find(s=>family(s.id)===id)?.id||id);
+}
+function revealCompare(pane){
+  // Keep the live iframe at its final coordinates during the reveal, including the first click.
+  animateAtlas(pane.body,[{opacity:.65,clipPath:'inset(0 3% 0 0)'},{opacity:1,clipPath:'inset(0)'}],180,'compare-size');
+}
+let compareLayoutChange=0;
+async function resizeCompare(target){
+  const turn=++compareLayoutChange,container=byId('comparePanes');
+  expandedPane=target;
+  const before=animateAtlas(container,[{opacity:getComputedStyle(container).opacity},{opacity:.04}],95,'compare-layout',{easing:'ease-in',fill:'forwards'});
+  if(before)await before.finished.catch(()=>{});
+  if(turn!==compareLayoutChange)return;
+  byId('compareView').classList.toggle('one-pane',!!target);
+  for(const pane of comparePanes){
+    pane.node.hidden=!!target && pane!==target;
+    pane.zoom.textContent=pane===target?'К сравнению':'Развернуть';
+  }
+  before?.cancel();animateAtlas(container,[{opacity:.04},{opacity:1}],160,'compare-layout');
+}
+function collapseCompare(){return resizeCompare(null);}
+function endCompare(resume=true){
+  ++compareLayoutChange;for(const a of byId('comparePanes').getAnimations())a.cancel();
+  for(const p of comparePanes)p.observer?.disconnect();
+  const dialog=byId('compareView');dialog.close();comparePanes=[];expandedPane=null;
+  const clear=()=>{if(!dialog.open && !comparePanes.length)byId('comparePanes').replaceChildren();};
+  const leaving=dialog.getAnimations();if(leaving.length)Promise.allSettled(leaving.map(a=>a.finished)).then(clear);else clear();
+  const back=returnFromCompare;returnFromCompare=null;if(resume && back)back();
+}
+function openCompare(left,right,context={}){
+  if(!model.length)return;
+  if(byId('compareView').open)endCompare(false);
+  returnFromCompare=context.back;byId('closeCompare').textContent=context.label||'На холст';
+  const id=activeId||model[0].id,root=family(id);
+  left=left||{pkg:data,id:records.has(root)?root:id};
+  right=right||{pkg:data,id:(id!==left.id?id:model.find(s=>s.id!==id&&family(s.id)===root)?.id)||model.find(s=>s.id!==left.id)?.id||id};
+  const container=byId('comparePanes');container.replaceChildren();comparePanes=[];
+  for(const spec of [left,right]){
+    const rows=spec.pkg===data?model:normalize(spec.pkg);
+    const node=el('section','compare-pane'),bar=el('div','compare-bar'),label=el('label','compare-label',spec.caption|| (comparePanes.length?'Справа':'Слева')),select=el('select');
+    select.setAttribute('aria-label',label.textContent+' · экран');
+    for(const s of rows){const o=new Option(s.title+' · '+s.id,s.id);select.add(o);}
+    const main=el('button','','Сделать основным'),zoom=el('button','','Развернуть'),back=el('button','','Назад'),body=el('div','compare-body');
+    const feedback=el('span','compare-feedback');feedback.setAttribute('role','status');bar.append(feedback);
+    const pane={pkg:spec.pkg,node,body,rows,select,zoom,frames:new Map(),history:[],id:'',back,main,locked:!!spec.locked};
+    comparePanes.push(pane);bar.append(label,select,back,main,zoom);node.append(bar,body);container.append(node);
+    function go(id,push){
+      const changed=pane.id && pane.id!==id;
+      const screen=rows.find(s=>s.id===id);feedback.textContent=screen?'':'Цель перехода отсутствует: '+id;if(!screen)return;
+      if(push&&pane.id&&pane.id!==id)pane.history.push(pane.id);
+      pane.id=id;select.value=id;back.disabled=!pane.history.length;
+      for(const entry of pane.frames.values())entry.live.hidden=entry.id!==id;
+      if(!pane.frames.has(id)){
+        const entry={...screen,historical:pane.pkg!==data,historicalText:spec.notes?.[id],card:null,frame:null,live:el('iframe')};entry.live.title=screen.title;
+        entry.live.setAttribute('sandbox','allow-scripts');entry.live.referrerPolicy='no-referrer';
+        if(spec.anchor && id===spec.id)entry.live.addEventListener('load',async()=>{
+          try{const found=await window.atlasReview.find(entry.live,spec.anchor);label.textContent=spec.caption+' · '+(found?spec.anchor.label:'элемент изменён или отсутствует');}catch{label.textContent=spec.caption+' · элемент недоступен';}
+        },{once:true});
+        entry.live.srcdoc=source(entry,true,pane.pkg);pane.frames.set(id,entry);body.append(entry.live);
+      }
+      main.hidden=pane.locked || !records.has(id) || !familyLabel(records.get(id));
+      main.disabled=defaultTarget(family(id))===id;
+      main.textContent=main.disabled?'Основной для проекта':'Сделать основным';fitFrame();if(changed)revealCompare(pane);
+    }
+    function fitFrame(){
+      const entry=pane.frames.get(pane.id);if(!entry)return;
+      const meta=pane.pkg.screens[entry.index],f=entry.live;
+      if(!meta?.width&&!meta?.height){f.style.cssText='';return;}
+      const scale=Math.min(body.clientWidth/entry.width,body.clientHeight/entry.height);
+      if(!scale)return;
+      Object.assign(f.style,{position:'absolute',width:entry.width+'px',height:entry.height+'px',left:(body.clientWidth-entry.width*scale)/2+'px',top:(body.clientHeight-entry.height*scale)/2+'px',transformOrigin:'0 0',transform:'scale('+scale+')'});
+    }
+    pane.observer=new ResizeObserver(fitFrame);pane.observer.observe(body);
+    pane.go=go;select.onchange=()=>go(select.value,true);
+    back.onclick=()=>go(pane.history.pop(),false);
+    main.onclick=()=>{
+      primary[family(pane.id)]=pane.id;saveView();variantLabels();
+      for(const other of comparePanes)other.go(other.id,false);
+    };
+    zoom.onclick=()=>resizeCompare(expandedPane===pane?null:pane);
+    go(spec.id,false);
+  }
+  byId('compareView').classList.remove('one-pane');byId('compareView').showModal();
+}
+window.addEventListener('message',e=>{
+  if(!comparePanes.length || !['goto','leave'].includes(e.data?.atlasLive))return;
+  for(const pane of comparePanes){
+    const here=pane.frames.get(pane.id);
+    if(!here || e.source!==here.live.contentWindow)continue;
+    if(e.data.atlasLive==='goto'&&here.targets.includes(e.data.id))pane.go(e.data.id,true);
+    if(e.data.atlasLive==='leave'){if(expandedPane)collapseCompare();else endCompare();}
+  }
+});
+byId('compareView').oncancel=e=>{e.preventDefault();if(expandedPane)collapseCompare();else endCompare();};
+byId('closeCompare').onclick=()=>endCompare();
+byId('quickCompare').onclick=byId('compareAction').onclick=guarded(async()=>{if(window.atlasHost)await window.atlasHost.syncBoard(true);openCompare();});
+
+let menuScreen=null,menuAnchor=null,screenChangeBusy=false;
+function closeScreenMenu(focus=false){
+  const menu=byId('screenMenu');if(menu.hidden)return;
+  menu.hidden=true;if(focus && menuAnchor?.isConnected)menuAnchor.focus({preventScroll:true});
+  menuScreen=null;menuAnchor=null;
+}
+function openScreenMenu(s,x,y,anchor){
+  if(!s || playerId || standaloneArtifact || document.querySelector('dialog[open]'))return;
+  selectCard(s.id);const menu=byId('screenMenu');menuScreen={id:s.id,file:s.file,board:data.key};menuAnchor=anchor||s.card.querySelector('.more-screen');
+  byId('screenMenuTitle').textContent=s.title;
+  const incoming=model.reduce((n,other)=>n+(other.id===s.id?0:other.targets.filter(id=>id===s.id).length),0);
+  const links=byId('removalLinks');links.hidden=!incoming;links.textContent='Переходов на этот экран: '+incoming;
+  menu.hidden=false;
+  const r=menu.getBoundingClientRect();
+  menu.style.left=Math.max(4,Math.min(x,innerWidth-r.width-4))+'px';
+  menu.style.top=Math.max(4,Math.min(y,innerHeight-r.height-4))+'px';
+  byId('removeScreen').focus({preventScroll:true});
+}
+function screenActions(e,s){
+  e.preventDefault();e.stopPropagation();
+  const r=e.currentTarget.getBoundingClientRect();
+  openScreenMenu(s,e.clientX||r.left,e.clientY||r.bottom,e.currentTarget.closest('button,.handle')||s.card.querySelector('.more-screen'));
+}
+document.addEventListener('pointerdown',e=>{if(!byId('screenMenu').contains(e.target))closeScreenMenu();},true);
+document.addEventListener('focusin',e=>{if(!byId('screenMenu').contains(e.target))closeScreenMenu();});
+byId('screenMenu').onkeydown=e=>{
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeScreenMenu(true);}
+};
+window.addEventListener('blur',()=>closeScreenMenu());
+window.addEventListener('resize',()=>closeScreenMenu());
+
+function screenMembership(pkg,entries,id,file,restore){
+  const screens=pkg.screens.slice(),removed=(pkg.removedScreens||[]).slice();
+  if(restore){
+    const i=removed.findIndex(r=>r.screen.id===id && r.screen.file===file);
+    if(i<0)throw Error('Этот экран уже восстановлен.');
+    if(!Object.hasOwn(pkg.files,file))throw Error('Файл экрана больше не найден.');
+    if(entries.some(s=>s.id===id))throw Error('Экран с таким ID уже есть на холсте.');
+    const r=removed.splice(i,1)[0];screens.splice(Math.min(r.index,screens.length),0,r.screen);
+  }else{
+    const index=entries.findIndex(s=>s.id===id && s.file===file);
+    if(index<0)throw Error('Экран уже убран или изменён.');
+    const [screen]=screens.splice(index,1);
+    removed.push({index,screen:{...screen,id,title:entries[index].title}});
+  }
+  return {...pkg,demo:false,screens,removedScreens:removed};
+}
+async function changeScreen(ref,restore=false){
+  if(screenChangeBusy || !ref)return;
+  screenChangeBusy=true;
+  try{
+    if(window.atlasHost)await window.atlasHost.syncBoard(true);
+    if(ref.board!==data.key)throw Error('Открыт другой холст.');
+    const {id,file}=ref,s=records.get(id);
+    if(!restore && s?.live){
+      if(s.notebook && notebook(s).draft!==null)throw Error('Сначала сохраните текст блокнота.');
+      if(!confirm('Убрать «'+s.title+'» с холста и завершить запущенный HTML? Несохранённый ввод в этом сеансе может потеряться.'))return;
+    }
+    async function leave(){
+      if(restore || !s?.card.isConnected)return;
+      const a=animateAtlas(s.card,[{opacity:1,scale:'1'},{opacity:.12,scale:'.97'}],120,'remove',{easing:exitEase});
+      if(a)await Promise.race([a.finished.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,150))]);
+    }
+    const next=screenMembership(data,model,id,file,restore);
+    if(window.atlasHost?.workspace){
+      await window.atlasHost.api('variant',{action:restore?'restore-screen':'remove-screen',board_id:currentCatalogKey(),path:location.pathname+location.search,screen_id:id,file});
+      await leave();await window.atlasHost.syncBoard(true);
+    }else if(handle){
+      const dir=handle;
+      await withCatalogLock(data.key,async()=>{
+        await readDirectory(dir);
+        if(handle!==dir || ref.board!==data.key)throw Error('Подключена другая папка.');
+        const raw=await jsonFile(dir,'screens.json'),manifest=Array.isArray(raw)?{screens:raw}:raw;
+        if(!manifest)throw Error('Не найден screens.json.');
+        const pkg=packageFrom(data.files,manifest,data.key),fresh=screenMembership(pkg,normalize(pkg),id,file,restore);
+        await writeText(dir,'screens.json',JSON.stringify({...manifest,screens:fresh.screens,removedScreens:fresh.removedScreens},null,2));
+        folderStamp='';await leave();await readDirectory(dir);
+      });
+    }else{
+      if(window.atlasHost){
+        await persistEditedPackage(next);await leave();loadBoard(next,normalize(next));
+      }else{
+        await withCatalogLock('screens:'+ref.board,async()=>{
+          const item=new URLSearchParams(location.search).get('item')||new URLSearchParams(location.search).get('localboard');
+          const stored=item && !item.startsWith('disk:')?(await entryIO('get',item))?.package:await cacheGet(':draft');
+          const pkg=stored||data;
+          if(pkg.key!==ref.board)throw Error('Холст изменился в другом окне.');
+          const fresh=screenMembership(pkg,normalize(pkg),id,file,restore);
+          await persistEditedPackage(fresh);await leave();loadBoard(fresh,normalize(fresh));
+        });
+      }
+      saveView();
+    }
+    if(restore){if(records.has(id))focusCard(id);tell('Экран возвращён на холст');}
+    else{
+      tell('Экран «'+(s?.title||id)+'» удалён с холста. ',9000);
+      const undo=el('button','undo-screen','Отменить');undo.onclick=guarded(()=>changeScreen(ref,true));byId('toast').append(undo);
+    }
+    if(byId('removedDialog').open)renderRemoved();
+  }finally{screenChangeBusy=false;}
+}
+byId('removeScreen').onclick=guarded(async()=>{const ref=menuScreen;closeScreenMenu(true);await changeScreen(ref);});
+function renderRemoved(){
+  const list=byId('removedList');list.replaceChildren();
+  for(const {screen} of (data.removedScreens||[]).slice().reverse()){
+    const row=el('div','removed-row'),restore=el('button','','Вернуть на холст');
+    restore.setAttribute('aria-label','Вернуть «'+screen.title+'» на холст');row.append(el('span','',screen.title),restore);
+    restore.onclick=guarded(()=>changeScreen({board:data.key,id:screen.id,file:screen.file},true));list.append(row);
+  }
+  if(!list.childElementCount)byId('removedDialog').close();
+}
+byId('removedScreens').onclick=()=>{renderRemoved();if(data.removedScreens?.length)byId('removedDialog').showModal();};
+byId('closeRemoved').onclick=()=>byId('removedDialog').close();
+
+
+function rememberLayout(){
+  moveHistory.push({positions:structuredClone(view),camera:{...camera},id:currentCatalogKey()});
+  if(moveHistory.length>24)moveHistory.shift();
+  byId('undoLayout').disabled=false;
+}
+byId('undoLayout').onclick=()=>{
+  const entry=moveHistory.pop();byId('undoLayout').disabled=!moveHistory.length;
+  if(!entry||entry.id!==currentCatalogKey())return;
+  view=entry.positions;loadBoard(data,normalize(data));Object.assign(camera,entry.camera);paint(true);saveView();
+};
+function showRoutes(id){
+  const menu=byId('routeScreen'),container=byId('routeLinks');menu.replaceChildren();
+  for(const s of model)menu.add(new Option(s.title,s.id));
+  menu.value=records.has(id)?id:model[0].id;
+  function render(){
+    const s=records.get(menu.value);container.replaceChildren();
+    for(const [title,ids] of [['Входящие',model.filter(n=>n.targets.includes(s.id)).map(n=>n.id)],['Исходящие',[...new Set(s.targets)]]]){
+      container.append(el('h3','',title));
+      if(!ids.length)container.append(el('p','','Нет переходов'));
+      for(const id of ids){
+        const dest=records.get(id),item=el('button','route-choice',dest?.title||'Цель отсутствует · '+id);
+        item.disabled=!dest;item.onclick=()=>{byId('routes').close();focusCard(id);};container.append(item);
+      }
+    }
+  }
+  menu.onchange=()=>{render();surfaceArrival(container,'route-list');};render();byId('routes').showModal();
+}
+byId('connections').onclick=()=>showRoutes(activeId);
+byId('closeRoutes').onclick=()=>byId('routes').close();
+function focusCard(id,track=true,smooth=true){
+  const s=records.get(id);if(!s)return;
+  if(track){visits.push({camera:{...camera},id:activeId});if(visits.length>24)visits.shift();byId('returnView').hidden=false;}
+  selectCard(id);fit([s],smooth);
+}
+byId('returnView').onclick=()=>{const v=visits.pop();if(v){selectCard(v.id);Object.assign(camera,v.camera);paint(true);}byId('returnView').hidden=!visits.length;};
+let cameraFlight=null,edgeCoverage=null,geometryDirty=false;
+function interruptCamera(){
+  if(!cameraFlight)return;
+  const current=new DOMMatrix(getComputedStyle(world).transform);
+  cameraFlight.cancel();cameraFlight=null;
+  Object.assign(camera,{x:current.e,y:current.f,k:current.a});paint();
+}
+function paint(smooth=false){
+  const from=smooth && sceneReady && !motionPreference.matches?getComputedStyle(world).transform:null;
+  if(cameraFlight){cameraFlight.cancel();cameraFlight=null;}
+  clearTimeout(cameraTimer);cameraTimer=setTimeout(saveView,350);
+  world.style.setProperty('--read-scale',Math.min(1.7,Math.max(1,1/camera.k)));
+  world.style.transform='translate('+camera.x+'px,'+camera.y+'px) scale('+camera.k+')';
+  if(from && from!=='none' && !playerId){
+    const flight=animateAtlas(world,[{transform:from},{transform:world.style.transform}],220,'camera');
+    cameraFlight=flight;
+    if(flight)flight.finished.then(()=>{if(cameraFlight===flight)cameraFlight=null;},()=>{});
+  }
+  byId('zoom').textContent=Math.round(camera.k*100)+'%';
+  const low=camera.k<LOD;
+  if(world.classList.contains('low')!==low){world.classList.toggle('low',low);for(const s of model)mount(s);}
+  schedule(true);
+}
+function zoomAt(x,y,mult,smooth=true){
+  const k=Math.max(.00005,Math.min(5,camera.k*mult)), ratio=k/camera.k;
+  camera.x=x-(x-camera.x)*ratio;camera.y=y-(y-camera.y)*ratio;camera.k=k;paint(smooth);
+}
+function startDrag(e,s){
+  if(e.button!==0&&e.button!==1)return;e.preventDefault();e.stopPropagation();interruptCamera();
+  if(s)selectCard(s.id);
+  else if(activeId || inlineId){selectCard('');stage.focus({preventScroll:true});}
+  dragging={s,id:e.pointerId,x:e.clientX,y:e.clientY,ox:s?s.x:camera.x,oy:s?s.y:camera.y};
+  e.currentTarget.setPointerCapture(e.pointerId);
+}
+stage.addEventListener('pointerdown',e=>{if(!playerId && !e.target.closest('.controls'))interruptCamera();},true);
+stage.addEventListener('pointerdown',e=>{if(!playerId&&!e.target.closest('.controls,.card,.hit'))startDrag(e,null);});
+stage.addEventListener('pointermove',e=>{
+  if(!dragging||dragging.id!==e.pointerId)return;const d=dragging,dx=e.clientX-d.x,dy=e.clientY-d.y;
+  if(d.s){d.s.x=d.ox+dx/camera.k;d.s.y=d.oy+dy/camera.k;place(d.s);schedule();}
+  else{camera.x=d.ox+dx;camera.y=d.oy+dy;paint();}
+});
+function endDrag(){if(dragging?.s){const s=dragging.s;if(s.x!==dragging.ox||s.y!==dragging.oy)rememberLayout();s.x=Math.round(s.x);s.y=Math.round(s.y);view[s.id]={x:s.x,y:s.y};place(s);saveView();}dragging=null;}
+stage.addEventListener('pointerup',endDrag);stage.addEventListener('pointercancel',endDrag);
+stage.addEventListener('wheel',e=>{if(e.target.closest('.controls'))return;e.preventDefault();interruptCamera();const r=stage.getBoundingClientRect();zoomAt(e.clientX-r.left,e.clientY-r.top,Math.exp(-Math.max(-200,Math.min(200,e.deltaY*(e.deltaMode===1?16:1)))*.002),e.deltaMode!==0||Math.abs(e.deltaY)>=64);},{passive:false});
+function measure(s) {
+  const doc=s.frame?.contentDocument;if(!doc)return;
+  s.anchors=[...doc.querySelectorAll('[data-proto-goto]')].map(n=>{const r=n.getBoundingClientRect();return r.width&&r.height?{x:r.x,y:r.y,w:r.width,h:r.height}:null;});schedule();
+}
+function mount(s){
+  if(!s.area)return;
+  if(s.live||!s.near||camera.k<LOD){if(s.frame){s.ro?.disconnect();s.frame.remove();s.frame=null;}return;}
+  if(s.frame)return;
+  const f=el('iframe');s.frame=f;f.tabIndex=-1;f.title=s.title;f.setAttribute('sandbox','allow-same-origin');f.style.width=s.width+'px';f.style.height=s.height+'px';f.style.transform='scale('+CARD/s.width+')';
+  f.onload=()=>{if(s.frame!==f)return;if(s.notebook){const n=notebook(s);renderNote(n);refreshNote(n);}measure(s);const doc=f.contentDocument;if(doc?.body){s.ro=new ResizeObserver(()=>measure(s));s.ro.observe(doc.body);doc.fonts?.ready.then(()=>{if(s.frame===f)measure(s);});doc.addEventListener('load',()=>measure(s),true);}};
+  f.srcdoc=source(s);s.area.prepend(f);
+}
+function schedule(cameraOnly=false){
+  if(cameraOnly!==true)geometryDirty=true;
+  if(drawPending)return;
+  drawPending=true;requestAnimationFrame(()=>{drawPending=false;drawEdges(geometryDirty);geometryDirty=false;invalidateAnnotations();});
+}
+function clearHover(){hovered=null;highlightBox?.remove();highlightBox=null;world.querySelector('.card.target')?.classList.remove('target');edges.querySelector('.active-edge')?.classList.remove('active-edge');}
+function showHover(s,t,a,path){
+  clearHover();hovered=path;t.card.classList.add('target');path.classList.add('active-edge');
+  if(a){const k=CARD/s.width;highlightBox=el('div','sourcebox');Object.assign(highlightBox.style,{left:(s.x+a.x*k)+'px',top:(s.y+HEAD+a.y*k)+'px',width:a.w*k+'px',height:a.h*k+'px'});world.append(highlightBox);}
+}
+function drawEdges(force){
+  if(!linksVisible){edgeCoverage=null;return;}
+  if(camera.k<LOD){edgeCoverage=null;if(edges.childElementCount){clearHover();edges.replaceChildren();}return;}
+  const w=stage.clientWidth/camera.k,h=stage.clientHeight/camera.k,x=-camera.x/camera.k,y=-camera.y/camera.k;
+  if(!force && edgeCoverage && x>=edgeCoverage.left && x+w<=edgeCoverage.right && y>=edgeCoverage.top && y+h<=edgeCoverage.bottom)return;
+  clearHover();
+  edgeCoverage={left:x-w*.35,top:y-h*.35,right:x+w*1.35,bottom:y+h*1.35};
+  const frag=document.createDocumentFragment(),defs=svg('defs'),marker=svg('marker'),head=svg('path');marker.id='arrow';marker.setAttribute('viewBox','0 0 10 10');marker.setAttribute('refX','9');marker.setAttribute('refY','5');marker.setAttribute('markerWidth','6');marker.setAttribute('markerHeight','6');marker.setAttribute('orient','auto');head.setAttribute('d','M0 0 L10 5 L0 10 Z');head.setAttribute('fill','var(--edge)');marker.append(head);defs.append(marker);frag.append(defs);
+  const {left,top,right,bottom}=edgeCoverage;
+  for(const s of model)s.targets.forEach((id,i)=>{
+    const t=records.get(id);if(!t)return;const a=s.anchors[i], k=CARD/s.width;
+    const x=s.x+(a?(a.x+a.w)*k:CARD), y=s.y+(a?HEAD+(a.y+a.h/2)*k:s.h/2);
+    const separation=Math.min(18,(t.h*.56)/Math.max(1,t.incomingCount-1));
+    const tx=t.x,ty=t.y+t.h/2+(s.ports[i]-(t.incomingCount-1)/2)*separation,bend=Math.max(42,Math.min(170,Math.abs(tx-x)*.42));
+    if(Math.max(s.x+CARD+80,tx)<left||Math.min(s.x,tx-80)>right||Math.max(s.y+s.h+80,t.y+t.h+80)<top||Math.min(s.y-80,t.y-80)>bottom)return;
+    const path=svg('path');
+    let route;
+    if(t.x>s.x+CARD && Math.abs(t.y-s.y)<40){
+      route='M'+x+' '+y+' C'+(x+bend)+' '+y+' '+(tx-bend)+' '+ty+' '+tx+' '+ty;
+    }else{
+      const kx=s.x+CARD+22+i*6, ex=t.x-18-Math.min(s.ports[i],6)*6;
+      const lane=(t.y>=s.y?s.y+s.h+20+i*9:s.y-82-i*9);
+      route='M'+x+' '+y+' H'+(kx-8)+' Q'+kx+' '+y+' '+kx+' '+(y+Math.sign(lane-y)*8)+' V'+(lane-Math.sign(lane-y)*8)+' Q'+kx+' '+lane+' '+(kx+Math.sign(ex-kx)*8)+' '+lane+' H'+(ex-Math.sign(ex-kx)*8)+' Q'+ex+' '+lane+' '+ex+' '+(lane+Math.sign(ty-lane)*8)+' V'+(ty-Math.sign(ty-lane)*8)+' Q'+ex+' '+ty+' '+(ex+8)+' '+ty+' H'+tx;
+    }
+    path.setAttribute('d',route);path.setAttribute('class',!activeId?'edge':(s.id===activeId||t.id===activeId?'edge related':'edge unrelated'));path.setAttribute('marker-end','url(#arrow)');
+    if(inlineId===s.id||inlineId===t.id)path.style.opacity='.32';
+    if(!a)path.setAttribute('stroke-dasharray','4 4');
+    const hit=svg('path');hit.setAttribute('d',path.getAttribute('d'));hit.setAttribute('class','hit');if(inlineId)hit.style.pointerEvents='none';const title=svg('title');title.textContent=s.title+' → '+t.title;hit.append(title);
+    hit.onpointerenter=()=>showHover(s,t,a,path);hit.onpointerleave=clearHover;hit.onclick=()=>focusCard(id);frag.append(path,hit);
+  });edges.replaceChildren(frag);
+}
+function sizePlayer(){
+  const s=records.get(playerId);if(!s)return;
+  // Keep small tools at least as legible as on the board when the window has room.
+  const scale=Math.max(1,Math.min(camera.k*CARD/s.width,innerWidth/s.width,(innerHeight-byId('player').offsetHeight)/s.height));
+  s.area.style.setProperty('--player-scale',String(scale));
+}
+window.addEventListener('resize',sizePlayer);
+function showPlayer(id){
+  const s=records.get(id);if(!s){tell('Экран не найден: '+id);return false;}
+  const switching=!!playerId && playerId!==id;
+  records.get(playerId)?.card.classList.remove('presented');
+  playerId=id;
+  s.card.classList.add('presented');document.body.classList.add('presenting');
+  byId('player').hidden=false;byId('ptitle').textContent=s.title;byId('pid').textContent=s.url||s.id;byId('back').disabled=!historyIds.length;
+  sizePlayer();runInline(s);if(switching)surfaceArrival(s.area,'route-step');saveView();return true;
+}
+function openPlayer(id){
+  const s=records.get(id);if(!s){tell('Экран не найден: '+id);return;}
+  if(playerId){if(playerId!==id)historyIds.push(playerId);showPlayer(id);return;}
+  routeOrigin={camera:{...camera},selected:activeId};presentTransition(s,()=>showPlayer(id));
+}
+function closePlayer(save=true){
+  const s=records.get(playerId);
+  function close(){
+    s?.card.classList.remove('presented');playerId='';historyIds=[];
+    byId('player').hidden=true;document.body.classList.remove('presenting');
+    if(save && s){selectCard(routeOrigin?.selected||s.id);if(routeOrigin)Object.assign(camera,routeOrigin.camera);paint();s.card.querySelector('.expand').focus({preventScroll:true});}
+    routeOrigin=null;
+  }
+  if(save && s)presentTransition(s,close);else close();
+}
+const allowedFiles=/\.(?:html?|m?js|css|png|jpe?g|gif|webp|svg|avif|ico|woff2?|ttf|otf)$/i;
+const mimeMap={svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',avif:'image/avif',ico:'image/x-icon',woff2:'font/woff2',woff:'font/woff',ttf:'font/ttf',otf:'font/otf'};
+function supported(path){return allowedFiles.test(path)||path==='screens.json';}
+function pathList(value,label){
+  if(value==null)return [];
+  if(!Array.isArray(value)||!value.every(canPath))throw Error('Неверные пути: '+label);
+  return value;
+}
+function packageFrom(files,manifest={},key=crypto.randomUUID()){
+  if(Array.isArray(manifest))manifest={screens:manifest};
+  if(typeof manifest!=='object'||!manifest)throw Error('Некорректный screens.json');
+  let screens=manifest.screens ?? Object.keys(files).filter(p=>/\.html?$/i.test(p)).sort().map(file=>inferred(file,files[file]));
+  if(manifest.screens){
+    const paths=new Set([...screens.map(s=>s.file),...(manifest.removedScreens||[]).map(r=>r.screen.file)]);
+    screens=[...screens,...Object.keys(files).filter(p=>/^incoming\/[^/]+\.html?$/i.test(p)&&!paths.has(p)).sort().map(p=>inferred(p,files[p]))];
+  }
+  const kits=manifest.kits || {},themes=manifest.themes || {},css=pathList(manifest.css,'css');
+  for(const p of [...Object.values(kits),...Object.values(themes),...css])if(!canPath(p)||!Object.hasOwn(files,p)) throw Error('Не найден CSS: '+p);
+  return {schema:1,key,name:manifest.name || 'Мои экраны',files,screens,css,kits,themes,...(manifest.removedScreens?.length?{removedScreens:manifest.removedScreens}:{})};
+}
+async function fileValue(file,path){
+  if(/\.(html?|m?js|css|json)$/i.test(path))return file.text();
+  return new Promise((ok,fail)=>{const reader=new FileReader();reader.onerror=()=>fail(reader.error);reader.onload=()=>ok('data:'+mimeMap[path.split('.').pop().toLowerCase()]+';base64,'+String(reader.result).split(',')[1]);reader.readAsDataURL(file);});
+}
+async function readPackage(entries,key,fallbackName){
+  const files=Object.create(null);let manifest={};
+  for(const [path,f] of entries){if(!canPath(path)||!supported(path))continue;
+    if(path==='screens.json'){manifest=JSON.parse(await f.text());continue;}
+    files[path]=await fileValue(f,path);
+  }
+  return packageFrom(files,Array.isArray(manifest)?{name:fallbackName,screens:manifest}:{name:fallbackName,...manifest},key);
+}
+async function localVariant(src){
+  let n=2,id,file;
+  do{
+    id=src.id+'-v'+n;
+    file=/\.html?$/i.test(src.file)?src.file.replace(/(\.html?)$/i,'-v'+n+'$1'):src.file+'-v'+n+'.html';n++;
+  }while(records.has(id)||data.removedScreens?.some(r=>r.screen.id===id)||Object.hasOwn(data.files,file));
+  const index=src.index,copy={...data.screens[index],id,file,variantOf:src.id,title:src.title+' · Вариант '+(n-1)};
+  const html=data.files[src.file];
+  if(handle){
+    const root=handle;
+    let folder=root;
+    const parts=file.split('/'),name=parts.pop();
+    for(const part of parts)folder=await folder.getDirectoryHandle(part);
+    const raw=await jsonFile(root,'screens.json'),manifest=Array.isArray(raw)?{screens:raw}:raw;
+    if(!Array.isArray(manifest?.screens))throw Error('Не найден список экранов папки.');
+    const pos=manifest.screens.findIndex(s=>s.file===src.file);
+    try{await folder.getFileHandle(name);throw Error('Файл варианта уже существует.');}catch(e){if(e.name!=='NotFoundError')throw e;}
+    await writeText(folder,name,html);
+    try{manifest.screens.splice(pos<0?manifest.screens.length:pos+1,0,copy);await writeText(root,'screens.json',JSON.stringify(manifest,null,2));}
+    catch(e){await folder.removeEntry(name);throw e;}
+    await readDirectory(root);
+  }else{
+    const next={...data,demo:false,screens:data.screens.slice(),files:{...data.files,[file]:html}};
+    next.screens.splice(index+1,0,copy);loadBoard(next,normalize(next));cachePut(':draft',next);await saveQueue;
+  }
+  return id;
+}
+async function openFolder(entries,name){
+  const next=await readPackage(entries,undefined,name);
+  if(!normalize(next).length)throw Error('В папке нет HTML-экранов.');
+  const id=next.key;
+  await saveQueue;
+  await storeBoardCopy(next,id);
+  const home=byId('libraryHome');
+  const url=home?new URL('index.html',libraryURL):new URL(location.href);
+  url.search='';url.searchParams.set(home?'item':'localboard',id);
+  if(model.some(s=>s.live)){
+    const dialog=byId('folderReady');
+    dialog.querySelector('p').textContent='«'+next.name+'» готов. Он откроется в другом окне. Текущий ввод останется здесь.';
+    byId('openFolderBoard').href=url.href;dialog.showModal();
+  }else await goToScene(url.href);
+}
+byId('stayOnBoard').onclick=()=>byId('folderReady').close();
+byId('openFolderBoard').onclick=()=>byId('folderReady').close();
+async function persistEditedPackage(next){
+  await saveQueue;
+  if(window.atlasSaveLibraryDraft)return window.atlasSaveLibraryDraft(next);
+  if(window.atlasHost){
+    await window.atlasHost.put('drafts',localKey+':draft',next);
+    if(byId('libraryHome') && next.key!==seed.key)await storeBoardCopy(next,'board:'+next.key);
+  }else{
+    await guardCatalogWrite('board:'+next.key,async()=>{const db=await database();await new Promise((ok,fail)=>{
+      const tx=db.transaction('boards','readwrite');tx.objectStore('boards').put(next,localKey+':draft');
+      tx.oncomplete=ok;tx.onerror=tx.onabort=()=>fail(tx.error);
+    });});
+    if(byId('libraryHome')&&next.key!==seed.key)await storeBoardCopy(next,'board:'+next.key);
+  }
+}
+async function importFiles(list,folder=false,appendDemo=false){
+  if(standaloneArtifact && !folder)return window.atlasImportIntoLibrary(list);
+  if(folder && list.length){
+    const entries=list.map(f=>[f.webkitRelativePath.split('/').slice(1).join('/'),f]);
+    return openFolder(entries,list[0].webkitRelativePath.split('/')[0]);
+  }
+  if(window.atlasHost?.workspace)return window.atlasHost.importWorkspace(list,folder);
+  if(!list.length)return;
+  if(handle){
+    const incoming=list.filter(f=>/\.html?$/i.test(f.name));
+    if(!incoming.length)throw Error('Выберите HTML-файлы.');
+    const pending=[],ids=new Set([...records.keys(),...(data.removedScreens||[]).map(r=>r.screen.id)]);
+    for(const f of incoming){
+      const html=await f.text(),id=inferred(f.name,html).id;
+      if(ids.has(id))throw Error('Экран с таким ID уже есть: '+id+'. Для обновления измените исходный файл.');
+      ids.add(id);pending.push([f.name,html]);
+    }
+    const sub=await handle.getDirectoryHandle('incoming',{create:true});
+    for(const [name] of pending){
+      try{await sub.getFileHandle(name);throw Error('Файл уже существует: '+name);}catch(e){if(e.name!=='NotFoundError')throw e;}
+    }
+    for(const [name,html] of pending)await writeText(sub,name,html);
+    await poll();tell('Файлы добавлены в папку incoming.');return;
+  }
+  const additions=list.filter(f=>/\.html?$/i.test(f.name));if(!additions.length)throw Error('Выберите HTML-файлы. Для ресурсов CSS и изображений используйте импорт папки.');
+  if(window.atlasHost)await window.atlasHost.syncBoard(true);
+  const first=(data.demo && !appendDemo)||(!model.length && !data.removedScreens?.length);
+  const next=first?packageFrom({},data.demo?{}:{name:data.name},data.demo?undefined:data.key):{...data,demo:false,files:{...data.files},screens:[...data.screens]};
+  const paths=new Set();for(const f of additions){if(paths.has(f.name))throw Error('Два файла с именем '+f.name);paths.add(f.name);}
+  if(next.removedScreens?.some(r=>paths.has(r.screen.file)))throw Error('Этот файл принадлежит удалённому экрану. Его можно вернуть через меню «Доска».');
+  const dup=[...paths].filter(p=>Object.hasOwn(next.files,p));
+  if(dup.length){
+    const recovery=window.atlasHost?'Текущая версия будет сохранена в истории.':'Перед обновлением будет скачана резервная копия HTML.';
+    if(!confirm('Заменить экраны «'+dup.join('», «')+'» на холсте «'+displayBoardName()+'»? '+recovery))return;
+    if(window.atlasHost)await projectAction('save',{title:'До замены экранов'});else await exportBoard();
+  }
+  for(const f of additions){const html=await f.text();const existing=next.screens.find(s=>s.file===f.name);
+    next.files[f.name]=html;if(!existing)next.screens.push(inferred(f.name,html));
+  }
+  if(next.removedScreens?.some(r=>next.screens.some(s=>(s.id||inferred(s.file,next.files[s.file]).id)===r.screen.id)))throw Error('Этот экран есть в разделе «Доска → Удалённые экраны». Сначала верните его на холст.');
+  const parsed=normalize(next);await persistEditedPackage(next);loadBoard(next,parsed,data.demo&&!appendDemo?{}:undefined);rememberBoard();fitOnLoad();saveView();
+  tell('На холсте экранов: '+parsed.length);
+}
+async function entriesFrom(dir,prefix='',out=[]){
+  for await(const [name,node] of dir.entries()){
+    if(name.startsWith('.')||['node_modules','.git'].includes(name))continue;
+    const path=prefix+name;if(node.kind==='directory')await entriesFrom(node,path+'/',out);
+    else if(supported(path))out.push([path,await node.getFile()]);
+  }
+  return out;
+}
+async function jsonFile(dir,file){try{return JSON.parse(await (await (await dir.getFileHandle(file)).getFile()).text());}catch(e){if(e.name==='NotFoundError')return null;throw e;}}
+async function readDirectory(dir,force=false){
+  const generation=syncGeneration;
+  const entries=await entriesFrom(dir);
+  const stamp=JSON.stringify(entries.map(([p,f])=>[p,f.size,f.lastModified]).sort((a,b)=>a[0].localeCompare(b[0])));
+  if(force||stamp!==folderStamp){
+    if(!entries.some(([p])=>p==='screens.json'))throw Error('В корне подключаемой папки нужен screens.json. Команда bridge.py init создаёт его.');
+    const next=await readPackage(entries,'folder:'+dir.name);
+    const parsed=normalize(next);const saved=force?await jsonFile(dir,'canvas-view.json'):undefined;
+    if(generation!==syncGeneration)return;
+    const oldPlayer=playerId,oldHistory=historyIds.slice();
+    loadBoard(next,parsed,force?(saved||{}):undefined);
+    if(force)fitOnLoad();else if(records.has(oldPlayer)){historyIds=oldHistory.filter(id=>records.has(id));showPlayer(oldPlayer);}
+    if(window.atlasSaveLibraryDraft || byId('libraryHome'))cachePut(':draft',next);
+    folderStamp=stamp;
+  }
+  const cmd=await jsonFile(dir,'canvas-command.json');
+  if(generation!==syncGeneration||!cmd||cmd.nonce===externalCommand)return;
+  externalCommand=cmd.nonce;
+  if(cmd.action==='focus'&&records.has(cmd.id)){closePlayer(false);focusCard(cmd.id);}
+  if(cmd.action==='play'&&records.has(cmd.id))openPlayer(cmd.id);
+  if(cmd.action==='fit'){closePlayer(false);fit();saveView();}
+}
+function connectionUi(){
+  if(window.atlasHost){
+    byId('connect').hidden=true;
+    byId('importdir').hidden=false;
+    if(window.atlasReview)window.atlasReview.bridgeLabel();
+    else byId('bridgeText').textContent='Подключить холст к Codex';
+    byId('disconnect').hidden=true;byId('projectname').textContent=displayBoardName();return;
+  }
+  byId('bridgeText').textContent=handle?'Папка подключена':'Подключить Codex';
+  byId('bridgeAction').title=handle?'Сменить папку '+handle.name:'Связать рабочую папку с холстом';
+  byId('disconnect').hidden=!handle;
+  byId('connect').textContent=handle?'Сменить подключённую папку…':'Подключить папку к Codex…';
+  byId('projectname').textContent=displayBoardName()+(handle?' · '+handle.name+' ↔ Codex':'');
+}
+async function connectDirectory(dir){
+  if(window.atlasHost)return;
+  if(!dir){if(!window.showDirectoryPicker)throw Error('Для связи с папкой откройте доску в Chrome или Edge. Импорт и экспорт доступны в этом браузере.');
+    dir=await window.showDirectoryPicker({mode:'readwrite',id:'atlas-workspace'});}
+  if(!await jsonFile(dir,'screens.json'))throw Error('Выберите папку с screens.json.');
+  ++syncGeneration; clearTimeout(viewTimer);await writeQueue;const previousHandle=handle;handle=dir;
+  try {await readDirectory(dir,true);}catch(e){handle=previousHandle;throw e;}
+  cachePut(':directory',dir);connectionUi();saveView();tell('Файловый мост подключён: '+dir.name);
+}
+async function poll(){
+  if(!handle||polling||document.hidden)return;
+  polling=true;try{await readDirectory(handle);connectionUi();}catch(e){tell('Мост: '+e.message);}finally{polling=false;}
+}
+function guarded(action){return async e=>{try{await action(e);}catch(err){if(err.name!=='AbortError')report(err);}};}
+byId('connect').onclick=guarded(()=>connectDirectory());
+byId('disconnect').onclick=()=>{clearTimeout(viewTimer);++syncGeneration;handle=null;cachePut(':directory',null);cachePut(':draft',data);connectionUi();tell('Локальная копия открыта без связи с папкой.');};
+let diskCatalogLoad;
+async function artifactRows(){
+  const home=byId('libraryHome');
+  if(home && !Array.isArray(window.atlasDiskCatalog)){
+    if(!diskCatalogLoad)diskCatalogLoad=new Promise((ok,fail)=>{
+      const script=el('script');script.src=new URL('library-data.js',libraryURL);
+      script.onload=ok;script.onerror=()=>{diskCatalogLoad=null;fail(Error('Не удалось прочитать каталог HTML.'));};
+      document.head.append(script);
+    });
+    await diskCatalogLoad;
+  }
+  const [stored,meta]=await Promise.all([entryIO('getAll'),catalogMeta()]);
+  const marks=new Map(meta.map(m=>[m.id,m]));
+  return [...(window.atlasDiskCatalog||[]),...stored].filter(row=>row.kind==='artifact' && row.package?.screens.length===1 && !marks.get(row.id)?.trashed && !marks.get(row.id)?.purged)
+    .map(row=>({...row,title:marks.get(row.id)?.title||row.title})).sort((a,b)=>a.title.localeCompare(b.title,'ru'));
+}
+async function pickScreens(preselect=''){
+  const dialog=byId('addScreens'),choices=byId('artifactChoices'),submit=byId('addChosen');
+  choices.replaceChildren(el('p','','Загрузка…'));submit.disabled=true;dialog.showModal();
+  let rows;
+  try{rows=await artifactRows();}
+  catch{choices.replaceChildren(el('p','','Библиотека недоступна. Можно выбрать HTML с компьютера.'));return;}
+  if(!dialog.open)return;
+  choices.replaceChildren();
+  for(const [index,row] of rows.entries()){
+    const label=el('label'),check=el('input');check.type='checkbox';check.value=String(index);check.checked=row.id===preselect;
+    if(check.checked)submit.disabled=false;
+    check.onchange=()=>{submit.disabled=!choices.querySelector('input:checked');};
+    label.append(check,document.createTextNode(row.title));choices.append(label);
+  }
+  if(!rows.length)choices.append(el('p','','В библиотеке пока нет HTML-артефактов.'));
+  submit.onclick=guarded(async()=>{
+    submit.disabled=true;
+    try{
+      const usedIds=new Set(records.keys()),usedFiles=new Set(Object.keys(data.files)),files=[];
+      for(const check of choices.querySelectorAll('input:checked')){
+        const row=rows[Number(check.value)],pkg=row.package,screen=normalize(pkg)[0];
+        const raw=pkg.files[screen.file],original=inferred(screen.file,raw);
+        const base=screen.id==='main'?original.id:screen.id;
+        const stem=screen.file.split('/').pop().replace(/\.html?$/i,'');
+        let id=base,file=stem+'.html',n=1;
+        while(usedIds.has(id)||data.removedScreens?.some(r=>r.screen.id===id)||usedFiles.has(file)||usedFiles.has('incoming/'+file)){n++;id=base+'-'+n;file=stem+'-'+n+'.html';}
+        usedIds.add(id);usedFiles.add(file);
+        const doc=parse(Object.keys(pkg.files).length===1?raw:source(screen,true,pkg,true));
+        for(const [key,value] of Object.entries({id,title:row.title,width:screen.width,height:screen.height,flow:screen.flow,section:screen.section,url:screen.url})){
+          let m=doc.querySelector('meta[name="artifact-'+key+'"]');
+          if(!m){m=doc.createElement('meta');m.name='artifact-'+key;doc.head.append(m);}m.content=String(value);
+        }
+        for(const link of doc.querySelectorAll('[data-proto-goto]'))if(link.getAttribute('data-proto-goto')===base)link.setAttribute('data-proto-goto',id);
+        files.push(new File(['<!doctype html>\n'+doc.documentElement.outerHTML],file,{type:'text/html'}));
+      }
+      const openSingle=!model.length && files.length===1;
+      await importFiles(files,false,true);dialog.close();
+      if(openSingle && model.length===1){focusCard(model[0].id,true,false);runInline(model[0]);}
+    }finally{submit.disabled=!choices.querySelector('input:checked');}
+  });
+}
+async function receiveLibrarySelection(){
+  const url=new URL(location.href),id=url.searchParams.get('addArtifact');
+  if(!id)return;
+  url.searchParams.delete('addArtifact');history.replaceState(null,'',url.href);
+  await pickScreens(id);
+}
+byId('add').onclick=guarded(()=>pickScreens());
+byId('cancelAdd').onclick=()=>byId('addScreens').close();
+byId('pickFiles').onclick=()=>{byId('addScreens').close();byId('files').click();};
+byId('importdir').onclick=()=>byId('dir').click();
+for(const [id,folder] of [['files',false],['dir',true]])byId(id).onchange=guarded(async e=>{const files=Array.from(e.target.files);e.target.value='';await importFiles(files,folder);});
+document.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();document.body.classList.add('dragover');}});
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('dragover');});
+async function droppedFolder(dir,prefix='',out=[]){
+  const reader=dir.createReader();
+  while(true){
+    const batch=await new Promise((ok,fail)=>reader.readEntries(ok,fail));
+    if(!batch.length)return out;
+    for(const entry of batch){
+      if(entry.name.startsWith('.')||entry.name==='node_modules')continue;
+      const path=prefix+entry.name;
+      if(entry.isDirectory)await droppedFolder(entry,path+'/',out);
+      else if(supported(path))out.push([path,await new Promise((ok,fail)=>entry.file(ok,fail))]);
+    }
+  }
+}
+document.addEventListener('drop',guarded(async e=>{
+  e.preventDefault();document.body.classList.remove('dragover');
+  const nativeFiles=Array.from(e.dataTransfer.files);
+  const items=Array.from(e.dataTransfer.items,i=>i.webkitGetAsEntry?.()).filter(Boolean);
+  if(!items.some(i=>i.isDirectory)){await importFiles(nativeFiles);return;}
+  if(items.length!==1)throw Error('Перетащите одну папку проекта целиком.');
+  const entries=await droppedFolder(items[0]);
+  await openFolder(entries,items[0].name);
+}));
+byId('export').onclick=guarded(exportBoard);
+byId('navtoggle').onclick=()=>setNav(byId('side').hidden);
+byId('findScreen').oninput=()=>{filterNav();animateAtlas(byId('nav'),[{opacity:.68},{opacity:1}],125,'filter-in');};
+byId('bridgeAction').onclick=()=>{if(!window.atlasHost)byId('connect').click();};
+byId('linksToggle').onclick=()=>{
+  linksVisible=!linksVisible;edges.classList.toggle('links-off',!linksVisible);clearHover();
+  byId('linksToggle').setAttribute('aria-pressed',String(linksVisible));schedule();saveView();
+};
+byId('fit').onclick=()=>{activeFlow='';selectCard('');fit();saveView();};
+byId('plus').onclick=()=>zoomAt(stage.clientWidth/2,stage.clientHeight/2,1.3);
+byId('minus').onclick=()=>zoomAt(stage.clientWidth/2,stage.clientHeight/2,1/1.3);
+byId('reflow').onclick=()=>{rememberLayout();view={};loadBoard(data,normalize(data));fit();saveView();};
+byId('exit').onclick=()=>closePlayer();byId('back').onclick=()=>{const id=historyIds.pop();if(id)showPlayer(id);};
+byId('guide').onclick=()=>byId('help').showModal();byId('closehelp').onclick=()=>byId('help').close();
+document.addEventListener('click',e=>{const menu=document.querySelector('.menu');if(!menu.contains(e.target)||e.target.closest('.dropdown button'))menu.open=false;});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(playerId)closePlayer();else if(inlineId)engage('');document.querySelector('.menu').open=false;}});
+new ResizeObserver(schedule).observe(stage);
+async function projectAction(action,extra={}){
+  if(data && ['save','export'].includes(action)){
+    saveView();
+    const until=performance.now()+4000;
+    while([...notebooks.values()].some(n=>n.board===noteBoard() && n.draft!==null)){
+      if(performance.now()>until || [...notebooks.values()].some(n=>n.board===noteBoard() && n.problem))throw Error('Сначала сохраните текст блокнота или выберите версию заметки.');
+      await new Promise(resolve=>setTimeout(resolve,30));
+    }
+  }
+  await saveQueue;
+  if(!window.atlasHost)throw Error('Для работы с проектами откройте локальную библиотеку Атласа.');
+  return window.atlasHost.api('project',{action,board_id:currentCatalogKey(),path:location.pathname+location.search,...extra});
+}
+function downloadProjectFile(blob,name){
+  const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function reportDifferences(delta){
+  const body=el('div','version-differences');
+  const groups=[['Добавлены',delta.added],['Изменены',delta.changed],['Убраны',delta.removed]];
+  for(const [name,rows] of groups)if(rows.length){
+    body.append(el('strong','',name));
+    for(const s of rows)body.append(el('div','',(s.variantOf?'Вариант · ':'')+s.title));
+  }
+  for(const d of delta.decisions){
+    const status={accepted:'принято',returned:'возвращено в работу',submitted:'передано на проверку',done:'принято',review:'на проверке',open:'в работе'}[d.action||d.status];
+    body.append(el('div','','Замечание · '+d.text+' — '+status+(d.target?' · '+d.target:'')+(d.reason?' · '+d.reason:'')));
+  }
+  for(const choice of delta.selection||[])body.append(el('div','','Основной вариант: '+choice.from+' → '+choice.to));
+  if(!body.childElementCount)body.textContent='Экраны, варианты и решения совпадают.';
+  return body;
+}
+async function loadVersions(){
+  const list=byId('versionList'),rows=(await projectAction('list')).filter(v=>v.kind!=='anchor');
+  list.replaceChildren();
+  if(!rows.length)list.append(el('p','','Здесь будут сохранённые версии и варианты, переданные на проверку.'));
+  for(const v of rows){
+    const row=el('section','version-row'),controls=el('div','version-controls');
+    row.append(el('strong','',v.title),el('small','',new Date(v.created).toLocaleString('ru')),controls);
+    const changes=el('button','','Изменения'),show=el('button','','Сравнить с текущей'),restore=el('button','','Восстановить копией');
+    changes.onclick=guarded(async()=>{row.querySelector('.version-differences')?.remove();row.append(reportDifferences(await projectAction('diff',{version_id:v.id})));});
+    show.onclick=guarded(async()=>{
+      const [old,now]=await Promise.all([projectAction('version',{version_id:v.id}),projectAction('current')]);const items=normalize(old.package),fresh=normalize(now.package);
+      if(!items.length||!fresh.length){tell('В одной из версий нет экранов для сравнения.');return;}
+      const id=[activeId,family(activeId),old.layout.selected].find(id=>items.some(s=>s.id===id))||items[0].id;
+      const rightId=[activeId,now.layout.primary?.[id],id].find(id=>fresh.some(s=>s.id===id))||fresh[0].id;
+      byId('versions').close();openCompare({pkg:old.package,id,caption:v.title,locked:true,notes:old.notes},{pkg:now.package,id:rightId,caption:'Сейчас',locked:true,notes:now.notes},{label:'К истории',back:()=>byId('versions').showModal()});
+    });
+    restore.onclick=guarded(async()=>{restore.disabled=true;try{
+      const result=await projectAction('restore',{version_id:v.id});
+      const link=el('a','action primary','Открыть копию · '+result.title);link.href=result.path;link.target='_blank';link.rel='noopener';row.append(link);tell('Копия сохранена в библиотеке');
+    }finally{restore.disabled=false;}});
+    controls.append(changes,show,restore);list.append(row);
+  }
+}
+let versionsBack=null;
+async function showVersions(back=null){
+  await loadVersions();versionsBack=back;byId('closeVersions').textContent=back?'К замечанию':'Закрыть';
+  byId('versions').showModal();
+}
+function exitVersions(){
+  byId('versions').close();const back=versionsBack;versionsBack=null;back?.();
+}
+byId('openVersions').onclick=guarded(()=>showVersions());
+byId('closeVersions').onclick=exitVersions;
+byId('versions').oncancel=e=>{e.preventDefault();exitVersions();};
+byId('saveVersion').onsubmit=guarded(async e=>{
+  e.preventDefault();const name=byId('versionName'),b=e.submitter||byId('saveVersion').querySelector('button');b.disabled=true;
+  try{await projectAction('save',{title:name.value.trim()});name.value='';await loadVersions();tell('Версия сохранена');}finally{b.disabled=false;}
+});
+byId('exportProject').onclick=guarded(async()=>{
+  const bundle=await projectAction('export');
+  downloadProjectFile(new Blob([JSON.stringify(bundle)],{type:'application/json'}),bundle.project.title+'.atlas.json');
+});
+
+async function start(){
+  mountAnnotations();
+  byId('openVersions').hidden=byId('exportProject').hidden=!window.atlasHost;
+  setNav(innerWidth>=630);
+  if(window.atlasHost?.workspace){
+    const update=()=>window.atlasHost.readWorkspace().catch(report);
+    await window.atlasHost.readWorkspace(true);rememberBoard();enterScene();setInterval(update,2300);document.addEventListener('visibilitychange',update);return;
+  }
+  let draft,saved,dir;
+  try{draft=await cacheGet(':draft');saved=await cacheGet(':view:'+(draft||seed).key);dir=await cacheGet(':directory');}catch{}
+  if(window.atlasHost){
+    const sync=()=>window.atlasHost.syncBoard().catch(report);
+    setInterval(sync,2000);document.addEventListener('visibilitychange',sync);
+  }
+  const initial=draft||seed;
+  loadBoard(initial,normalize(initial),saved||initial.view||{});
+  resumeView(saved||initial.view);rememberBoard();enterScene();
+  connectionUi();
+  if(dir){try{if(await dir.queryPermission({mode:'readwrite'})==='granted')await connectDirectory(dir);
+    else {byId('connect').textContent='Возобновить связь с папкой…';byId('connect').onclick=guarded(async()=>{if(await dir.requestPermission({mode:'readwrite'})==='granted')await connectDirectory(dir);else await connectDirectory();byId('connect').onclick=guarded(()=>connectDirectory());});}
+  }catch(e){report(e);}}
+  setInterval(poll,2300);document.addEventListener('visibilitychange',poll);
+}
+const homeLink=byId('libraryHome');
+const libraryURL=homeLink && new URL(window.atlasHost?'/library.html':homeLink.dataset.library,location.href);
+if(homeLink){
+  const goHome=async()=>{
+    if(data)saveView(true);
+    await goToScene(new URL('index.html?library',libraryURL).href,Promise.all([saveQueue,writeQueue]));
+  };
+  homeLink.onclick=goHome;
+  homeLink.onauxclick=e=>{if(e.button===1){e.preventDefault();goHome();}};
+}
+const libParams=new URLSearchParams(location.search);
+if(homeLink && (libParams.has('library')||libParams.has('item'))){
+  const base=new URL('.',libraryURL);
+  const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('library.css',base);document.head.append(css);
+  function script(file){return new Promise((ok,fail)=>{const n=document.createElement('script');n.src=new URL(file,base);n.onload=ok;n.onerror=()=>fail(Error('Не удалось открыть файлы библиотеки.'));document.head.append(n);});}
+  script('library-data.js').then(()=>script('library.js')).catch(report);
+}else if(!homeLink && libParams.has('localboard')){
+  const id=libParams.get('localboard');
+  (async()=>{
+    const row=await entryIO('get',id);if(!row?.package)throw Error('Холст не найден в этом браузере.');
+    seed=row.package;localKey='atlas-standalone:'+id;
+    window.atlasSaveLibraryDraft=next=>storeBoardCopy(next,id);await start();
+  })().catch(report);
+}else start().then(receiveLibrarySelection).catch(report);
+
+</script></body></html>

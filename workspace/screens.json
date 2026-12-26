@@ -1,0 +1,36 @@
+{
+  "name": "Личная доска",
+  "demo": true,
+  "screens": [
+    {
+      "id": "library",
+      "file": "screens/library.html",
+      "flow": "Просмотр",
+      "section": "Каталог",
+      "title": "Библиотека",
+      "url": "/library"
+    },
+    {
+      "id": "detail",
+      "file": "screens/detail.html",
+      "flow": "Просмотр",
+      "section": "Издание",
+      "title": "Карточка издания",
+      "url": "/library/color"
+    },
+    {
+      "id": "saved",
+      "file": "screens/saved.html",
+      "flow": "Коллекция",
+      "section": "Личное",
+      "title": "Сохранённое",
+      "url": "/saved"
+    }
+  ],
+  "themes": {
+    "Тёмная": "styles/night.css"
+  },
+  "kits": {
+    "Печатный": "styles/print.css"
+  }
+}

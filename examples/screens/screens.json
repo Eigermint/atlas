@@ -1,0 +1,29 @@
+{
+  "name": "Три живых инструмента",
+  "screens": [
+    {
+      "id": "note",
+      "title": "Блокнот",
+      "file": "screens/note.html",
+      "width": 420,
+      "height": 340,
+      "flow": "Инструменты"
+    },
+    {
+      "id": "watch",
+      "title": "Секундомер",
+      "file": "screens/watch.html",
+      "width": 420,
+      "height": 340,
+      "flow": "Инструменты"
+    },
+    {
+      "id": "estimate",
+      "title": "Смета",
+      "file": "screens/estimate.html",
+      "width": 420,
+      "height": 340,
+      "flow": "Инструменты"
+    }
+  ]
+}

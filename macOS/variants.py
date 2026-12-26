@@ -1,0 +1,127 @@
+"""Source and variants of screens in the local Atlas library."""
+import fcntl
+import hashlib
+import json
+import time
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs, unquote
+
+def digest(html):
+    return hashlib.sha256(html.encode()).hexdigest()
+
+def record(db,space,key):
+    row=db.execute('SELECT body FROM records WHERE space=? AND k=?',(space,key)).fetchone()
+    return json.loads(row[0]) if row else None
+
+def write(db,space,key,value):
+    db.execute('INSERT INTO records(space,k,rev,body) VALUES(?,?,1,?) ON CONFLICT(space,k) DO UPDATE SET rev=rev+1,body=excluded.body',
+               (space,key,json.dumps(value,ensure_ascii=False).encode()))
+
+def change(pkg,args):
+    import bridge
+    sid=args['screen_id']
+    screens=pkg['screens'];files=pkg['files']
+    def ident(screen):
+        return screen.get('id') or bridge.Snapshot(files[screen['file']]).meta.get('id') or Path(screen['file']).stem
+    ids={ident(s) for s in screens}
+    ids.update(r['screen']['id'] for r in pkg.get('removedScreens',[]))
+    src=next((s for s in screens if ident(s)==sid),None)
+    if src is None:raise ValueError('Экран не найден.')
+    path=Path(src['file']);old=files[src['file']]
+    result={'screen':src,'id':sid,'sha256':digest(old)}
+    if args['action']=='read':return {**result,'html':old}
+    if args.get('expected_sha256')!=digest(old):raise ValueError('Экран изменился. Откройте свежую версию.')
+    html=args.get('html',old)
+    if not isinstance(html,str) or not html.strip():raise ValueError('Нужен HTML экрана.')
+    if args['action']=='edit':
+        if not src.get('variantOf'):raise ValueError('Для редактирования выберите вариант экрана.')
+        files[str(path)]=html
+        return {**result,'sha256':digest(html)}
+    if args['action']!='create':raise ValueError('Неизвестное действие.')
+    i=2
+    while True:
+        newid=f'{sid}-v{i}';file=str(path.with_name(f'{path.stem}-v{i}{path.suffix}'))
+        if newid not in ids and file not in files:break
+        i+=1
+    title=src.get('title') or bridge.Snapshot(old).title or sid
+    copy={**src,'id':newid,'file':file,'title':f'{title} · Вариант {i}','variantOf':sid}
+    screens.insert(screens.index(src)+1,copy);files[file]=html
+    pkg['demo']=False
+    return {'screen':copy,'id':newid,'sha256':digest(html)}
+
+def run(db,root,board,path,args):
+    import bridge,catalog
+    marker=record(db,'library-meta',board) or {}
+    if marker.get('purged') or marker.get('trashed'):raise ValueError('Холст находится в корзине.')
+    loc=urlsplit(path);query=parse_qs(loc.query)
+    if loc.path=='/index.html' and query.get('workspace')==['1']:
+        if board!='board:atlas-desktop-workspace':raise ValueError('Холст изменился.')
+        work=root/'workspace'
+        with (work/'.atlas.lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            manifest=bridge.read(work/'screens.json')
+            if isinstance(manifest,list):manifest={'screens':manifest}
+            pkg=bridge.bundle(work,manifest,bridge.screens(work,manifest))
+            if args['action']=='package':
+                seed=catalog.SEED.search((root/'index.html').read_text())
+                pkg['key']='atlas-desktop-workspace'
+                key='atlas-v1:/index.html:'+json.loads(seed[1])['key']+':view:'+pkg['key']
+                return pkg,key
+            if args['action'] in ('remove-screen','restore-screen'):
+                sid=args['screen_id'];file=args['file'];rows=pkg['screens'];removed=manifest.setdefault('removedScreens',[])
+                if args['action']=='remove-screen':
+                    pos=next((i for i,s in enumerate(rows) if s['id']==sid and s['file']==file),None)
+                    if pos is None:raise ValueError('Экран уже убран или изменён.')
+                    screen={k:v for k,v in rows[pos].items() if k!='targets'}
+                    if pos<len(manifest['screens']):manifest['screens'].pop(pos)
+                    removed.append({'index':pos,'screen':screen})
+                else:
+                    entry=next((r for r in removed if r['screen']['id']==sid and r['screen']['file']==file),None)
+                    if not entry or file not in pkg['files']:raise ValueError('Не найден удалённый экран или его файл.')
+                    if any(s['id']==sid for s in rows):raise ValueError('Экран с таким ID уже есть на холсте.')
+                    removed.remove(entry)
+                    manifest['screens'].insert(min(entry['index'],len(manifest['screens'])),entry['screen'])
+                bridge.dump(work/'screens.json',manifest)
+                return {'id':sid}
+            res=change(pkg,args)
+            if args['action']!='read':
+                screen=res['screen'];file=screen['file'];dest=bridge.safe(work,file)
+                if args['action']=='create' and dest.exists():raise ValueError('Файл варианта уже существует.')
+                bridge.atomic(dest,pkg['files'][file])
+                if args['action']=='create':
+                    try:
+                        entries=manifest['screens'];source=next(s for s in pkg['screens'] if s['id']==screen['variantOf'])
+                        pos=next((i+1 for i,s in enumerate(entries) if s['file']==source['file']),len(entries))
+                        entries.insert(pos,{k:v for k,v in screen.items() if k!='targets'});bridge.dump(work/'screens.json',manifest)
+                    except Exception:
+                        dest.unlink();raise
+            return res
+    item=query.get('item',[None])[0]
+    if item and item!=board:raise ValueError('Выбран другой холст.')
+    row=record(db,'items',item) if item else None
+    if row:
+        pkg=row['package'];space='items';key=item
+    else:
+        rel=item.removeprefix('disk:') if item and item.startswith('disk:') else unquote(loc.path.lstrip('/'))
+        if item and not item.startswith('disk:'):raise ValueError('Холст не найден.')
+        if Path(rel).suffix.lower() not in ('.html','.htm') or not (rel in ('index.html','examples/live.html') or rel.startswith(('examples/screens/','artifacts/','exports/'))):raise ValueError('Неизвестный холст.')
+        file=bridge.safe(root,rel);raw=file.read_text(encoding='utf-8-sig');seed=catalog.SEED.search(raw)
+        base=json.loads(seed[1]) if seed else catalog.index_file(root,file)['package']
+        key=('atlas-library-view:'+loc.path+':'+item if item else 'atlas-v1:'+loc.path+':'+base['key'])+':draft'
+        space='drafts';pkg=record(db,space,key) or base
+        actual=item or ('board:'+pkg['key'] if pkg['key']!=base['key'] else 'disk:'+rel)
+        if board!=actual:raise ValueError('Выбран другой холст.')
+    if args['action']=='package':
+        layout_key=('atlas-library-view:'+loc.path+':'+item if item else key.removesuffix(':draft'))+':view:'+pkg['key']
+        return pkg,layout_key
+    res=change(pkg,args)
+    if args['action']!='read':
+        if space=='items':
+            row.update(package=pkg,count=len(pkg['screens']),kind='board',time=int(time.time()*1000))
+            write(db,space,key,row)
+        else:
+            write(db,space,key,pkg)
+            if board.startswith('board:'):
+                write(db,'items',board,{'id':board,'kind':'board','title':pkg.get('name',board),'package':pkg,'count':len(pkg['screens']),'time':int(time.time()*1000)})
+    return res
+

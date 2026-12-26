@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""Loopback transport for the Atlas desktop window and local browsers."""
+import reviews, projects
+import argparse
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import sys
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+MAX_BODY = 64 * 1024 * 1024
+MIME = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}
+class Problem(Exception):
+    def __init__(self,status,reason): self.status,self.reason=status,reason
+
+def encoded(value):
+    return json.dumps(value,ensure_ascii=False,separators=(',',':')).encode()
+
+def valid_package(pkg):
+    if not isinstance(pkg,dict) or pkg.get('schema')!=1 or not isinstance(pkg.get('files'),dict) or not isinstance(pkg.get('screens'),list):
+        raise Problem(400,'Некорректный формат холста.')
+    if not all(isinstance(v,str) for v in pkg['files'].values()) or not all(isinstance(s,dict) and isinstance(s.get('file'),str) and s['file'] in pkg['files'] for s in pkg['screens']):
+        raise Problem(400,'Не найдены исходники экранов.')
+
+def open_db(service):
+    db=sqlite3.connect(service.database,timeout=8)
+    db.row_factory=sqlite3.Row
+    return db
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(20)
+    def log_message(self,*args): pass
+    def reply(self,status,body,mime='application/json; charset=utf-8'):
+        self.send_response(status)
+        self.send_header('Content-Type',mime)
+        self.send_header('Content-Length',str(len(body)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Referrer-Policy','no-referrer')
+        if mime.startswith('text/html'):
+            self.send_header('Content-Security-Policy',"frame-ancestors 'none'")
+            self.send_header('X-Frame-Options','DENY')
+        self.end_headers()
+        if self.command!='HEAD':self.wfile.write(body)
+    def handle_request(self):
+        try:
+            expected=f'127.0.0.1:{self.server.server_port}'
+            if self.headers.get('Host')!=expected:raise Problem(403,'Недопустимый адрес.')
+            url=urlsplit(self.path); path=unquote(url.path); q=parse_qs(url.query)
+            if path.startswith('/api/'):
+                origin=self.headers.get('Origin')
+                if self.headers.get('X-Atlas-Client')!='1' or (origin is not None and origin!='http://'+expected):
+                    raise Problem(403,'Запрос принимается только от Атласа.')
+                obj=None
+                if self.command=='POST':
+                    if self.headers.get_content_type()!='application/json':raise Problem(415,'Требуется JSON.')
+                    length=int(self.headers.get('Content-Length','0'))
+                    if not 0<length<=MAX_BODY:raise Problem(413,'Неподходящий размер запроса.')
+                    obj=json.loads(self.rfile.read(length))
+                    if not isinstance(obj,dict):raise Problem(400,'Требуется объект JSON.')
+                result=self.api(path,q,obj)
+                self.reply(200,encoded(result))
+            elif self.command in ('GET','HEAD'):
+                # HTML endpoints serve the Atlas viewer. A 204 keeps a running prototype intact.
+                if self.headers.get('Sec-Fetch-Dest') in ('frame','iframe') and (path=='/' or Path(path).suffix.lower() in ('.html','.htm')):
+                    self.reply(204,b'')
+                    return
+                body,mime=self.asset(path,q);self.reply(200,body,mime)
+            else:raise Problem(405,'Метод не поддерживается.')
+        except Problem as ex:self.reply(ex.status,encoded({'error':ex.reason}))
+        except (ValueError,TypeError,KeyError):self.reply(400,encoded({'error':'Некорректный запрос.'}))
+        except (BrokenPipeError,ConnectionResetError):pass
+        except (OSError,sqlite3.Error):self.reply(500,encoded({'error':'Не удалось прочитать или сохранить локальные данные.'}))
+    do_GET=do_POST=do_HEAD=handle_request
+
+    def asset(self,path,q):
+        root=self.server.root
+        if path=='/':path='/library.html'
+        if path in ('/atlas-review.js','/atlas-review.css'):
+            return Path(__file__).with_name(path[1:]).read_bytes(),MIME[Path(path).suffix]
+        if path=='/atlas-host.js':
+            return Path(__file__).with_name('atlas-host.js').read_bytes(),MIME['.js']
+        static={'/library.html','/library.js','/library-data.js','/library.css','/index.html','/examples/live.html'}
+        file=root/path.lstrip('/')
+        if file.resolve()!=file or not file.is_file():raise Problem(404,'Файл не найден.')
+        if path in static:
+            raw=file.read_bytes()
+        elif path.startswith(('/exports/','/artifacts/')) and file.suffix.lower() in ('.html','.htm'):
+            # Treat user documents as data. Only the installed viewer executes on this origin.
+            match=self.server.catalog.SEED.search(file.read_text(encoding='utf-8-sig'))
+            if not match:raise Problem(404,'Откройте артефакт из библиотеки.')
+            pkg=json.loads(match[1]);valid_package(pkg)
+            template=(root/'index.html').read_text()
+            raw=self.server.catalog.SEED.sub(lambda _:'<script id="seed" type="application/json">'+encoded(pkg).decode().replace('<','\\u003c')+'</script>',template,count=1).encode()
+            raw=raw.replace(b'id="libraryHome" href="library.html"',b'id="libraryHome" href="/library.html"')
+        else:raise Problem(404,'Файл не найден.')
+        if file.suffix=='.html' and b'<script id="runtime">' in raw:
+            raw=raw.replace(b'<script id="runtime">',b'<script id="atlas-host-client" src="/atlas-host.js"></script><script src="/atlas-review.js" defer></script><link rel="stylesheet" href="/atlas-review.css"><script id="runtime">',1)
+        return raw,MIME[file.suffix]
+
+    def api(self,path,q,obj):
+        method=self.command;workspace=self.server.root/'workspace'
+        if path=='/api/recent':
+            db=open_db(self.server)
+            try:
+                if method=='GET':
+                    row=db.execute("SELECT body FROM records WHERE space='preferences' AND k='recent'").fetchone()
+                    return json.loads(row[0]) if row else {}
+                if method=='POST' and isinstance(obj.get('id'),str) and isinstance(obj.get('path'),str) and obj['path'].startswith('/') and not obj['path'].startswith('//'):
+                    with db:db.execute("INSERT OR REPLACE INTO records VALUES('preferences','recent',1,?)",(encoded(obj),))
+                    return {}
+                raise Problem(400,'Некорректный адрес холста.')
+            finally:db.close()
+        if path=='/api/status' and method=='GET':return {'app':'local.artifactcanvas.Atlas'}
+        if path=='/api/workspace' and method=='GET':
+            # Avoid repacking assets on every poll. Command and view have separate lifetimes.
+            with self.server.workspace_lock:
+                files=[p for p in workspace.rglob('*') if p.is_file() and p.resolve()==p and (p.suffix.lower() in self.server.bridge.EXT or p.name=='screens.json') and not any(x.startswith('.') or x=='node_modules' for x in p.relative_to(workspace).parts)]
+                stamp=hashlib.sha256(str(sorted((str(p),p.stat().st_mtime_ns,p.stat().st_size) for p in files)).encode()).hexdigest()
+                command=workspace/'canvas-command.json'
+                ret={'stamp':stamp,'command':json.loads(command.read_text()) if command.is_file() else None}
+                if q.get('since',[''])[0]!=stamp:
+                    m=self.server.bridge.read(workspace/'screens.json')
+                    if isinstance(m,list):m={'screens':m}
+                    pkg=self.server.bridge.bundle(workspace,m,self.server.bridge.screens(workspace,m))
+                    pkg.update(key='atlas-desktop-workspace',demo=False)
+                    ret['package']=pkg
+                return ret
+        if path=='/api/workspace/view' and method=='POST':
+            if not isinstance(obj.get('positions'),dict):raise Problem(400,'Некорректная раскладка.')
+            self.server.bridge.dump(workspace/'canvas-view.json',obj);return {}
+        if path=='/api/workspace/import' and method=='POST':
+            files=obj.get('files')
+            if not isinstance(files,dict) or not files:raise Problem(400,'Нужны HTML-файлы.')
+            with self.server.workspace_lock:
+                dest=self.server.bridge.safe(workspace,'incoming');dest.mkdir(exist_ok=True)
+                m=self.server.bridge.read(workspace/'screens.json')
+                manifest={'screens':m} if isinstance(m,list) else m
+                ids={s['id'] for s in self.server.bridge.screens(workspace,manifest)}
+                ids.update(r['screen']['id'] for r in manifest.get('removedScreens',[]))
+                incoming=[]
+                for name,html in files.items():
+                    if Path(name).name!=name or name.startswith('.') or Path(name).suffix.lower() not in ('.html','.htm') or not isinstance(html,str):
+                        raise Problem(400,'Нужны HTML-файлы без пути.')
+                    p=self.server.bridge.safe(dest,name)
+                    sid=self.server.bridge.Snapshot(html).meta.get('id') or p.stem
+                    if p.exists() or sid in ids:raise Problem(409,'Экран уже существует: '+sid)
+                    ids.add(sid);incoming.append((p,html))
+                added=[]
+                try:
+                    for p,html in incoming:self.server.bridge.atomic(p,html);added.append(p)
+                except OSError:
+                    for p in added:p.unlink(missing_ok=True)
+                    raise
+            return {}
+        if path=='/api/project' and method=='POST':
+            db=open_db(self.server)
+            try:
+                with db:
+                    db.execute('BEGIN' if obj.get('action') in ('list','version','diff','current','export') else 'BEGIN IMMEDIATE')
+                    try:return projects.command(db,self.server.root,obj)
+                    except (ValueError,TypeError,KeyError) as err:raise Problem(400,str(err)) from err
+            finally:db.close()
+        if path=='/api/variant' and method=='POST':
+            import variants
+            db=open_db(self.server)
+            try:
+                with self.server.workspace_lock, db:
+                    db.execute('BEGIN IMMEDIATE')
+                    try:return variants.run(db,self.server.root,obj['board_id'],obj['path'],obj)
+                    except ValueError as err:raise Problem(409,str(err)) from err
+            finally:db.close()
+        if path=='/api/review':
+            db=open_db(self.server)
+            try:
+                if method=='GET':
+                    db.execute('BEGIN')
+                    result=reviews.context(db,q.get('id',[None])[0])
+                    if result['comments'] and q.get('path'):
+                        projects.annotate(db,self.server.root,result,q['path'][0])
+                    return result
+                if method=='POST':
+                    with db:
+                        db.execute('BEGIN IMMEDIATE')
+                        if obj.get('action')=='decide':
+                            try:projects.decide(db,self.server.root,obj)
+                            except ValueError as err:raise Problem(409,str(err)) from err
+                            return reviews.context(db,obj['id'])
+                        result=reviews.save(db,obj)
+                        if obj.get('action')=='comment':
+                            try:projects.anchor(db,self.server.root,obj['path'],obj['id'],result['comments'][-1]['id'])
+                            except ValueError as err:raise Problem(409,str(err)) from err
+                            return reviews.context(db,obj['id'])
+                        return result
+                raise Problem(405,'Метод не поддерживается.')
+            finally:db.close()
+        space=path.removeprefix('/api/')
+        if space not in ('items','drafts','layouts','library-meta','notes'):raise Problem(404,'Нет такого ресурса.')
+        key=q.get('id',[''])[0]
+        if len(key)>4096:raise Problem(400,'Слишком длинный идентификатор.')
+        if space=='notes':
+            ids=json.loads(key)
+            if not isinstance(ids,list) or len(ids)!=2 or not all(isinstance(part,str) and part for part in ids):
+                raise Problem(400,'Неизвестный блокнот.')
+            key=encoded(ids).decode()
+        db=open_db(self.server)
+        try:
+            if method=='GET':
+                if space in ('items','library-meta') and not key:
+                    return [json.loads(r['body']) for r in db.execute('SELECT body FROM records WHERE space=?',(space,))]
+                if 'since' in q:
+                    stamp=db.execute('SELECT rev FROM records WHERE space=? AND k=?',(space,key)).fetchone()
+                    if str(stamp[0] if stamp else 0)==q['since'][0]:return {'unchanged':True}
+                row=db.execute('SELECT rev,body FROM records WHERE space=? AND k=?',(space,key)).fetchone()
+                return {'rev':row['rev'],'value':json.loads(row['body'])} if row else {'rev':0,'value':None}
+            if method!='POST' or not key:raise Problem(405,'Метод не поддерживается.')
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                row=db.execute('SELECT rev,body FROM records WHERE space=? AND k=?',(space,key)).fetchone()
+                rev=row['rev'] if row else 0
+                if space=='notes':
+                    marker=db.execute("SELECT body FROM records WHERE space='library-meta' AND k=?",(ids[0],)).fetchone()
+                    if marker and json.loads(marker['body']).get('purged'):raise Problem(410,'Холст удалён.')
+                    value=obj.get('value')
+                    if (not isinstance(value,dict) or not isinstance(value.get('text'),str)
+                        or not isinstance(value.get('writer'),str) or not 1<=len(value['writer'])<=64
+                        or type(value.get('seq'))!=int or value['seq']<1 or type(obj.get('rev'))!=int):
+                        raise Problem(400,'Некорректная заметка.')
+                    old=json.loads(row['body']) if row else None
+                    same=bool(old and old['writer']==value['writer'])
+                    if same and old['seq']>=value['seq']:return {'rev':rev,'value':old}
+                    if obj['rev']!=rev and not same:
+                        return {'conflict':True,'rev':rev,'value':old}
+                    value={k:value[k] for k in ('text','writer','seq')}
+                elif space=='library-meta':
+                    old=json.loads(row['body']) if row else {'id':key}
+                    if set(obj)=={'purge','ticket'} and obj['purge'] is True:
+                        if old.get('purged'):return {'rev':rev}
+                        if not old.get('trashed') or old.get('ticket')!=obj['ticket']:
+                            raise Problem(409,'Элемент в корзине изменился. Обновите список.')
+                        # Files and the built-in viewer remain on disk. Discard library-owned data.
+                        db.execute("DELETE FROM records WHERE space='items' AND k=?",(key,))
+                        reviews.forget(db,key)
+                        db.execute('DELETE FROM project_versions WHERE board=?',(key,))
+                        note_prefix='['+encoded(key).decode()+','
+                        db.execute("DELETE FROM records WHERE space='notes' AND substr(k,1,length(?))=?",(note_prefix,note_prefix))
+                        prefix='atlas-library-view:/index.html:'+key+':'
+                        for state in db.execute("SELECT space,k FROM records WHERE space IN ('drafts','layouts')").fetchall():
+                            k=state['k']
+                            if k==prefix+'draft' or k.startswith(prefix+'view:'):
+                                db.execute('DELETE FROM records WHERE space=? AND k=?',(state['space'],k))
+                        if key.startswith('board:'):
+                            for draft in db.execute("SELECT k,body FROM records WHERE space='drafts'").fetchall():
+                                if json.loads(draft['body']).get('key')==key[6:]:
+                                    db.execute("DELETE FROM records WHERE space='drafts' AND k=?",(draft['k'],))
+                                    db.execute("DELETE FROM records WHERE space='layouts' AND k=?",(draft['k'].removesuffix(':draft')+':view:'+key[6:],))
+                        db.execute("UPDATE records SET body=?,rev=? WHERE space='library-meta' AND k=?",(encoded({'id':key,'purged':True}),rev+1,key))
+                        return {'rev':rev+1}
+                    if old.get('purged'):raise Problem(410,'Элемент удалён из библиотеки.')
+                    if not obj or set(obj)-{'title','trashed'}:
+                        raise Problem(400,'Неизвестная настройка карточки.')
+                    value=old
+                    if 'title' in obj:
+                        title=obj['title']
+                        if not isinstance(title,str) or not 1<=len(title.strip())<=160:
+                            raise Problem(400,'Введите название длиной до 160 символов.')
+                        value['title']=title.strip()
+                    if 'trashed' in obj:
+                        if not isinstance(obj['trashed'],bool):raise Problem(400,'Некорректное состояние корзины.')
+                        if obj['trashed'] and not value.get('trashed'):value['ticket']=str(uuid.uuid4())
+                        if not obj['trashed']:value.pop('ticket',None)
+                        value['trashed']=obj['trashed']
+                elif space=='layouts':
+                    value=json.loads(row['body']) if row else {}
+                    for prop in ('kit','theme','showLinks','camera','selected','flow'):
+                        if prop in obj:value[prop]=obj[prop]
+                    if 'primary' in obj:
+                        primary=value.setdefault('primary',{})
+                        for family,sid in obj['primary'].items():
+                            if sid is None:primary.pop(family,None)
+                            elif isinstance(sid,str):primary[family]=sid
+                            else:raise Problem(400,'Некорректный вариант.')
+                    positions=value.setdefault('positions',{})
+                    for sid,pt in obj.get('positions',{}).items():
+                        if pt is None:positions.pop(sid,None)
+                        elif isinstance(pt,dict) and all(isinstance(pt.get(a),(int,float)) for a in ('x','y')):positions[sid]=pt
+                        else:raise Problem(400,'Некорректные координаты.')
+                else:
+                    if obj.get('rev')!=rev:raise Problem(409,'Этот холст изменён в другом окне. Скачайте свою копию перед обновлением.')
+                    value=obj['value']
+                    if space=='items':
+                        if not isinstance(value,dict) or value.get('id')!=key or value.get('kind') not in ('board','artifact') or not isinstance(value.get('title'),str):raise Problem(400,'Некорректная запись.')
+                        valid_package(value.get('package'))
+                    else:valid_package(value)
+                    catalog_id=key if space=='items' else 'board:'+str(value.get('key',''))
+                    marker=db.execute("SELECT body FROM records WHERE space='library-meta' AND k=?",(catalog_id,)).fetchone()
+                    if marker and json.loads(marker['body']).get('purged'):raise Problem(410,'Элемент уже удалён.')
+                db.execute('INSERT OR REPLACE INTO records(space,k,rev,body) VALUES(?,?,?,?)',(space,key,rev+1,encoded(value)))
+                return {'rev':rev+1,'value':value} if space=='notes' else {'rev':rev+1}
+        finally:db.close()
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--root',required=True,type=Path);parser.add_argument('--state',required=True,type=Path);parser.add_argument('--port',type=int,default=4410)
+    args=parser.parse_args();os.umask(0o077)
+    root=args.root.resolve();state=args.state.resolve();state.mkdir(parents=True,exist_ok=True)
+    sys.path.insert(0,str(root))
+    import bridge,catalog
+    for p in ('index.html','library.html','library.js','workspace/screens.json'):
+        if not (root/p).is_file():raise SystemExit('Отсутствует '+str(root/p))
+    catalog.refresh(root)
+    try:server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
+    except OSError as err:
+        import errno
+        if err.errno!=errno.EADDRINUSE:raise
+        server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+    server.root=root;server.database=state/'library.sqlite3';server.bridge=bridge;server.catalog=catalog;server.workspace_lock=threading.Lock()
+    db=open_db(server)
+    with db:
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('CREATE TABLE IF NOT EXISTS records(space TEXT,k TEXT,rev INTEGER,body BLOB,PRIMARY KEY(space,k))')
+        reviews.initialize(db);projects.initialize(db)
+    db.close()
+    origin=f'http://127.0.0.1:{server.server_port}'
+    bridge.dump(state/'address.json',{'origin':origin,'library':origin+'/library.html'})
+    print(origin,flush=True)
+    def supervise():
+        sys.stdin.buffer.read()
+        server.shutdown()
+    threading.Thread(target=supervise,daemon=True).start()
+    try:server.serve_forever(poll_interval=.15)
+    finally:server.server_close()
+if __name__=='__main__':main()
+
