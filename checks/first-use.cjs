@@ -14,7 +14,7 @@ const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
    const [line]=await once(server.stdout,'data'),origin=line.toString().trim();
    const engine=process.env.ATLAS_ENGINE||'chromium';
    browser=await pw[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
-   const page=await browser.newPage({viewport:{width:1280,height:800}});page.setDefaultTimeout(7500);
+   const page=await browser.newPage({locale:'ru-RU',viewport:{width:1280,height:800}});page.setDefaultTimeout(7500);
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.goto(origin+'/library.html');await page.getByRole('button',{name:'Создать холст'}).click();
    await page.locator('#libdialog input').fill('Рабочая доска');await page.locator('#libdialog .primary').click();

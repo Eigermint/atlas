@@ -1,0 +1,376 @@
+'use strict';
+
+window.atlasConnect = (() => {
+  const roles={owner:'Владелец',editor:'Редактор',viewer:'Наблюдатель'};
+  const api=(action,fields={})=>window.atlasHost.api('team',{action,...fields});
+  const refresh=()=>window.dispatchEvent(new Event('atlas-dashboard-refresh'));
+  const boardPath=id=>'/index.html?item='+encodeURIComponent(id);
+  const el=(tag,cls='',text)=>{
+    const node=document.createElement(tag);
+    if(cls)node.className=cls;
+    if(text!==undefined)node.textContent=text;
+    return node;
+  };
+  function group(cls,...children){
+    const box=el('div',cls);box.append(...children);return box;
+  }
+  function literal(value){
+    const node=value instanceof Node?value:el('span','',value);
+    node.setAttribute('data-no-i18n','');return node;
+  }
+  const note=text=>el('p','ac-note',text);
+  const notice=text=>el('p','ac-notice',text);
+  const hint=text=>el('p','ac-warning',text);
+  function item(label,value,help){
+    const copy=group('ac-copy',el('strong','',label));
+    if(help)copy.append(note(help));
+    const control=value instanceof Node?value:el('span','',value);
+    const line=el(control.matches('select,input')?'label':'div','ac-row');
+    if(line.tagName==='LABEL')control.setAttribute('aria-label',label);
+    line.append(copy,control);return line;
+  }
+  function checkbox(text){
+    const field=el('input');field.type='checkbox';
+    const label=el('label','ac-check');label.append(field,el('span','',text));
+    return {field,label};
+  }
+  const picker=options=>{
+    const control=el('select');
+    for(const [key,text] of options)control.add(new Option(text,key));
+    return control;
+  };
+  const button=(label,fn,cls='')=>{
+    const control=el('button',cls,label);control.type='button';
+    control.onclick=()=>perform(fn);return control;
+  };
+  const primary=(label,fn)=>button(label,fn,'ac-primary');
+  const dialog=el('dialog','atlas-connect'),heading=el('h2'),content=group('ac-content');
+  const footer=group('ac-actions'),status=el('p','ac-message');
+  const close=button('Закрыть',()=>dialog.close(),'ac-close');
+  heading.id='ac-heading';heading.tabIndex=-1;
+  dialog.id='atlasConnect';dialog.setAttribute('aria-labelledby',heading.id);
+  dialog.append(group('ac-top',heading,close),content,status,footer);
+  let current=null,pollTimer=0,busy=false;
+  function message(text='',error=false){
+    status.setAttribute('role',error?'alert':'status');
+    status.classList.toggle('ac-error',error);
+    status.textContent=text;
+  }
+  function reset(){
+    clearTimeout(pollTimer);current=null;
+    content.replaceChildren();footer.replaceChildren();message();
+  }
+  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  dialog.onclose=()=>{if(!dialog.open)reset();};
+  async function perform(action){
+    if(busy)return;
+    const source=document.activeElement;
+    try{
+      message();
+      const result=action();
+      if(!result?.then)return;
+      busy=true;close.disabled=true;
+      dialog.setAttribute('aria-busy','true');content.inert=footer.inert=true;
+      await result;
+    }catch(error){
+      const reason=error.message||'Не удалось выполнить действие. Повторите попытку.';
+      message(reason.includes('atlas://')?'Проверьте ссылку приглашения Атласа.':reason,true);
+    }finally{
+      busy=false;close.disabled=false;dialog.removeAttribute('aria-busy');
+      content.inert=footer.inert=false;
+      if(dialog.open){
+        if(source?.isConnected&&dialog.contains(source))source.focus({preventScroll:true});
+        else heading.focus({preventScroll:true});
+      }
+    }
+  }
+  function screen(title,...children){
+    heading.textContent=title;content.replaceChildren(...children);content.scrollTop=0;
+    footer.replaceChildren();message();
+  }
+  function settings(tab){
+    const {board,path}=current;
+    dialog.close();window.atlasPreferences.open(tab,board,{path});
+  }
+  function projectName(ctx){
+    return ctx.data.projects.find(p=>p.board===ctx.board)?.title||ctx.title||
+      (window.currentCatalogKey?.()===ctx.board?window.displayBoardName?.():'');
+  }
+  function projectLink(ctx,label='Открыть общий проект'){
+    const a=el('a','ac-primary',label);a.href=boardPath(ctx.board);return a;
+  }
+  function projectPicker(ctx){
+    const projects=ctx.data.projects;
+    screen('Выберите проект',note('Приглашение открывает доступ только к выбранному проекту.'));
+    if(!projects.length){content.append(note('Откройте или создайте проект в библиотеке.'));return;}
+    for(const p of projects){
+      const control=button('',()=>begin(ctx.action,p.board,{path:p.path}),'ac-project');
+      control.append(literal(p.title),note(p.role?'Общий проект':'На этом Mac'));content.append(control);
+    }
+  }
+  async function begin(action,board,context){
+    reset();
+    const localPath=board?.startsWith('disk:')?'/'+board.slice(5):boardPath(board);
+    const ctx={action,board,path:context.path||localPath,service:context.server,link:'',roomKey:''};
+    current=ctx;
+    screen('Совместная работа',note('Загружаем настройки проекта…'));
+    if(!dialog.isConnected)document.body.append(dialog);
+    if(!dialog.open)dialog.showModal();
+    heading.focus({preventScroll:true});
+    try{
+      ctx.data=await api('settings',{board});
+      if(action==='join')return context.link?previewInvitation(ctx,context.link):enterInvitation(ctx);
+      if(!board){projectPicker(ctx);return;}
+      if(ctx.data.room){
+        if(action==='share'&&ctx.data.room.state==='inviting'&&ctx.data.room.role==='owner')return shareScreen(ctx);
+        await track(ctx);return;
+      }
+      if(action==='share')return await shareScreen(ctx);
+      screen('На этом Mac',item('Проект',literal(projectName(ctx)||'—')),
+        note('Для этого проекта обмен выключен. Коллега получит доступ к отдельной общей копии после подтверждения устройства.'));
+      footer.append(primary('Пригласить коллегу',()=>shareScreen(ctx)));
+    }catch(error){
+      screen('Совместная работа',note('Не удалось загрузить сведения о проекте.'));
+      footer.append(primary('Повторить',()=>begin(action,board,context)));
+      throw error;
+    }
+  }
+  async function composition(ctx){
+    const currentProject=action=>window.atlasHost.api('project',{action,board_id:ctx.board,path:ctx.path});
+    const [snapshot,versions]=await Promise.all([currentProject('current'),currentProject('list')]);
+    const pkg=snapshot.package,rows=pkg.screens;
+    const pages=new Set([...(Array.isArray(pkg.pages)?pkg.pages:[]),...rows.map(s=>s.page).filter(Boolean)]);
+    return {title:snapshot.title,pages:Math.max(1,pages.size),screens:rows.map(s=>s.title||s.id||s.file),
+      comments:snapshot.comments.length,notes:Object.keys(snapshot.notes).length,versions:versions.length};
+  }
+  async function shareScreen(ctx){
+    clearTimeout(pollTimer);
+    ctx.generation=(ctx.generation||0)+1;
+    const info=ctx.data.room,owner=info?.role==='owner';
+    const servers=ctx.data.servers.filter(s=>s.owner&&(!info||s.url===info.server)&&
+      (!s.direct||ctx.data.direct.running&&ctx.data.direct.url===s.url));
+    const copies=ctx.data.projects.filter(p=>p.source===ctx.board&&p.role==='owner');
+    screen('Пригласить коллегу');
+    for(const copy of copies){
+      const existing=button('Открыть общую копию',()=>begin('devices',copy.board,{path:copy.path}));
+      const label=el('strong','','Общая копия уже есть');
+      content.append(group('ac-existing',group('ac-copy',label,literal(copy.title)),existing));
+    }
+    if(!servers.length){
+      content.append(el('h3','','Выберите способ обмена'),note('Личный проект останется на этом Mac. Для приглашения нужен подключённый сервер или прямая связь.'),
+        item('Свой сервер',button('Настроить сервер',()=>settings('servers')),'Копия обновится, даже если вы работаете в разное время.'),
+        item('Напрямую между Mac',button('Настроить связь',()=>settings('direct')),'Оба устройства должны быть доступны в частной сети.'));
+      footer.append(button('У меня есть приглашение',()=>begin('join','',{})));return;
+    }
+    const selected=await composition(ctx);ctx.title=selected.title;
+    content.append(el('h3','',owner?'Обновить ссылку для коллеги':'Отправьте коллеге одноразовую ссылку'),
+      note(owner?'Предыдущая ссылка на эту копию станет недействительна.':'Создадим общую копию. Исходный проект останется на этом Mac и продолжит открываться отдельно.'));
+    const details=el('details','ac-details'),screenList=el('ol');
+    for(const name of selected.screens)screenList.append(literal(el('li','',name)));
+    details.append(el('summary','','Проверить состав'),item('Страниц',selected.pages),item('Экранов',selected.screens.length),screenList);
+    const comments=checkbox('Включить комментарии'),notes=checkbox('Включить сохранённые заметки'),history=checkbox('Включить историю версий');
+    content.append(item('Проект',literal(selected.title)),details);
+    if(!owner){
+      for(const [control,count] of [[comments,selected.comments],[notes,selected.notes],[history,selected.versions]]){
+        if(count){control.label.append(el('small','',count));details.append(control.label);}
+      }
+      details.append(note('Экраны, их ресурсы и раскладка войдут в копию.'));
+      if(selected.comments||selected.notes||selected.versions)details.append(note('Отметьте дополнительные материалы, если они нужны коллеге.'));
+    }
+    const role=picker([['editor',roles.editor],['viewer',roles.viewer]]);
+    role.value=info?.peer_role||'editor';
+    const permission=note('');
+    role.onchange=()=>{permission.textContent=role.value==='viewer'?'Только просмотр общей копии.':'Можно обсуждать и создавать варианты. Доступ к коду и запуск помощников настраиваются отдельно.';};
+    role.onchange();
+    const server=literal(picker(servers.map(s=>[s.url,new URL(s.url).host])));
+    if(servers.some(s=>s.url===ctx.service))server.value=ctx.service;
+    const mode=note('');
+    server.onchange=()=>{
+      mode.textContent=servers.find(s=>s.url===server.value).direct?'Прямая связь между Mac. Оба устройства должны быть в сети.':'Обмен через подключённую службу.';
+    };
+    server.onchange();
+    content.append(item('Роль',role),permission,item('Служба проекта',server),mode,
+      notice('Ссылка действует 15 минут и предназначена для одного Mac. Вы откроете доступ только после сверки четырёх слов.'));
+    footer.append(button('Отмена',()=>dialog.close()),primary(owner?'Обновить ссылку':'Создать ссылку',async()=>{
+      message('Готовим приглашение…');
+      const result=await api('share',{board:ctx.board,path:ctx.path,server:server.value,role:role.value,
+        include_comments:comments.field.checked,include_notes:notes.field.checked,include_history:history.field.checked});
+      ctx.link=result.link;ctx.board=result.board;ctx.path=result.path;
+      ctx.roomKey='';refresh();await track(ctx);
+    }));
+  }
+  function enterInvitation(ctx){
+    const label=el('label','ac-field','Ссылка из сообщения');
+    const input=literal(el('input'));input.type='password';input.autocomplete='off';input.maxLength=2048;
+    input.placeholder='atlas://invite#…';input.spellcheck=false;label.append(input);
+    screen('Войти по приглашению',el('h3','','Вставьте ссылку от владельца'),note('Атлас сначала проверит формат ссылки на этом Mac. До вашего подтверждения соединения с сервером не будет.'),label);
+    const next=primary('Проверить приглашение',()=>previewInvitation(ctx,input.value.trim()));
+    input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();next.click();}};
+    footer.append(button('Отмена',()=>dialog.close()),next);
+  }
+  async function previewInvitation(ctx,link){
+    let info;
+    try{info=await api('peek',{link});}
+    catch(error){enterInvitation(ctx);throw error;}
+    const url=new URL(info.url),known=ctx.data.servers.some(s=>s.url===info.url);
+    const confirmation=checkbox('Я сверил адрес сервера с владельцем');
+    screen('Войти по приглашению',el('h3','','Проверьте адрес и роль'),
+      item('Сервер проекта',literal(url.host)),item('Ваша роль',roles[info.role]),
+      note('Название и содержимое проекта появятся после подтверждения вашего Mac владельцем. Доступ к другим проектам останется прежним.'),
+      hint(known?'Убедитесь, что владелец прислал приглашение именно на этот сервер.':'Первое подключение к этому серверу. Сверьте домен с владельцем по другому каналу.'),
+      confirmation.label);
+    const join=primary('Подключиться и сверить',async()=>{
+      if(!confirmation.field.checked)return;
+      message('Отправляем запрос владельцу…');
+      let result;
+      try{result=await api('join',{link});}
+      catch(error){
+        confirmation.field.checked=false;join.disabled=true;
+        content.append(hint('Если ссылка уже использована, отозвана или истекла, запросите новую у владельца.'));
+        throw error;
+      }
+      ctx.board=result.board;ctx.path=boardPath(result.board);refresh();
+      await track(ctx);
+    });
+    join.disabled=true;
+    confirmation.field.onchange=()=>{join.disabled=!confirmation.field.checked;};
+    footer.append(button('Другая ссылка',()=>enterInvitation(ctx)),button('Отклонить',()=>dialog.close()),join);
+  }
+  function linkField(ctx){
+    const label=el('label','ac-field','Одноразовая ссылка');
+    const input=literal(el('input'));input.readOnly=true;input.type='password';input.value=ctx.link;input.autocomplete='off';
+    label.append(input);
+    const copy=primary('Скопировать ссылку',async()=>{
+      try{await navigator.clipboard.writeText(ctx.link);message('Ссылка скопирована. Отправьте её только приглашённому коллеге.');}
+      catch{
+        input.type='text';requestAnimationFrame(()=>{if(input.isConnected){input.focus();input.select();}});
+        message('Скопируйте выделенную ссылку сочетанием ⌘C.');
+      }
+    });
+    content.append(label);footer.append(copy);
+  }
+  function confirmationScreen(ctx,room){
+    const owner=room.role==='owner';
+    const words=room.words.split(/\s+/).filter(Boolean);
+    if(words.length!==4)throw Error('Не удалось получить четыре слова. Обновите состояние устройства.');
+    screen(owner?'Подтвердите новый Mac':'Сверьте устройства',el('h3','','Сверьте четыре слова с коллегой'),
+      note('Сравните слова по телефону или при личной встрече. Если они отличаются, отклоните запрос.'),
+      literal(group('ac-words',...words.map(text=>el('strong','',text)))),
+      item('Служба проекта',literal(new URL(room.server).host)),
+      item(owner?'Роль коллеги':'Ваша роль',roles[owner?room.peer_role:room.role]));
+    if(owner){
+      content.append(item('Общий проект',literal(projectName(ctx)||'—')),
+        notice('Коллега получит общую копию проекта. Личные папки, секреты и разрешения на запуск помощников останутся на этом Mac.'));
+      const check=checkbox('Мы сверили все четыре слова, они совпали');
+      content.append(check.label);
+      const accept=primary('Разрешить доступ',async()=>{
+        if(!check.field.checked)return;
+        message('Подтверждаем устройство…');
+        await api('accept',{board:ctx.board,device:room.pending,words:room.words});
+        refresh();await track(ctx);
+      });
+      accept.disabled=true;
+      check.field.onchange=()=>{accept.disabled=!check.field.checked;};
+      footer.append(button('Отклонить запрос',()=>cancelInvitation(ctx),'ac-danger'),accept);
+    }else{
+      content.append(notice('Ждём подтверждения владельца. При несовпадении слов попросите его отклонить запрос.'));
+      footer.append(button('Сверить позже',()=>dialog.close()));
+    }
+  }
+  async function cancelInvitation(ctx){
+    await api('reject',{board:ctx.board});ctx.link='';refresh();await track(ctx);
+  }
+  function connectionMap(ctx,room){
+    const local=el('span','','Этот Mac'),host=literal(new URL(room.server).host);
+    const peer=room.peer_name&&room.peer_name!=='Этот Mac'?literal(room.peer_name):el('span','','Второй Mac');
+    const direct=ctx.data.servers.some(s=>s.url===room.server&&s.direct);
+    function point(type,name,description){
+      const icon=el('i','ac-icon ac-'+type);icon.setAttribute('aria-hidden','true');
+      return group('ac-point',icon,name,note(description));
+    }
+    const map=group('ac-route',point('screen',local,roles[room.role]),
+      point('server',host,direct?'Прямая связь':'Служба проекта'),
+      point('screen',peer,room.presence?'Недавняя активность на доске':roles[room.peer_role]||'Участник'));
+    map.classList.toggle('ac-connected',room.connection==='online');
+    map.classList.toggle('ac-present',!!room.presence&&room.connection==='online');
+    return map;
+  }
+  function statusScreen(ctx,room){
+    const stopping=['denied','revoked'].includes(room.state);
+    const owner=room.role==='owner',name=projectName(ctx);
+    if(!room.pending&&room.state==='invited'&&owner){
+      screen('Приглашение',el('h3','','Ждём подключения коллеги'),item('Общая копия',literal(name||'—')),
+        item('Роль коллеги',roles[room.peer_role]),item('Служба проекта',literal(new URL(room.server).host)),
+        note('Когда коллега откроет ссылку, сверьте четыре слова. Исходный проект остался на этом Mac.'));
+      footer.append(button('Отменить приглашение',()=>cancelInvitation(ctx),'ac-danger'));
+      if(ctx.link)linkField(ctx);
+      else footer.append(primary('Обновить ссылку',()=>shareScreen(ctx)));
+      return;
+    }
+    ctx.link='';
+    if(stopping){
+      screen(room.state==='revoked'?'Доступ отозван':'Приглашение закрыто',
+        note(room.state==='revoked'?'Обмен остановлен. Уже полученные копии остались на устройствах.':'Приглашение отклонено или истекло. Попросите владельца создать новую ссылку.'));
+      if(!owner&&room.state==='denied')footer.append(primary('Другая ссылка',()=>begin('join','',{})));
+      return;
+    }
+    if(room.words&&(room.pending||room.state==='pending')){confirmationScreen(ctx,room);return;}
+    if(room.state==='inviting'){
+      screen('Приглашение отменено',note('Доступ по прежней ссылке закрыт. Общая копия сохранена.'));
+      footer.append(primary('Создать новую ссылку',()=>shareScreen(ctx)));return;
+    }
+    if(room.state!=='active'){
+      screen('Подключение проекта',notice(room.state==='receiving'?'Получаем общую копию…':'Ждём подтверждения устройства…'));
+      return;
+    }
+    const connected=room.connection==='online';
+    const state={online:'Служба на связи',offline:'Нет связи со службой',waiting:'Подключение…',error:'Ошибка обмена'};
+    screen('Обмен данными',el('h3','',state[room.connection]||'Проверяем соединение'),
+      item('Общая копия',literal(name||'—')),connectionMap(ctx,room),
+      item('Изменений в очереди',room.queued));
+    if(!connected){
+      if(room.error)content.append(hint(room.error));
+      content.append(note('Изменения хранятся на этом Mac. После восстановления связи обмен продолжится автоматически.'));
+    }
+    else content.append(notice(room.queued?'Передаём сохранённые изменения.':'Очередь пуста. Получение данных службой не подтверждает, что коллега их уже просмотрел.'));
+    if(owner)footer.append(button('Участники и доступ',()=>settings('devices')));
+    footer.append(button('Проверить связь',async()=>{
+      message('Проверяем связь…');
+      const result=await api('server_check',{url:room.server});
+      if(!result.ok)throw Error('Не удалось подтвердить связь со службой.');
+      message('Служба ответила за '+Math.round(result.ms)+' мс.');
+    }));
+    if(window.currentCatalogKey?.()!==ctx.board)footer.append(projectLink(ctx));
+  }
+  async function track(ctx){
+    clearTimeout(pollTimer);
+    const serial=ctx.generation=(ctx.generation||0)+1;
+    const active=()=>dialog.open&&current===ctx&&serial===ctx.generation;
+    try{
+      const {room}=await api('state',{board:ctx.board});
+      if(!active())return;
+      if(!room)throw Error('Нет сведений о соединении с этим проектом.');
+      const key=JSON.stringify([room.state,room.pending,room.words,room.connection,room.error,room.queued,room.peer_name,!!room.presence]);
+      if(key!==ctx.roomKey){
+        if(ctx.roomState!==room.state){
+          const settings=await api('settings',{board:ctx.board});
+          if(!active())return;
+          ctx.data=settings;ctx.roomState=room.state;refresh();
+        }
+        ctx.roomKey=key;
+        statusScreen(ctx,room);
+        if(['offline','error'].includes(room.connection)&&room.state!=='active')message(room.error||'Повторяем подключение…',true);
+      }
+    }finally{
+      if(active()&&!['denied','revoked','inviting'].includes(ctx.roomState)){
+        function next(){
+          if(!active())return;
+          if(busy||document.hidden){pollTimer=setTimeout(next,1200);return;}
+          track(ctx).catch(error=>{if(current===ctx&&dialog.open)message(error.message,true);});
+        }
+        pollTimer=setTimeout(next,1200);
+      }
+    }
+  }
+  return {open:(action,board='',context={})=>perform(()=>begin(action,board,context))};
+})();

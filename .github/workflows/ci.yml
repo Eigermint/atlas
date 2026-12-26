@@ -75,10 +75,18 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: python -m pip install -r requirements.txt
+      - run: go -C server build -mod=readonly -o "$RUNNER_TEMP/atlas-sync" ./cmd/atlas-sync
       - run: npm ci --ignore-scripts
       - run: npx --no-install playwright install --with-deps ${{ matrix.engine }}
       - run: python -B checks/suite.py
         env:
+          ATLAS_RELAY_BINARY: ${{ runner.temp }}/atlas-sync
+          ATLAS_TESTING: "1"
           ATLAS_ENGINE: ${{ matrix.engine }}
           ATLAS_SHOTS: ${{ runner.temp }}/screenshots
       - if: always()
@@ -100,6 +108,48 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: python -m pip install -r requirements.txt
+      - run: go -C server build -mod=readonly -o "$RUNNER_TEMP/atlas-sync" ./cmd/atlas-sync
+      - run: python -B -m unittest discover -s checks -p "test_*.py" -v
+        env:
+          ATLAS_RELAY_BINARY: ${{ runner.temp }}/atlas-sync
+          ATLAS_TESTING: "1"
       - run: python -B check_bridge.py
       - run: python -B check_library_mcp.py
       - run: python -B checks/pages.py
+
+  mac:
+    name: macOS · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements-build.txt
+      - name: Build & validate macOS bundle
+        run: |
+          ATLAS_PYTHON="$(command -v python)" macOS/build.sh "$RUNNER_TEMP/atlas-package"
+          macOS/dmg.sh "$RUNNER_TEMP/atlas-package"
+          hdiutil verify "$RUNNER_TEMP/atlas-package/Atlas.dmg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Atlas-${{ matrix.os }}
+          path: ${{ runner.temp }}/atlas-package/Atlas.dmg
+          if-no-files-found: error
+          retention-days: 14

@@ -14,7 +14,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
   const [line]=await once(host.stdout,'data'),origin=line.toString().trim(),engine=process.env.ATLAS_ENGINE||'chromium';
   browser=await engines[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
   for(const route of [origin+'/index.html',pathToFileURL(path.join(web,'index.html')).href,origin+'/index.html?workspace=1']){
-   const context=await browser.newContext(),p=await context.newPage({viewport:{width:1360,height:850}});p.setDefaultTimeout(7500);
+   const context=await browser.newContext({locale:'ru-RU'}),p=await context.newPage({viewport:{width:1360,height:850}});p.setDefaultTimeout(7500);
    const errors=[];p.on('pageerror',e=>errors.push(e.message));
    await p.goto(route);const card=p.locator('.card').first();await card.waitFor();const id=await card.getAttribute('data-id'),count=await p.locator('.card').count(),name=await card.locator('.handle b').innerText();
    const byId=p.locator('.card[data-id="'+id+'"]');
@@ -38,7 +38,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
    assert.equal(seed.removedScreens,undefined);assert.ok(!seed.screens.some(s=>s.id===id));assert.deepEqual(errors,[]);
    console.log('PASS',engine,route.includes('workspace')?'workspace':route.startsWith('file:')?'offline':'library','right click, keyboard, undo, persistent restore, live HTML, cancellation, export');await context.close();
   }
-  const a=await browser.newPage(),b=await browser.newPage();await a.goto(origin+'/library.html');await a.locator('#libnew').click();
+  const a=await browser.newPage({locale:'ru-RU'}),b=await browser.newPage({locale:'ru-RU'});await a.goto(origin+'/library.html');await a.locator('#libnew').click();
   await a.locator('#libdialog input').fill('Отдельная доска');await a.locator('#libdialog .primary').click();await a.locator('#empty').waitFor();
   await a.locator('#add').click();await a.getByLabel('Блокнот',{exact:true}).check();await a.locator('#addChosen').click();
   const original=a.locator('.card[data-id="note"]');await original.locator('.end-inline').click();await original.locator('.variant').click();

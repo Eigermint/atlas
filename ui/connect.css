@@ -1,0 +1,108 @@
+.atlas-connect {
+  --ac-space:clamp(18px,3vw,34px);
+  --ac-button:color-mix(in srgb,var(--ink) 8%,var(--surface));
+  --ac-primary:var(--atlas-primary,#115dd8);
+  --ac-danger:#a3321c;
+  --ac-warning:#88520b;
+  width:min(660px,calc(100vw - 32px));
+  max-width:none;
+  max-height:calc(100dvh - 44px);
+  margin:auto;
+  padding:0;
+  overflow:hidden;
+  border:1px solid var(--line);
+  border-radius:16px;
+  background:var(--surface);
+  color:var(--ink);
+  text-align:left;
+  font:15px/1.48 'Avenir Next',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  overflow-wrap:anywhere;
+}
+:root[data-atlas-color=dark] .atlas-connect {--ac-danger:#ffb6a6;--ac-warning:#ffc472}
+.atlas-connect[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto auto}
+.atlas-connect:not([open]) {display:none!important;transition:none}
+.atlas-connect::backdrop {background:var(--backdrop,#080e1899)}
+.atlas-connect :is(h2,h3,p) {margin:0}
+.atlas-connect .ac-top,.atlas-connect .ac-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px var(--ac-space)}
+.atlas-connect .ac-top {border-bottom:1px solid var(--line)}
+.atlas-connect h2 {font-size:19px;line-height:1.28;font-weight:600;letter-spacing:-.02em}
+.atlas-connect h2:focus {outline:0}
+.atlas-connect h3 {font-size:22px;line-height:1.3;font-weight:600;letter-spacing:-.02em}
+.atlas-connect :is(button,input,a,select) {
+  padding:9px 14px;min-height:40px;
+  border:1px solid transparent;
+  border-radius:8px;
+  background:var(--ac-button);
+  font:inherit;font-weight:550;font-size:14px;line-height:1.35;
+  color:var(--ink);text-decoration:none;
+  max-width:100%;
+  min-width:0;
+}
+.atlas-connect :is(a,button) {display:inline-flex;justify-content:center;align-items:center;cursor:pointer}
+.atlas-connect :is(button,select):hover:enabled {background:var(--hover);border-color:var(--line)}
+.atlas-connect :is(a,button,select,input,summary):focus-visible {outline:2px solid var(--focus);outline-offset:2px}
+.atlas-connect :is(button,a).ac-primary {background:var(--ac-primary);color:white;min-width:145px;margin-left:auto}
+.atlas-connect :is(button,a).ac-primary:hover:not(:disabled) {background:color-mix(in srgb,var(--ac-primary) 88%,#000)}
+.atlas-connect button.ac-danger {color:var(--ac-danger);background:color-mix(in srgb,currentColor 8%,var(--base))}
+.atlas-connect input[type=checkbox] {width:17px;height:17px;min-height:0;margin:0;accent-color:var(--ac-primary);flex:none;cursor:pointer}
+.atlas-connect :disabled {cursor:default;opacity:.63}
+.atlas-connect button.ac-close {background:transparent;color:var(--muted)}
+.atlas-connect .ac-content {scrollbar-width:thin;overflow:auto;overscroll-behavior:contain;min-height:0;scroll-padding:14px;padding:22px var(--ac-space) 14px}
+.atlas-connect .ac-note {color:var(--muted);font-size:14px}
+.atlas-connect :is(h3,.ac-note,.ac-row)+.ac-note {margin:8px 0 15px}
+.atlas-connect .ac-row {
+  display:flex;gap:16px;justify-content:space-between;align-items:center;
+  padding:15px 0;min-height:54px;border-bottom:1px solid var(--line);
+}
+.atlas-connect .ac-row strong {font-weight:550}
+.atlas-connect .ac-row :is(select,button) {flex:none;width:clamp(156px,39%,256px);text-overflow:ellipsis}
+.atlas-connect .ac-row>span {text-align:right}
+.atlas-connect .ac-copy {min-width:0}
+.atlas-connect .ac-copy .ac-note {margin-top:5px;font-size:13px}
+.atlas-connect .ac-notice {border-radius:8px;background:var(--tint);padding:14px 16px;font-size:14px;margin:17px 0 4px}
+.atlas-connect .ac-check {min-height:42px;display:flex;gap:10px;align-items:center;cursor:pointer}
+.atlas-connect .ac-warning {font-size:14px;color:var(--ac-warning);margin-block:14px}
+.atlas-connect .ac-message {padding:8px var(--ac-space);color:var(--muted);font-size:14px}
+.atlas-connect .ac-message:empty {display:none}
+.atlas-connect .ac-message.ac-error {color:var(--ac-danger)}
+.atlas-connect .ac-details {border-bottom:1px solid var(--line);padding:8px 0}
+.atlas-connect .ac-details summary {cursor:pointer;font-size:14px;color:var(--accent);font-weight:550;padding:6px 0}
+.atlas-connect .ac-details .ac-row {padding:8px 0;min-height:32px}
+.atlas-connect ol {max-height:144px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-left:28px;color:var(--muted);font-size:14px}
+.atlas-connect .ac-actions {padding-bottom:22px;flex-wrap:wrap}
+.atlas-connect .ac-field {display:flex;flex-direction:column;gap:8px;margin:20px 0 6px;font-size:14px;font-weight:550}
+.atlas-connect .ac-field input {width:100%;border:1px solid var(--line);background:var(--field);height:44px;font-weight:400}
+.atlas-connect .ac-words {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:24px 0}
+.atlas-connect .ac-words strong {display:block;border-radius:8px;text-align:center;padding:11px 6px;font-size:17px;background:var(--tint);color:var(--accent);font-weight:600;user-select:text}
+.atlas-connect button.ac-project {width:100%;text-align:left;justify-content:space-between;gap:12px;margin:8px 0}
+.atlas-connect .ac-existing {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.atlas-connect .ac-existing span {display:block;font-size:14px;color:var(--muted)}
+@media (min-width:551px) and (max-height:920px){
+  .atlas-connect .ac-content {padding-block:16px 8px}
+  .atlas-connect .ac-row {padding-block:10px;min-height:46px}
+  .atlas-connect .ac-details .ac-row {padding-block:5px;min-height:29px}
+  .atlas-connect .ac-note {line-height:1.4}
+  .atlas-connect :is(h3,.ac-note,.ac-row)+.ac-note {margin-block:6px 10px}
+  .atlas-connect .ac-notice {margin-block:12px 3px;padding-block:10px}
+}
+.atlas-connect .ac-route {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:24px 12px;background:var(--base);margin:18px 0 4px;border-radius:10px}
+.atlas-connect .ac-point {position:relative;display:grid;gap:4px;text-align:center;align-content:start;font-weight:600;min-width:0}
+.atlas-connect .ac-point .ac-note {font-size:13px;font-weight:450}
+.atlas-connect .ac-point:not(:last-child)::after {content:"";position:absolute;top:15px;left:calc(50% + 28px);width:calc(100% - 44px);border-top:2px dashed var(--line)}
+.atlas-connect .ac-connected .ac-point:first-child::after,.atlas-connect .ac-present .ac-point:nth-child(2)::after {border-color:var(--accent)}
+.atlas-connect .ac-icon {display:block;position:relative;width:38px;height:26px;margin:2px auto 12px;border:2px solid var(--accent);border-radius:5px;background:var(--tint)}
+.atlas-connect .ac-screen::before {content:"";position:absolute;inset:auto -6px -6px;height:2px;border-radius:2px;background:var(--accent)}
+.atlas-connect .ac-server {width:34px;background:repeating-linear-gradient(0deg,var(--tint) 0 6px,var(--accent) 6px 8px)}
+@media(max-width:550px){
+  .atlas-connect {width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:12px}
+  .atlas-connect .ac-top {padding-block:10px}
+  .atlas-connect .ac-actions {padding-block:12px;gap:8px;max-height:30dvh;overflow-y:auto}
+  .atlas-connect :is(button,a).ac-primary {width:100%;margin-left:0}
+  .atlas-connect .ac-row:has(select) {flex-direction:column;align-items:stretch;gap:7px}
+  .atlas-connect .ac-row select {width:100%}
+  .atlas-connect .ac-words {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-block:15px}
+  .atlas-connect .ac-existing {align-items:stretch;flex-direction:column}
+  .atlas-connect .ac-route {gap:4px;padding-inline:5px}
+  .atlas-connect .ac-point {font-size:13px}
+  .atlas-connect .ac-point .ac-note {font-size:12px}
+}

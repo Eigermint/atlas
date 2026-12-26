@@ -17,6 +17,7 @@
     heading.id='review-title-'+i;dialog.setAttribute('aria-labelledby',heading.id);
   }
   const input = editor.querySelector('textarea');
+  editor.querySelector('p').translate=false;
   const list = panel.querySelector('.review-list');
 
   async function api(id, body) {
@@ -48,7 +49,7 @@
       const s=records.get(note.screen_id);
       const status={open:'В работе',review:'На проверке',done:'Принято'}[note.status||'open'];
       const row=el('section','review-row');
-      row.append(el('small','review-status',status),el('strong','',(i+1)+'. '+(s?.title||note.screen_title)+' · '+note.label),el('span','',note.text));
+      row.append(el('small','review-status',status),rawNode('strong','',(i+1)+'. '+(s?.title||note.screen_title)+' · '+note.label),rawNode('span','',note.text));
       const actions=el('div','review-actions'),show=el('button','','Показать элемент');
       actions.append(show);row.append(actions);list.append(row);
       show.onclick=guarded(async()=>{panel.close();await reveal(s,note);});
@@ -62,7 +63,11 @@
       if(proposal){
         const state=note.proposal_state;
         if(proposal.summary)row.append(el('p','','Ответ Codex · '+proposal.summary));
-        row.append(el('p','','Предложено: '+(note.current_target_title||proposal.title)+(state==='missing'?' · экран удалён':state==='changed'?' · изменён после '+(note.status==='done'?'принятия':'передачи'):'')+' · '+proposal.sha256.slice(0,8)));
+        const details=el('p','','Предложено: ');
+        details.append(rawNode('span','',note.current_target_title||proposal.title));
+        if(state==='missing')details.append(' · экран удалён');
+        if(state==='changed')details.append(note.status==='done'?' · изменён после принятия':' · изменён после передачи');
+        details.append(' · '+proposal.sha256.slice(0,8));row.append(details);
         const compare=el('button','','Сравнить правку');actions.append(compare);
         compare.onclick=guarded(async()=>{
           const snap=await projectAction('version',{version_id:proposal.version_id});
@@ -80,7 +85,10 @@
         const log=el('details','review-log'),head=el('summary','','Решения по замечанию');log.append(head);
         for(const d of note.decisions){
           const verb={accepted:'Принято',returned:'Возвращено',submitted:'Передано на проверку'}[d.action]||d.action;
-          log.append(el('p','',new Date(d.at).toLocaleString('ru')+' · '+verb+' · '+(d.title||'экран')+(d.reason?' · '+d.reason:'')));
+          const entry=el('p');
+          entry.append(window.atlasLanguage.date(d.at,'time'),' · ',verb,' · ',d.title?rawNode('span','',d.title):'экран');
+          if(d.reason)entry.append(rawNode('span','',' · '+d.reason));
+          log.append(entry);
         }
         const history=el('button','','Версии всего проекта');
         history.onclick=guarded(async()=>{panel.close();await showVersions(comparisonReturn.back);});

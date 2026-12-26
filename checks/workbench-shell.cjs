@@ -4,7 +4,7 @@ const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 (async()=>{
  const [origin,out]=process.argv.slice(2),browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  try{
- const p=await browser.newPage({viewport:{width:1280,height:800}});p.setDefaultTimeout(7500);
+ const p=await browser.newPage({locale:'ru-RU',viewport:{width:1280,height:800}});p.setDefaultTimeout(7500);
  const menu=async sel=>{if(!await p.locator('.menu').evaluate(n=>n.open))await p.locator('.menu summary').click();await p.locator(sel).click();};
  const cam=()=>p.locator('#world').evaluate(n=>n.style.transform);
  await p.goto(origin+'/index.html');await p.locator('.card').first().waitFor();await menu('#reflow');await p.locator('#fit').click();const initial=await cam();

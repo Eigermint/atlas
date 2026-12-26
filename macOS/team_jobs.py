@@ -1,0 +1,348 @@
+"""Persisted, owner-scoped work, with separate proposals and two explicit votes for an answer."""
+import hashlib
+import json
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from urllib.parse import urlsplit
+
+import providers
+import projects
+import sandbox_changes
+import team_settings
+import transport
+import variants
+from team_changes import action_anchor, after_package, path_for, snapshot
+from team_store import (PREFIX, board_id, by_event, digest, feed, local, may_edit, now,
+                        packed, require, room, save_local, text, uid)
+
+FINAL={'completed','declined','failed','cancelled','expired','interrupted'}
+STEPS={'queued','permission','running','waiting','review','reserved','ready'}|FINAL
+MODES={'single':1,'both':2,'consensus':2}
+
+
+def job_id(request,model,phase):
+    return digest([request,model,phase])[:32]
+
+
+def jobs(db,board,request):
+    return [dict(row) for row in db.execute('SELECT * FROM team_jobs WHERE board=? AND request=?',(board,request))]
+
+
+def get_job(db,board,identifier):
+    row=db.execute('SELECT * FROM team_jobs WHERE board=? AND id=?',(board,identifier)).fetchone()
+    require(row,'Задание не найдено.')
+    return dict(row)
+
+
+def display(job):
+    return {**{k:job[k] for k in ('id','request','board','actor','executor','label','state','step',
+                                  'task','phase','updated','screen','title')},
+            'finished':job['state'] in FINAL,'source':job['label']+' · '+job['step'],'action':'job'}
+
+
+def model_for(db,identifier):
+    model=local(db,'models',{}).get(identifier)
+    require(model,'Исполнитель отключён.')
+    return model
+
+
+def cloud(config):
+    return config['kind'] in ('codex','claude') or urlsplit(config.get('url','')).hostname not in ('127.0.0.1','localhost','::1')
+
+
+def context_for(db,root,board,thread,anchor,paths=''):
+    entries=feed(db,board)
+    messages=[event['text'][:2500] for event in entries if event['kind'] in ('message','answer','consensus')
+              and (event.get('thread','')==thread or event['id']==thread)]
+    decisions=[e['text'][:1500] for e in entries if e['kind'] in ('decision','vote')]
+    result=dict(messages=messages[-25:],decisions=decisions[-20:],screens=[])
+    if anchor:
+        snap=snapshot(db,root,board,paths)
+        rows=projects.screen_index(snap['package'])
+        for sid in anchor['ids']:
+            screen=rows[sid]
+            source=snap['package']['files'][screen['file']]
+            result['screens'].append(dict(id=sid,title=screen.get('title',sid),html=source,
+                                          sha256=variants.digest(source)))
+        result['comments']=[{'label':item['label'],'text':item['text']} for item in snap['comments']
+                            if item.get('screen_id') in anchor['ids']][-20:]
+    require(len(packed(result))<2<<20,'Слишком много данных для запроса. Выберите меньше экранов.')
+    return result
+
+
+class Jobs:
+    ACTIONS={'ask','preview','approve','decline','cancel','retry','result','tool_issue','tool_revoke'}
+    def __init__(self,team):
+        self.team=team
+        self.store=team.store
+        self.pending={}
+        self.lock=threading.Lock()
+        self.stopped=self.store.stopping
+        with self.store.db() as db:
+            db.executescript("""
+            CREATE TABLE IF NOT EXISTS team_jobs(
+                board TEXT,id TEXT,request TEXT,actor TEXT,executor TEXT,model TEXT,label TEXT,
+                task TEXT,phase TEXT,screen TEXT,title TEXT,state TEXT,step TEXT,updated INTEGER,
+                output TEXT DEFAULT '',grant TEXT DEFAULT '',expires INTEGER, PRIMARY KEY(board,id));
+            CREATE INDEX IF NOT EXISTS job_request ON team_jobs(board,request);
+            CREATE TABLE IF NOT EXISTS team_usage(model TEXT,day TEXT,runs INTEGER,chars INTEGER,
+                PRIMARY KEY(model,day));
+            CREATE TABLE IF NOT EXISTS team_auto(board TEXT,thread TEXT,due INTEGER,item TEXT,PRIMARY KEY(board,thread));
+            CREATE TABLE IF NOT EXISTS team_keys(hash TEXT PRIMARY KEY,board TEXT,job TEXT,expires INTEGER,access TEXT);
+            """)
+            db.execute("""UPDATE team_jobs SET state='interrupted',step='Запуск прерван. Проверьте результат перед повтором.'
+                        WHERE state IN ('running','reserved') AND executor IN (SELECT json_extract(body,'$') FROM team_local
+                        WHERE k='local-id')""")
+            db.execute("""UPDATE team_jobs SET state='interrupted',step='Запуск прерван. Проверьте результат перед повтором.'
+                        WHERE state IN ('running','reserved') AND board IN (SELECT board FROM team_rooms r WHERE r.peer!=team_jobs.executor)""")
+
+    def start(self):
+        with self.store.db() as db:
+            restored=db.execute("SELECT * FROM team_jobs WHERE state='interrupted' AND grant!='reported'").fetchall()
+            for row in restored:
+                job=dict(row)
+                info=room(db,job['board'])
+                if not info or info['state']!='active' or job['executor']==info['peer']:continue
+                try:
+                    self.status(db,job,'interrupted',job['step'])
+                    db.execute("UPDATE team_jobs SET grant='reported' WHERE board=? AND id=?",(job['board'],job['id']))
+                except ValueError:continue
+        threading.Thread(target=self.worker,daemon=True,name='atlas-jobs').start()
+
+    def close(self):
+        self.stopped.set()
+        with self.lock:
+            for stop in self.pending.values():stop.set()
+
+    def choices(self,db,board):
+        mine=[dict(id=m['id'],name=m['name'],model=m['model'],kind=m['kind'],remote=False,
+                   external=cloud(m),actions=['reply','variant','read','write'])
+              for m in local(db,'models',{}).values()]
+        return mine+[{**m,'remote':True} for m in team_settings.remote_models(db,board)]
+
+    def validate_models(self,db,board,mode,models):
+        require(mode in MODES and isinstance(models,list) and len(models)==MODES[mode]
+                and all(isinstance(m,str) for m in models) and len(set(models))==len(models),
+                'Выберите нужное количество разных помощников.')
+        options={m['id']:m for m in self.choices(db,board)}
+        require(all(m in options for m in models),'Приглашённый помощник недоступен.')
+        return [options[mid] for mid in models]
+
+    def list(self,db,board):
+        rows=db.execute('SELECT * FROM team_jobs WHERE board=? ORDER BY updated DESC LIMIT 200',(board,))
+        return [display(row) for row in rows]
+
+    def dashboard(self,db):
+        rows=db.execute("""SELECT * FROM team_jobs WHERE NOT EXISTS(
+          SELECT 1 FROM records r WHERE r.k=board AND r.space='library-meta' AND
+          (json_extract(r.body,'$.purged')=1 OR json_extract(r.body,'$.trashed')=1))
+          ORDER BY updated DESC LIMIT 100""")
+        items=[display(row) for row in rows]
+        return items,[i for i in items if i['state']=='permission' and i['executor']==self.store.actor(db,i['board'])]
+
+    def submit(self,db,board,args,automatic=False):
+        info=may_edit(db,board)
+        mode=args.get('mode','single')
+        models=self.validate_models(db,board,mode,args['models'])
+        task=args.get('task','reply')
+        require(task in ('reply','variant','code'),'Неверный тип задания.')
+        require(task=='reply' or mode!='consensus','Согласование доступно для вопроса.')
+        anchor=action_anchor(db,self.team.root,board,args.get('anchor'))
+        if task!='reply':require(anchor and len(anchor['ids'])==1,'Выберите один экран.')
+        if task=='code':
+            require(local(db,'approved:'+board+':'+anchor['id'])==anchor['version'],
+                    'Сначала согласуйте передачу этой редакции в разработку.')
+        thread=text(args.get('thread') or '',64,True)
+        if thread:by_event(db,board,thread)
+        context=context_for(db,self.team.root,board,thread,anchor)
+        me=self.store.actor(db,board)
+        targets=[dict(id=m['id'],name=m['name'],executor=info['peer'] if m['remote'] else me) for m in models]
+        raw=text(args.get('text'),12000)
+        if args.get('action')=='preview':
+            return dict(context=context,anchor=anchor,targets=models,version=digest(context))
+        if args.get('version'):require(args['version']==digest(context),'Контекст изменился. Откройте его заново.')
+        request=self.store.event(db,board,'ask',task=task,mode=mode,thread=thread,anchor=anchor,
+                                 text=raw,targets=targets,context=context,automatic=automatic,
+                                 language='en' if args.get('language')=='en' else 'ru')
+        self.create(db,board,request,'initial',targets,confirmed=args.get('confirmed') is True and not automatic)
+        return {'ok':True,'id':request['id']}
+
+    def create(self,db,board,request,phase,targets,confirmed=False):
+        me=self.store.actor(db,board)
+        for target in targets:
+            mid=target['id']
+            identifier=job_id(request['id'],mid,phase)
+            if db.execute('SELECT 1 FROM team_jobs WHERE board=? AND id=?',(board,identifier)).fetchone():continue
+            local_job=me==target['executor']
+            state,step=('queued','В очереди') if local_job else ('waiting','Ждём Mac исполнителя')
+            if local_job and request['actor']!=me and mid not in {m['id'] for m in team_settings.public_models(db,board)}:
+                state,step='declined','Нет доступа к помощнику.'
+            scope=request['anchor'].get('id','')
+            policy=team_settings.policy(db,board,mid)
+            expires=request['at']+policy['expiry']*60000
+            db.execute("""INSERT INTO team_jobs(board,id,request,actor,executor,model,label,task,phase,screen,
+                        title,state,step,updated,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (board,identifier,request['id'],request['actor'],target['executor'],mid,target['name'],
+                        request['task'],phase,scope,request['text'][:160],state,step,now(),expires))
+            if local_job:
+                job=get_job(db,board,identifier)
+                if state=='declined':
+                    self.status(db,job,state,step)
+                elif confirmed and request['actor']==me and request['task']!='code':
+                    self.grant(db,job)
+
+    def status(self,db,job,state,step,output=None):
+        require(state in STEPS,'Неизвестный шаг.')
+        at=now()
+        db.execute("""UPDATE team_jobs SET state=?,step=?,updated=?,output=COALESCE(?,output)
+                      WHERE board=? AND id=?""",
+                   (state,step,at,output,job['board'],job['id']))
+        self.store.event(db,job['board'],'job',request=job['request'],job=job['id'],phase=job['phase'],
+                         label=job['label'],state=state,text=step)
+        job.update(state=state,step=step,updated=at)
+
+    def schedule(self,db,board,message):
+        thread=message.get('thread') or message['id']
+        config=local(db,'auto:'+board+':'+thread,{})
+        if config.get('enabled') and config['limit']>0:
+            due=now()+config['delay']*1000
+            db.execute('INSERT OR REPLACE INTO team_auto VALUES(?,?,?,?)',(board,thread,due,message['id']))
+
+    def auto(self,db):
+        for board,thread,_,item in db.execute('SELECT * FROM team_auto WHERE due<=?',(now(),)).fetchall():
+            db.execute('DELETE FROM team_auto WHERE board=? AND thread=?',(board,thread))
+            key='auto:'+board+':'+thread
+            config=local(db,key,{})
+            if not config.get('enabled') or config['limit']<=0:continue
+            try:
+                message=by_event(db,board,item)
+                self.submit(db,board,dict(task='reply',text=message['text'],thread=thread,
+                            anchor=message.get('anchor'),models=config['models'],mode=config['mode']),True)
+                config['limit']-=1
+                config['enabled']=config['limit']>0
+                save_local(db,key,config)
+            except ValueError:
+                save_local(db,key,{**config,'enabled':False})
+            self.store.notify()
+
+    def command(self,action,args):
+        board=board_id(args)
+        with self.store.db() as db:
+            if action in ('preview','ask'):
+                result=self.submit(db,board,args)
+            elif action in ('tool_issue','tool_revoke'):
+                from team_tokens import issue
+                result=issue(self,db,action,board,args)
+            else:
+                job=get_job(db,board,text(args['id'],64))
+                own=job['executor']==self.store.actor(db,board)
+                if action=='result':
+                    req=by_event(db,board,job['request'])
+                    repo=local(db,'repo:'+board,{}) if job['task']=='code' else {}
+                    model=local(db,'models',{}).get(job['model'],{}) if own else {}
+                    return dict(job=display(job),output=json.loads(job['output']) if own and job['output'] else None,
+                                question=req.get('text',''),materials=req.get('context',{}),local_files=repo.get('paths',[]),
+                                endpoint=model.get('url') or model.get('kind'),expires=job['expires'])
+                require(own or (action=='cancel' and job['actor']==self.store.actor(db,board)),
+                        'Задание выполняется на другом Mac.')
+                if action=='retry':
+                    require(job['state'] in ('expired','cancelled','failed','interrupted','declined'),'Задание ещё активно.')
+                    request=by_event(db,board,job['request'])
+                    result=self.submit(db,board,dict(request,models=[job['model']],mode='single'))
+                elif action=='cancel':
+                    require(job['state'] not in FINAL,'Задание уже завершено.')
+                    if own:self.cancel(db,job)
+                    else:self.store.event(db,board,'cancel',job=job['id'],request=job['request'],text='Запрошена отмена.')
+                    result={'ok':True}
+                else:
+                    require(job['state']=='permission','Запрос уже обработан.')
+                    if action=='approve':
+                        self.grant(db,job)
+                        self.status(db,job,'queued','Разрешено владельцем')
+                    else:self.status(db,job,'declined','Владелец отклонил запрос')
+                    result={'ok':True}
+        if action!='preview':self.store.notify()
+        return result
+
+    def cancel(self,db,job):
+        with self.lock:
+            if job['id'] in self.pending:self.pending[job['id']].set()
+        self.status(db,job,'cancelled','Отменено')
+
+    def permission(self,db,job):
+        board=job['board']
+        may_edit(db,board)
+        cfg=model_for(db,job['model'])
+        policy=team_settings.policy(db,board,job['model'])
+        if job['actor']!=self.store.actor(db,board):
+            require(policy['initiator']=='team','Запуск с другого Mac запрещён.')
+        needed=['reply']
+        if cloud(cfg):needed.append('external')
+        if job['task']=='variant':needed.append('variant')
+        repo={}
+        if job['task']=='code':
+            needed.extend(['read','write'])
+            repo=local(db,'repo:'+board,{})
+            require(repo.get('paths'),'Владелец должен выбрать исходники.')
+        require(all(policy[k]!='deny' for k in needed),'Запрещено настройками владельца.')
+        stamp=digest([policy,cfg,repo,job['request']])
+        return (all(policy[k]=='allow' for k in needed) or job['grant']==stamp),stamp
+
+    def grant(self,db,job):
+        _,stamp=self.permission(db,job)
+        db.execute('UPDATE team_jobs SET grant=? WHERE board=? AND id=?',(stamp,job['board'],job['id']))
+
+    def worker(self):
+        while not self.stopped.is_set():
+            serial=self.store.serial
+            try:
+                with self.store.db() as db:
+                    self.auto(db)
+                    waiting=db.execute("""SELECT j.* FROM team_jobs j LEFT JOIN team_rooms r ON j.board=r.board
+                        WHERE j.state IN ('permission','queued','waiting') AND j.task!='tool'
+                        AND (r.board IS NULL OR (r.peer!=j.executor AND r.state IN ('active','invited')))
+                        ORDER BY j.updated LIMIT 24""").fetchall()
+                    for row in waiting:self.consider(db,dict(row))
+            except (ValueError,sqlite3.Error,OSError) as exc:
+                self.team.error('jobs',exc)
+            with self.store.changed:
+                self.store.changed.wait_for(lambda:self.stopped.is_set() or self.store.serial!=serial,1.0)
+
+    def consider(self,db,job):
+        if job['expires']<now():
+            self.status(db,job,'expired','Истёк срок запроса.')
+            self.store.notify()
+            return
+        if job['state']=='permission':return
+        try:
+            allowed,_=self.permission(db,job)
+            if not allowed:
+                self.status(db,job,'permission','Нужно разрешение владельца.')
+                self.store.notify()
+                return
+            if job['task']=='code':
+                info=room(db,job['board'])
+                if info and self.team.sync.status.get(job['board'],('',))[0]!='online':return
+            with self.lock:
+                if job['id'] in self.pending or len(self.pending)>=4:return
+                stop=threading.Event()
+                self.pending[job['id']]=stop
+            db.execute("UPDATE team_jobs SET state='reserved' WHERE board=? AND id=?",(job['board'],job['id']))
+            threading.Thread(target=self.run,args=(job,stop),daemon=True,name='atlas-model').start()
+        except ValueError as exc:
+            self.status(db,job,'declined',str(exc))
+            self.store.notify()
+
+    def run(self,job,stop):
+        from team_executor import execute
+        try:execute(self,job,stop)
+        finally:
+            with self.lock:self.pending.pop(job['id'],None)
+            self.store.notify()
+
+    def received(self,db,info,event):
+        from team_executor import receive
+        receive(self,db,info,event)

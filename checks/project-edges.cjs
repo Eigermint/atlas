@@ -13,7 +13,7 @@ const {randomUUID,createHash}=require('node:crypto'),{chromium}=require(process.
  const command=(action,args={})=>api('project',{action,board_id:id,path:route,...args});
  const ver=await command('save',{title:'Первый состав'});const b=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  try{
- const pa=await b.newPage({viewport:{width:1400,height:820}}),pb=await b.newPage({viewport:{width:1400,height:820}});
+ const pa=await b.newPage({locale:'ru-RU',viewport:{width:1400,height:820}}),pb=await b.newPage({locale:'ru-RU',viewport:{width:1400,height:820}});
  for(const p of [pa,pb]){p.setDefaultTimeout(7500);await p.goto(origin+route);await p.locator('.card').first().waitFor();}
  await pa.locator('#quickCompare').click();const panes=pa.locator('.compare-pane');
  const sizes=[];for(const pane of [panes.nth(0),panes.nth(1)])sizes.push(await pane.frameLocator('iframe').locator('body').evaluate(n=>n.ownerDocument.defaultView.innerWidth));
@@ -26,7 +26,7 @@ const {randomUUID,createHash}=require('node:crypto'),{chromium}=require(process.
  const archive=await command('export');assert.equal(archive.schema,2);const fontKey=createHash('sha256').update(html).digest('hex');
  assert.equal(archive.project.package.files['a.html'],fontKey);assert.equal(archive.versions[0].snapshot.package.files['a.html'],fontKey);
  const restored=await api('project',{action:'import',archive},peer);const item=await api('items?id='+restored.id,undefined,peer);
- const loaded=await b.newPage();await loaded.goto(peer+restored.path);await loaded.locator('.navscreen[data-id="one"]').click();await loaded.locator('.card[data-id="one"] .run-inline').click();
+ const loaded=await b.newPage({locale:'ru-RU'});await loaded.goto(peer+restored.path);await loaded.locator('.navscreen[data-id="one"]').click();await loaded.locator('.card[data-id="one"] .run-inline').click();
  const restoredFrame=loaded.frameLocator('.card[data-id="one"] iframe.live-frame');
  assert.equal(await restoredFrame.getByRole('button',{name:'Готово'}).evaluate(n=>getComputedStyle(n).color),'rgb(255, 0, 0)');
  assert.ok(await restoredFrame.locator('body').evaluate(n=>{try{void n.ownerDocument.defaultView.parent.document.title;return false;}catch{return true;}}));

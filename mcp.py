@@ -31,6 +31,7 @@ TOOLS=library_mcp.specs(spec)+[
 ]
 def sha(text):return hashlib.sha256(text.encode()).hexdigest()
 def tool(name,args):
+    if str(args.get("board_id","")).startswith("shared-"):raise ValueError("Используйте доступ на срок задания.")
     spec_=next((t for t in TOOLS if t['name']==name),None)
     if not spec_:raise ValueError('Unknown tool')
     schema=spec_['inputSchema']
@@ -144,4 +145,3 @@ if __name__=='__main__':
             if response:print(json.dumps(response,ensure_ascii=False),flush=True)
         except (ValueError,TypeError,AttributeError):
             print(json.dumps({'jsonrpc':'2.0','id':None,'error':{'code':-32700,'message':'Invalid JSON-RPC request'}}),flush=True)
-

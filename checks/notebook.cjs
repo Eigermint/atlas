@@ -39,7 +39,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
     const engine=process.env.ATLAS_ENGINE||'chromium';
     browser=await engines[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
     for(const offline of [false,true]){
-      const ctx=await browser.newContext(),a=await ctx.newPage();const url=offline?pathToFileURL(path.join(web,'examples/live.html')).href:origin+'/examples/live.html';
+      const ctx=await browser.newContext({locale:'ru-RU'}),a=await ctx.newPage();const url=offline?pathToFileURL(path.join(web,'examples/live.html')).href:origin+'/examples/live.html';
       await a.goto(url);await play(a);const text='Встреча в среду 📘';
       await field(a).fill(text);await card(a).frameLocator('iframe').getByText('Сохранено',{exact:true}).waitFor();
       const b=await ctx.newPage();await b.goto(url);await value(b,text);await play(b);await value(b,text);
@@ -60,7 +60,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
         const old=await ctx.newPage();await old.goto(origin+'/artifacts/legacy.html');await play(old);await value(old,'');
         await field(old).fill('Другой холст');await card(old).frameLocator('iframe').getByText('Сохранено',{exact:true}).waitFor();
         await old.reload();await play(old);await value(old,'Другой холст');await old.close();await value(reopen,'Сохранено после выхода');
-        const peer=await browser.newPage();await peer.goto(url);await play(peer);await value(peer,'Сохранено после выхода');
+        const peer=await browser.newPage({locale:'ru-RU'});await peer.goto(url);await play(peer);await value(peer,'Сохранено после выхода');
         // Keep this client on its previous revision to reproduce overlapping edits deterministically.
         await peer.route('**/api/notes?**',route=>route.request().method()==='GET'?route.fulfill({json:{unchanged:true}}):route.continue());
         await field(reopen).fill('Версия автора');await card(reopen).frameLocator('iframe').getByText('Сохранено',{exact:true}).waitFor();
@@ -69,7 +69,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
         await field(reopen).fill('Ещё одна правка');await card(reopen).frameLocator('iframe').getByText('Сохранено',{exact:true}).waitFor();
         await field(peer).fill('Отдельное окно и профиль');await clickInside(peer,other.getByRole('button',{name:'Оставить мой текст'}));
         await peer.unroute('**/api/notes?**');await value(reopen,'Отдельное окно и профиль');await peer.close();
-        await ctx.close();await stop();await start();const restored=await browser.newPage();
+        await ctx.close();await stop();await start();const restored=await browser.newPage({locale:'ru-RU'});
         await restored.goto(origin+'/examples/live.html');await play(restored);await value(restored,'Отдельное окно и профиль');await restored.close();
       }else await ctx.close();
       console.log('PASS '+engine+' '+(offline?'file':'desktop host')+': two tabs both directions, reopening, preview, empty text, independent variant');

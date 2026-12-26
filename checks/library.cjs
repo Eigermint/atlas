@@ -4,7 +4,7 @@ const {pathToFileURL}=require('node:url');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  try {
- const page=await browser.newPage({viewport:{width:1440,height:910}});page.setDefaultTimeout(5000);
+ const page=await browser.newPage({locale:'ru-RU',viewport:{width:1440,height:910}});page.setDefaultTimeout(5000);
  const errors=[],network=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))network.push(r.url());});
  const home=pathToFileURL(path.resolve(process.argv[2]||path.join(__dirname,'../library.html'))).href;
  await page.goto(home);

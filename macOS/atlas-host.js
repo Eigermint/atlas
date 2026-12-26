@@ -101,7 +101,21 @@ window.atlasHost=(()=>{
       await saveQueue;
       const before=JSON.stringify(primary),r=await api(route('layouts',key)+'&since='+(layoutReads.get(key)||0));
       if(r.unchanged || key!==localKey+':view:'+data.key || JSON.stringify(primary)!==before)return;
+      if(dragging)return;
       layoutReads.set(key,r.rev);
+      if(currentCatalogKey().startsWith('shared-')){
+        const next=r.value?.positions||{};
+        const old=layouts.get(key);
+        if(old && JSON.stringify(old.positions||{})!==JSON.stringify(next)){
+          old.positions=structuredClone(next);
+          view=Object.fromEntries(Object.entries(next).filter(([,p])=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)));
+          for(const [id,p] of Object.entries(view)){
+            const card=records.get(id);
+            if(card){card.x=p.x;card.y=p.y;place(card);}
+          }
+          schedule();
+        }
+      }
       const incoming=r.value?.primary||{};
       if(JSON.stringify(primary)!==JSON.stringify(incoming)){
         primary=Object.assign(Object.create(null),incoming);
@@ -117,7 +131,7 @@ window.atlasHost=(()=>{
     for(const f of list)if(/\.html?$/i.test(f.name)){
       if(Object.hasOwn(files,f.name))throw Error('Повторяющееся имя файла: '+f.name);files[f.name]=await f.text();
     }
-    await api('workspace/import',{files});await readWorkspace();
+    await api('workspace/import',{files,page:window.atlasCanvas?.selection().page});await readWorkspace(false,true);
   }
-  return {api,remember:v=>api('recent',v),entry,get,put,getLayout,saveLayout,workspace,readWorkspace,importWorkspace,syncBoard,createVariant};
+  return {api,remember:v=>api('recent',v),entry,get,put,getLayout,saveLayout,workspace,readWorkspace,importWorkspace,syncBoard,sharedChoices,createVariant};
 })();

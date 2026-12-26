@@ -6,7 +6,7 @@ const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
  const browser=await pw[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
  try{
  for(const reduced of [false,true]){
-   const ctx=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:reduced?'reduce':'no-preference'});
+   const ctx=await browser.newContext({locale:'ru-RU',viewport:{width:1280,height:800},reducedMotion:reduced?'reduce':'no-preference'});
    const page=await ctx.newPage();page.setDefaultTimeout(7500);const errors=[],popups=[];
    page.on('pageerror',e=>errors.push(e.message));page.on('popup',p=>popups.push(p.url()));
    await ctx.addInitScript(()=>{window.addEventListener('pagereveal',e=>{window.crossDocumentMotion=!!e.viewTransition;});});

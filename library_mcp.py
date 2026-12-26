@@ -35,6 +35,7 @@ def specs(spec):
 
 
 def info(db, bid):
+    if bid.startswith("shared-"):return None
     row = db.execute("""SELECT i.rev,coalesce(m.rev,0),m.body,
         json_extract(cast(i.body as text),'$.title'),json_extract(cast(i.body as text),'$.count')
         FROM records i LEFT JOIN records m ON m.space='library-meta' AND i.k=m.k

@@ -6,7 +6,7 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
 (async () => {
   const browser = await browserType.launch({executablePath:process.env.ATLAS_EXECUTABLE});
   try {
-    const page = await browser.newPage({viewport:{width:1440,height:940},colorScheme:'light'});
+    const page = await browser.newPage({locale:'ru-RU',viewport:{width:1440,height:940},colorScheme:'light'});
     page.setDefaultTimeout(7500);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));

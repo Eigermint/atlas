@@ -9,11 +9,17 @@ from urllib.parse import urlsplit, parse_qs, unquote
 def digest(html):
     return hashlib.sha256(html.encode()).hexdigest()
 
+def storage_space(space,key):
+    # Older personal-library clients only know 'items' and must never mutate peer data.
+    return 'team-items' if space=='items' and key.startswith('shared-') else space
+
 def record(db,space,key):
+    space=storage_space(space,key)
     row=db.execute('SELECT body FROM records WHERE space=? AND k=?',(space,key)).fetchone()
     return json.loads(row[0]) if row else None
 
 def write(db,space,key,value):
+    space=storage_space(space,key)
     db.execute('INSERT INTO records(space,k,rev,body) VALUES(?,?,1,?) ON CONFLICT(space,k) DO UPDATE SET rev=rev+1,body=excluded.body',
                (space,key,json.dumps(value,ensure_ascii=False).encode()))
 
@@ -164,4 +170,3 @@ def run(db,root,board,path,args):
             if board.startswith('board:'):
                 write(db,'items',board,{'id':board,'kind':'board','title':pkg.get('name',board),'package':pkg,'count':len(pkg['screens']),'time':int(time.time()*1000)})
     return res
-

@@ -114,6 +114,50 @@ async function gestures(page, reduced) {
   assert.ok(Math.abs(interrupted.dx + 8) < .05 && Math.abs(interrupted.dy - 10) < .05 && Math.abs(interrupted.dk) < .0001, JSON.stringify(interrupted));
 }
 
+async function scrollOwnership(page) {
+  const estimate = page.locator('.card[data-id="estimate"]'), stage = page.locator('#stage');
+  await page.getByRole('button', { name: 'Смета', exact: true }).click();
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map(a => a.finished)));
+  const view = () => stage.evaluate(n => n.querySelector('#world').style.transform);
+  const zoom = () => page.locator('#zoom').innerText();
+  const changed = old => page.waitForFunction(old => document.querySelector('#world').style.transform !== old, old);
+  const moveOver = async locator => {
+    const r = await locator.boundingBox();
+    await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  };
+  const initial = await view(), scale = await zoom();
+  await moveOver(estimate.locator('.shield'));
+  await page.mouse.wheel(27, 38);
+  await changed(initial);
+  assert.equal(await zoom(), scale);
+  await estimate.locator('.run-inline').click();
+  const field = estimate.frameLocator('.live-frame').getByLabel('Количество');
+  await field.fill('3');
+  const body = estimate.frameLocator('.live-frame').locator('body');
+  await body.evaluate(n => n.style.minHeight = '300vh');
+  const fixed = await view();
+  await moveOver(estimate.locator('.live-frame'));
+  await page.mouse.wheel(0, 120);
+  const content = await (await body.elementHandle()).ownerFrame();
+  await content.waitForFunction(() => window.scrollY > 0);
+  assert.equal(await view(), fixed, 'Живой экран прокрутился без сдвига доски');
+  await field.press('Escape');
+  await estimate.locator('.run-inline').waitFor();
+  await moveOver(estimate.locator('.shield'));
+  await page.mouse.wheel(-27, -38);
+  await changed(fixed);
+  assert.equal(await zoom(), scale);
+  assert.equal(await field.inputValue(), '3');
+  await page.locator('.menu summary').click();
+  await page.getByRole('checkbox', { name: 'Масштабировать колесом' }).check();
+  await page.locator('.menu summary').click();
+  await moveOver(estimate.locator('.shield'));
+  await page.mouse.wheel(0, -80);
+  await page.waitForFunction(old => document.querySelector('#zoom').textContent !== old, scale);
+  assert.equal(await field.inputValue(), '3');
+  console.log('PASS', 'прокрутка прототипа, Esc, продолжение сеанса и режим колеса');
+}
+
 (async () => {
   const engine = process.env.ATLAS_ENGINE || 'chromium';
   const root = path.resolve(process.argv[2]?.startsWith('--') ? path.join(__dirname, '..') : process.argv[2] || path.join(__dirname, '..'));
@@ -125,7 +169,7 @@ async function gestures(page, reduced) {
     for (const count of [3, 32, 100]) {
       const url = await fixture(root, temp, count);
       for (const reduced of [false, true]) {
-        const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: reduced ? 'reduce' : 'no-preference' });
+        const page = await browser.newPage({locale:'ru-RU', viewport: { width: 1280, height: 800 }, reducedMotion: reduced ? 'reduce' : 'no-preference' });
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         await page.goto(url);
@@ -140,6 +184,7 @@ async function gestures(page, reduced) {
           assert.equal(metrics.zoomRatio, 1);
           assert.ok(Math.abs(metrics.dx + 144) < .05 && Math.abs(metrics.dy + 90) < .05);
           await gestures(page, reduced);
+          if (count === 3 && !reduced) await scrollOwnership(page);
         }
         assert.deepEqual(errors, []);
         await page.close();

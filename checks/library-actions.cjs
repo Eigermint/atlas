@@ -11,7 +11,7 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
   const [line]=await once(server.stdout,'data'),origin=line.toString().trim();
   browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
   for(const remote of [false,true]){
-   const ctx=await browser.newContext(), p=await ctx.newPage(), ctx2=remote?await browser.newContext():ctx;
+   const ctx=await browser.newContext({locale:'ru-RU'}), p=await ctx.newPage(), ctx2=remote?await browser.newContext({locale:'ru-RU'}):ctx;
    const peer=await ctx2.newPage(),home=remote?origin+'/library.html':pathToFileURL(path.join(web,'library.html')).href;
    const errors=[];for(const tab of [p,peer]){tab.setDefaultTimeout(5000);tab.on('pageerror',err=>errors.push(err.message));}
    await p.goto(home);await p.locator('.libcard').first().waitFor();

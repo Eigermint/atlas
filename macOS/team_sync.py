@@ -1,0 +1,432 @@
+"""Device pairing, persisted delivery, WebSocket notifications and resumption."""
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import direct
+import projects
+import transport
+import variants
+from team_changes import snapshot, receive_edit
+from team_store import (PREFIX, board_id, board_url, check_event, feed, install_snapshot,
+                        local, may_edit, now, packed, public_snapshot, require, room,
+                        save_local, store_event, text, uid)
+
+LIVE = ('active','confirming','pending','inviting','invited','receiving')
+
+
+class Sync:
+    def __init__(self, team):
+        self.team=team
+        self.store=team.store
+        self.vault=self.store.vault
+        self.direct=None
+        self.threads={}
+        self.lock=threading.Lock()
+        self.status={}
+        self.presence={}
+        self.outgoing={}
+        self.clients={}
+
+    def start(self):
+        with self.store.db(False) as db:
+            boards=[bid for bid,state in db.execute('SELECT board,state FROM team_rooms') if state in LIVE]
+        for board in boards:self.wake(board)
+
+    def close(self):
+        self.store.stopping.set()
+        self.store.notify()
+        if self.direct:self.direct.stop()
+
+    def wake(self,board):
+        with self.lock:
+            old=self.threads.get(board)
+            if not old or not old.is_alive():
+                run=threading.Thread(target=self.worker,args=(board,),daemon=True)
+                self.threads[board]=run
+                run.start()
+
+    def client(self,url,pin=None,create=False):
+        with self.store.db(create) as db:
+            row=db.execute('SELECT * FROM team_servers WHERE url=?',(url,)).fetchone()
+            if row:
+                if pin is not None:require(pin==row['pin'],'У службы другой сертификат.')
+                token=self.vault.open(row['token'])
+                pin=row['pin']
+            else:
+                require(create,'Сначала подключите сервер.')
+                token=secrets.token_hex(32)
+                client=transport.Relay(url,token,pin or '')
+                require(url==client.url,'Используйте точный адрес без пути.')
+                self.vault.seed(db)
+                db.execute('INSERT INTO team_servers VALUES(?,?,?,0)',(url,pin or '',self.vault.seal(token)))
+            client=self.clients.get((url,pin))
+            if not client:
+                client=transport.Relay(url,token,pin or '')
+                self.clients[(url,pin)]=client
+            return client
+
+    def pair(self,url,code,pin=''):
+        url=transport.Relay(text(url,512).rstrip('/'),secrets.token_hex(32),pin).url
+        client=self.client(url,pin,True)
+        with self.store.db() as db:identity=transport.device(self.vault.seed(db))
+        client.call('pair',code=text(code,64),device=identity)
+        with self.store.db() as db:
+            db.execute('UPDATE team_servers SET owner=1 WHERE url=?',(url,))
+        self.store.notify()
+        return {'ok':True,'url':url}
+
+    def run_direct(self,args):
+        require(not self.direct,'Прямой обмен уже работает.')
+        binary=os.environ.get('ATLAS_RELAY_BINARY')
+        require(binary,'Установите комплект Атласа с модулем прямой связи.')
+        host=text(args['host'],96)
+        if os.environ.get('ATLAS_TESTING')=='1':
+            require(host=='127.0.0.1','В тестовом профиле разрешена только локальная связь.')
+        proc=direct.Direct(self.store.path.parent/'Direct',Path(binary),host,args.get('port',0))
+        result=proc.start()
+        try:
+            url=result['url']
+            with self.store.db(False) as db:
+                saved=db.execute('SELECT owner FROM team_servers WHERE url=?',(url,)).fetchone()
+            if saved and saved[0]:
+                self.client(url,result['pin']).call('me')
+            else:self.pair(url,proc.pair(),result['pin'])
+            self.direct=proc
+            with self.store.db() as db:
+                save_local(db,'direct',dict(host=host,port=urlsplit(url).port,url=url))
+            self.start()
+            return result
+        except Exception:
+            proc.stop()
+            raise
+
+    def server_check(self,url):
+        before=time.monotonic()
+        client=self.client(text(url,512).rstrip('/'))
+        response=client.call('me')
+        with self.store.db(False) as db:
+            require(response['device']==transport.device(self.vault.seed(db)),'Другое устройство.')
+        return {'ms':round((time.monotonic()-before)*1000),'ok':True}
+
+    def share(self,args):
+        original=board_id(args)
+        role=args.get('role','editor')
+        require(role in transport.ROLES,'Выберите роль участника.')
+        server=text(args['server'],512)
+        with self.store.db(False) as db:
+            auth=db.execute('SELECT * FROM team_servers WHERE url=? AND owner=1',(server,)).fetchone()
+            require(auth,'Сначала привяжите сервер командой make pair.')
+            may_edit(db,original)
+            info=room(db,original)
+            if info:
+                require(info['role']=='owner' and info['server']==server and info['state'] in ('inviting','invited'),
+                        'Только владелец может обновить ещё не принятое приглашение.')
+        client=self.client(server)
+        project=info['project'] if info else uid()
+        board=PREFIX+project
+        invite=uid()
+        client.call('create',project=project)
+        with self.store.db() as db:
+            identity=transport.device(self.vault.seed(db))
+            if not info:
+                snap=snapshot(db,self.team.root,original,args.get('path',''))
+                notes=args.get('include_notes') is True
+                comments=args.get('include_comments') is True
+                history=args.get('include_history') is True
+                filtered=public_snapshot(snap,notes,comments)
+                install_snapshot(db,board,filtered)
+                save_local(db,'source:'+board,original)
+                if history:
+                    for item in projects.versions(db,original):
+                        prev=projects.version(db,original,item['id'])
+                        clean=public_snapshot(prev,notes,comments)
+                        db.execute('INSERT INTO project_versions VALUES(?,?,?,?,?,?)',
+                                   (board,item['id'],item['title'],item['kind'],item['created'],packed(clean)))
+                db.execute("""INSERT INTO team_rooms(board,project,server,owner,role,state,share_notes,
+                              share_comments,share_history) VALUES(?,?,?,?,'owner','inviting',?,?,?)""",
+                           (board,project,server,identity,notes,comments,history))
+            db.execute("UPDATE team_rooms SET invite=?,peer_role=?,pending='',state='inviting' WHERE board=?",
+                       (self.vault.seal(invite),role,board))
+        client.call('invite',project=project,invite=invite,role=role)
+        with self.store.db() as db:
+            db.execute("UPDATE team_rooms SET state='invited' WHERE board=?",(board,))
+        self.wake(board)
+        self.store.notify()
+        return {'link':transport.invite_link(server,project,invite,identity,role,auth['pin']),
+                'board':board,'path':board_url(board)}
+
+    def join(self,raw):
+        data=transport.parse_invite(raw)
+        project=data['project']
+        board=PREFIX+project
+        client=self.client(data['url'],data['pin'],True)
+        with self.store.db() as db:
+            identity=transport.device(self.vault.seed(db))
+            require(identity!=data['owner'],'Ссылка предназначена для другого Mac.')
+            existing=room(db,board)
+            require(not existing or existing['state'] in ('denied','pending'),'Вы уже подключались к этому проекту.')
+        result=client.call('join',project=project,invite=data['invite'],device=identity)
+        require(result['owner']==data['owner'] and result['role']==data['role'],'Состав приглашения не совпадает.')
+        with self.store.db() as db:
+            db.execute("""INSERT OR REPLACE INTO team_rooms(board,project,server,owner,peer,role,
+                       peer_role,invite,state) VALUES(?,?,?,?,?,?,'owner',?,'pending')""",
+                       (board,project,data['url'],data['owner'],data['owner'],data['role'],self.vault.seal(data['invite'])))
+        self.wake(board)
+        self.store.notify()
+        return dict(board=board,words=transport.words(project,data['invite'],data['owner'],identity))
+
+    def control(self,action,args):
+        board=board_id(args)
+        with self.store.db() as db:
+            info=room(db,board)
+            require(info and info['role']=='owner','Нужны права владельца.')
+            params={'project':info['project']}
+            if action=='accept':
+                peer=info['pending']
+                require(peer and info['state'] in ('invited','confirming') and peer==args['device'],
+                        'Заявка на доступ изменилась.')
+                require(transport.words(info['project'],self.vault.open(info['invite']),info['owner'],peer)==args['words'],
+                        'Слова не совпали. Отклоните приглашение.')
+                params['device']=peer
+                # Preflight the snapshot before granting any access.
+                self.initial(db,info)
+                db.execute("UPDATE team_rooms SET state='confirming' WHERE board=?",(board,))
+            elif action=='revoke':
+                require(info['state']=='active' and info['peer'],'Участник не подключён.')
+                params['device']=info['peer']
+            elif action=='reject':
+                require(info['state'] in ('inviting','invited','confirming'),'Приглашение уже закрыто.')
+            else:raise ValueError('Неизвестная команда.')
+        client=self.client(info['server'])
+        client.call(action,**params)
+        if action=='accept':
+            self.status_for(board,client,client.call('status',project=info['project']))
+        elif action=='reject':
+            with self.store.db() as db:
+                db.execute("UPDATE team_rooms SET state='inviting',invite=NULL,pending='' WHERE board=?",(board,))
+        else:self.deactivate(board,'revoked')
+        self.store.notify()
+        return {'ok':True}
+
+    def initial(self,db,info):
+        board=info['board']
+        snap=public_snapshot(snapshot(db,self.team.root,board),info['share_notes'],True)
+        history=[]
+        for v in projects.versions(db,board):
+            if info['share_history'] or v['kind']=='anchor':
+                version=projects.version(db,board,v['id'])
+                history.append(dict(v,snapshot=public_snapshot(version,info['share_notes'],True)))
+        payload=dict(kind='snapshot',snapshot=snap,history=history,feed=feed(db,board),
+                     name=local(db,'profile',{}).get('name','Этот Mac'),notes=bool(info['share_notes']),
+                     rules=local(db,'rules:'+board,{}))
+        require(len(packed(payload))<=transport.MAX_EVENT,'Проект больше 64 МиБ. Выберите меньше версий.')
+        return payload
+
+    def deactivate(self,board,state):
+        with self.store.db() as db:
+            db.execute("UPDATE team_rooms SET state=?,invite=NULL,pending='' WHERE board=?",(state,board))
+            db.execute('DELETE FROM team_parts WHERE board=?',(board,))
+            save_local(db,'remote-models:'+board,[])
+        self.presence.pop(board,None)
+        self.outgoing.pop(board,None)
+        self.store.notify()
+
+    def status_for(self,board,client,r):
+        with self.store.db() as db:
+            info=room(db,board)
+            if not info or info['state'] not in LIVE:return False
+            require(info['owner']==r['owner'],'Владелец проекта сменился.')
+            if r['role']=='pending':
+                require(info['state']=='pending','Права изменились.')
+                return False
+            require(info['role']==r['role'],'Права проекта изменились.')
+            if r['epoch']!=info['epoch'] or info['cursor']>r['latest']:
+                db.execute("UPDATE team_rooms SET state='revoked' WHERE board=?",(board,))
+                self.store.notify()
+                return False
+            if info['role']=='owner':
+                if r['member'] and info['state']=='confirming':
+                    require(r['member']==info['pending'] and info['peer_role']==r['member_role'],'Подтвердите новый Mac.')
+                    db.execute("""UPDATE team_rooms SET state='active',peer=?,pending='',invite=NULL
+                                  WHERE board=?""",(r['member'],board))
+                    self.store.queue(db,board,self.initial(db,info))
+                    self.store.notify()
+                    return True
+                if info['state'] in ('inviting','invited','confirming'):
+                    require(not r['member'],'Неизвестный участник.')
+                    if r['pending']!=info['pending']:
+                        db.execute('UPDATE team_rooms SET pending=? WHERE board=?',(r['pending'],board))
+                        self.store.notify()
+                    return False
+                require(r['member']==info['peer'],'Участник изменился.')
+            elif info['state']=='pending':
+                require(r['member']==self.store.actor(db,board),'Этот Mac не принят в проект.')
+                db.execute("""UPDATE team_rooms SET state='receiving',cursor=?,invite=NULL WHERE board=?""",
+                           (r['start'],board))
+                self.store.notify()
+            return True
+
+    def install(self,db,info,event):
+        board=info['board']
+        require(info['state']=='receiving' and info['peer']==info['owner'],'Повторная инициализация недопустима.')
+        snap=event['snapshot']
+        install_snapshot(db,board,snap)
+        for h in event.get('history',[]):
+            projects.checked_snapshot(h['snapshot'])
+            db.execute('INSERT INTO project_versions VALUES(?,?,?,?,?,?)',
+                       (board,text(h['id'],128),text(h['title'],512),text(h['kind'],80),text(h['created'],80),packed(h['snapshot'])))
+        for item in event.get('feed',[]):
+            check_event(item)
+            require(item['actor']==info['owner'],'Чужое сообщение в исходной копии.')
+            store_event(db,board,item)
+        save_local(db,'rules:'+board,self.team.rules(event.get('rules',{})))
+        db.execute("""UPDATE team_rooms SET state='active',peer_name=?,share_notes=? WHERE board=?""",
+                   (text(event['name'],80),event.get('notes') is True,board))
+
+    def receive(self,db,info,packet):
+        board=info['board']
+        n=packet['seq']
+        require(type(n) is int and n>0,'Неверный порядковый номер.')
+        if n<=info['cursor']:return
+        require(n==info['cursor']+1,'Пропущена операция. Нужна повторная синхронизация.')
+        if packet['device']==info['peer']:
+            part=transport.unpack(self.vault.seed(db),info['peer'],info['project'],info['epoch'],packet)
+            op=packet['op']
+            if db.execute('INSERT OR IGNORE INTO team_seen VALUES(?,?)',(board,op)).rowcount:
+                db.execute('INSERT INTO team_parts VALUES(?,?,?,?,?)',
+                           (board,part['group'],part['index'],part['count'],part['data']))
+                parts=db.execute('SELECT * FROM team_parts WHERE board=? AND group_id=?',(board,part['group'])).fetchall()
+                if len(parts)==part['count']:
+                    obj=transport.combine([dict(index=i['idx'],group=i['group_id'],count=i['count'],data=i['data']) for i in parts])
+                    if obj['kind']=='snapshot':self.install(db,info,obj)
+                    else:
+                        require(info['state']=='active' and info['peer_role']!='viewer','Нет прав на изменения.')
+                        if not receive_edit(db,self.team.root,board,info['peer'],obj):
+                            self.team.remote(db,info,obj)
+                    db.execute('DELETE FROM team_parts WHERE board=? AND group_id=?',(board,part['group']))
+        else:
+            require(packet['device']==self.store.actor(db,board),'Пакет от неизвестного отправителя.')
+        db.execute('UPDATE team_rooms SET cursor=? WHERE board=?',(n,board))
+
+    def replay(self,db,info,packet):
+        try:
+            db.execute('SAVEPOINT receive_packet')
+            self.receive(db,info,packet)
+        except (ValueError,TypeError,KeyError,AttributeError,IndexError,sqlite3.IntegrityError):
+            db.execute('ROLLBACK TO receive_packet')
+            if info['state']!='active' or packet.get('seq')!=info['cursor']+1:
+                raise
+            # Keep the original envelope for investigation. A bad edit must not block later messages.
+            db.execute('INSERT INTO team_rejected(board,seq,body) VALUES(?,?,?)',
+                       (info['board'],packet['seq'],packed(packet)))
+            db.execute('UPDATE team_rooms SET cursor=? WHERE board=?',(packet['seq'],info['board']))
+            store_event(db,info['board'],dict(kind='rejected',actor=info['peer'],name='Атлас',
+                        id=uid(),at=now(),text='Изменение не применено. Сохранены исходный пакет и локальная версия.'))
+        finally:
+            db.execute('RELEASE receive_packet')
+
+    def deliver(self,board,client,project):
+        changed=False
+        for _ in range(32):
+            with self.store.db(False) as db:
+                info=room(db,board)
+                packet=db.execute('SELECT op,data FROM team_outbox WHERE board=? ORDER BY seq LIMIT 1',(board,)).fetchone()
+            if not packet or not info or info['state']!='active':break
+            client.call('push',project=project,op=packet[0],epoch=info['epoch'],body=packet[1])
+            with self.store.db() as db:
+                db.execute('DELETE FROM team_outbox WHERE board=? AND op=?',(board,packet[0]))
+            changed=True
+        if changed:self.store.notify()
+
+    def pull(self,board,client,project):
+        while not self.store.stopping.is_set():
+            with self.store.db(False) as db:
+                info=room(db,board)
+                if not info or info['state'] not in ('active','receiving'):return
+            response=client.call('pull',project=project,after=info['cursor'])
+            if not response['events']:return
+            with self.store.db() as db:
+                for packet in response['events']:self.replay(db,room(db,board),packet)
+            self.store.notify()
+            if response['events'][-1]['seq']>=response['latest']:return
+
+    def connected(self,board,client,project):
+        # Subscribe before pulling, so no change can fall into the gap.
+        with client.stream(project) as stream:
+            self.pull(board,client,project)
+            self.set_status(board,'online','')
+            updated=0
+            next_check=time.monotonic()+12
+            with self.store.db(False) as db:
+                current=room(db,board)
+                seed=self.vault.seed(db)
+            while not self.store.stopping.is_set():
+                if self.store.serial!=updated:
+                    updated=self.store.serial
+                    self.deliver(board,client,project)
+                payload=self.outgoing.pop(board,None)
+                if payload:
+                    body=transport.pack_presence(seed,current['peer'],project,current['epoch'],payload)
+                    client.call('presence',project=project,epoch=current['epoch'],body=body)
+                try:notification=json.loads(stream.recv(timeout=0.07))
+                except TimeoutError:notification={}
+                kind=notification.get('type')
+                if kind=='presence':
+                    if notification.get('device')==current['peer']:
+                        obj=transport.unpack_presence(seed,current['peer'],project,current['epoch'],notification['body'])
+                        self.presence[board]=(time.monotonic(),obj)
+                        self.store.notify()
+                elif kind=='event':
+                    with self.store.db() as db:
+                        info=room(db,board)
+                        if info['state'] not in ('active','receiving'):return
+                        if notification.get('seq')==info['cursor']+1:
+                            self.replay(db,info,notification)
+                            self.store.notify()
+                        elif notification.get('seq',0)>info['cursor']+1:next_check=0
+                if kind=='changed' or next_check<=time.monotonic():
+                    if not self.status_for(board,client,client.call('status',project=project)):return
+                    self.pull(board,client,project)
+                    next_check=time.monotonic()+12
+
+    def set_status(self,board,mode,message):
+        value=(mode,message)
+        if self.status.get(board)!=value:
+            self.status[board]=value
+            self.store.notify()
+
+    def worker(self,board):
+        wait=.2
+        while not self.store.stopping.is_set():
+            info=None
+            try:
+                with self.store.db(False) as db:
+                    info=room(db,board)
+                    if not info or info['state'] not in LIVE:return
+                if info['state']=='inviting':
+                    if self.store.stopping.wait(.5):return
+                    continue
+                client=self.client(info['server'])
+                project=info['project']
+                ready=self.status_for(board,client,client.call('status',project=project))
+                if not ready:
+                    self.set_status(board,'waiting','')
+                    if self.store.stopping.wait(.75):return
+                    continue
+                wait=.2
+                self.connected(board,client,project)
+            except transport.RelayError as exc:
+                if exc.status in (401,403) and info and info['state']!='confirming':
+                    self.deactivate(board,'denied' if info['state']=='pending' else 'revoked')
+                    return
+                self.set_status(board,'offline',str(exc))
+            except (ValueError,TypeError,KeyError,AttributeError,sqlite3.Error,OSError,IndexError) as exc:
+                self.set_status(board,'error',str(exc) if isinstance(exc,ValueError) else 'Не удалось применить изменение. Копия сохранена.')
+            if self.store.stopping.wait(wait):return
+            wait=min(10,wait*1.7)

@@ -5,7 +5,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 (async()=>{
  const [origin,peerOrigin,stateDir,out]=process.argv.slice(2),root=path.resolve(__dirname,'..'),engine=process.env.ATLAS_ENGINE||'chromium',tag=engine;
  const browser=await engines[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
- const title='Кабинет '+tag+' '+Date.now(),ctx=await browser.newContext({viewport:{width:1420,height:850}}),p=await ctx.newPage(),errors=[];
+ const title='Кабинет '+tag+' '+Date.now(),ctx=await browser.newContext({locale:'ru-RU',viewport:{width:1420,height:850}}),p=await ctx.newPage(),errors=[];
  p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(e.message));
  const btn=(name,scope=p)=>scope.getByRole('button',{name,exact:true});
  const shot=name=>p.screenshot({path:path.join(out,tag+'-'+name+'.png')});

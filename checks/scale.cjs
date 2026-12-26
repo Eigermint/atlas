@@ -22,7 +22,7 @@ function fixture(){
  for(const s of pkg.screens.filter((_,i)=>i%20===0))await api(origin,'review',{action:'comment',id,title:pkg.name,path:'/index.html?item='+id,screen_id:s.id,screen_title:s.title,file:s.file,selector:'h1',label:s.title,sha256:createHash('sha256').update(pkg.files[s.file]).digest('hex'),x:.2,y:.2,text:'Уточнить заголовок'});
  const browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  const runs=[];try{
- const ctx=await browser.newContext({viewport:{width:1280,height:800}});
+ const ctx=await browser.newContext({locale:'ru-RU',viewport:{width:1280,height:800}});
  for(let i=0;i<3;i++){
  const p=await ctx.newPage(),paint=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  let t=performance.now();await p.goto(url);await p.waitForFunction(()=>document.querySelectorAll('.card').length===100);await paint();const open=performance.now()-t;

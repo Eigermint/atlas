@@ -3,7 +3,6 @@
   const qs=new URLSearchParams(location.search);
   const localItem=qs.get('item');
   let disk=Array.isArray(globalThis.atlasDiskCatalog)?globalThis.atlasDiskCatalog:[];
-  const timeFormatter=new Intl.DateTimeFormat('ru',{day:'numeric',month:'short',year:'numeric'});
   const plural=new Intl.PluralRules('ru');
   function qty(n,words){return n+' '+words[{one:0,few:1}[plural.select(n)]??2];}
   const boardWords=['холст','холста','холстов'],screenWords=['экран','экрана','экранов'],artWords=['артефакт','артефакта','артефактов'];
@@ -57,7 +56,7 @@
         document.body.classList.add('artifact-view');document.title=title+' · Атлас';
         byId('projectname').textContent=title;
         homeLink.prepend(toolIcon('arrow-left'));
-        const viewer=el('main','artifact-content'),frame=el('iframe','live-frame');
+        const viewer=el('main','artifact-content'),frame=rawNode('iframe','live-frame');
         frame.title=title;frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';
         screen.live=frame;frame.srcdoc=source(screen,true,pkg);
         viewer.append(frame);stage.closest('main').replaceWith(viewer);mountAnnotations(screen);enterScene();
@@ -89,6 +88,7 @@
   }
   const recentLink=el('a','libworkspace');recentLink.hidden=true;
   async function recentBoard(){
+    recentLink.removeAttribute('data-example');
     let last;
     try{last=window.atlasHost?await window.atlasHost.api('recent'):JSON.parse(localStorage.getItem('atlas-recent-board'));}catch{}
     if(window.atlasHost && last?.id==='board:atlas-desktop-workspace'){
@@ -97,7 +97,7 @@
     const row=last?.id && rows.find(r=>(r.id===last.id||r.metaId===last.id)&&!r.trashed);
     const example=rows.find(r=>r.id==='disk:examples/live.html'&&!r.trashed);
     recentLink.hidden=!row&&!example;
-    if(!row && example){recentLink.href=href(example);recentLink.textContent='Попробовать пример · '+example.title;}
+    if(!row && example){recentLink.href=href(example);recentLink.setAttribute('data-example','');recentLink.textContent='Попробовать пример · '+example.title;}
     if(row){recentLink.href=href(row);recentLink.textContent='Продолжить · '+row.title;}
     return row;
   }
@@ -140,7 +140,7 @@
     for(const s of visible){
       const ow=Math.min(8192,Math.max(100,+s.width||(row.kind==='artifact'?600:1920))),oh=Math.min(8192,Math.max(100,+s.height||(row.kind==='artifact'?380:1080)));
       const sheet=el('div','libsheet');
-      const frame=el('iframe');frame.setAttribute('sandbox','');frame.tabIndex=-1;frame.setAttribute('aria-hidden','true');frame.title=s.title||row.title;
+      const frame=rawNode('iframe');frame.setAttribute('sandbox','');frame.tabIndex=-1;frame.setAttribute('aria-hidden','true');frame.title=s.title||row.title;
       frame.style.width=ow+'px';frame.style.height=oh+'px';
       frame.srcdoc=source(s,false,p);sheet.append(frame);cover.append(sheet);
     }
@@ -196,7 +196,9 @@
         const entry=el('article','libentry'),card=el(row.trashed?'div':'a','libcard');entry.dataset.key=row.id;card.dataset.kind=row.kind;
         if(!row.trashed){card.href=href(row);card.setAttribute('aria-label','Открыть '+row.title);}
         const cover=el('div','libcover');cover.setAttribute('aria-hidden','true');cover.inert=true;cover._row=row;
-        const meta=el('div','libmeta');meta.append(el('strong','',row.title),el('small','',(row.kind==='artifact'?'HTML':qty(row.count,screenWords))+' · '+timeFormatter.format(row.time)));
+        const meta=el('div','libmeta'),details=el('small');
+        details.append(row.kind==='artifact'?'HTML':qty(row.count,screenWords),' · ',window.atlasLanguage.date(row.time));
+        meta.append(rawNode('strong','',row.title),details);
         card.append(cover,meta);entry.append(card);
         if(row.trashed){
           const restore=el('button','librestore','Восстановить');
@@ -234,7 +236,7 @@
     const dialog=el('dialog','screen-picker');dialog.setAttribute('aria-label','Выберите холст');
     const heading=el('h2','','Куда добавить «'+artifact.title+'»?');dialog.append(heading);
     for(const board of rows.filter(r=>r.kind==='board'&&!r.trashed)){
-      const choice=el('button','board-choice',board.title);
+      const choice=rawNode('button','board-choice',board.title);
       choice.onclick=()=>{const url=new URL(href(board),location.href);url.searchParams.set('addArtifact',artifact.id);goToScene(url).catch(report);};
       dialog.append(choice);
     }
@@ -325,13 +327,15 @@
     if(bulk){
       const boards=items.filter(row=>row.kind==='board').length,artifacts=items.length-boards;
       const counts=[boards&&qty(boards,boardWords),artifacts&&qty(artifacts,artWords)].filter(Boolean);
-      explanation.textContent='В корзине '+counts.join(' и ')+'. После очистки восстановление невозможно.';
-      if(query.value.trim())explanation.textContent+=' Поиск не ограничивает очистку.';
+      explanation.replaceChildren('В корзине ',counts[0]);
+      if(counts.length===2)explanation.append(' и ',counts[1]);
+      explanation.append('. После очистки восстановление невозможно.');
+      if(query.value.trim())explanation.append(' Поиск не ограничивает очистку.');
     }else{
       explanation.textContent='«'+targets[0].title+'» будет удалён из библиотеки. Восстановить его из корзины будет невозможно.';
     }
     if(items.some(row=>row.id.startsWith('disk:')&&!row.metaId)){
-      explanation.textContent+=bulk?' Исходные HTML-файлы останутся на диске.':' Исходный HTML-файл останется на диске.';
+      explanation.append(bulk?' Исходные HTML-файлы останутся на диске.':' Исходный HTML-файл останется на диске.');
     }
     prompt.showModal();cancel.focus();
   }
@@ -366,7 +370,7 @@
   byId('libnew').onclick=()=>openForm(null);
   dialog.querySelector('.cancel').onclick=()=>dialog.close();
   dialog.querySelector('form').onsubmit=guarded(async e=>{
-    e.preventDefault();const title=nameInput.value.trim();if(!title){nameInput.setCustomValidity('Введите название.');nameInput.reportValidity();return;}
+    e.preventDefault();const title=nameInput.value.trim();if(!title){nameInput.setCustomValidity(window.atlasLanguage.t('Введите название.'));nameInput.reportValidity();return;}
     if(editing){
       const id=editing.metaId||editing.id;
       if(title!==editing.title)await catalogMeta(id,{title});

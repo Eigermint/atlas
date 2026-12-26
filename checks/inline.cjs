@@ -5,7 +5,7 @@ const {pathToFileURL}=require('node:url');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  try {
- const page=await browser.newPage({viewport:{width:1540,height:940}});
+ const page=await browser.newPage({locale:'ru-RU',viewport:{width:1540,height:940}});
  page.setDefaultTimeout(5000);const errors=[];const network=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('request',req=>{if(/^https?:/.test(req.url()))network.push(req.url());});
@@ -63,6 +63,7 @@ const {pathToFileURL}=require('node:url');
  }
  await run('watch');await physicalClick('watch',frame('watch').getByRole('button',{name:'Пауза'}));await frame('watch').getByRole('button',{name:'Старт'}).waitFor();const afterTime=await watchValue();assert.notEqual(afterTime,beforeTime);
  await frame('watch').getByRole('button',{name:'Старт'}).press('Escape');
+ await card('watch').locator('.run-inline').waitFor();
  assert.equal(await page.locator('.card.engaged').count(),0);assert.equal(await page.locator('iframe.live-frame').count(),3);
  await page.getByRole('button',{name:'Блокнот',exact:true}).click();
  await page.locator('summary').click();await page.locator('#reflow').click();

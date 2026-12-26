@@ -3,7 +3,48 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const playwright = require(process.env.ATLAS_PLAYWRIGHT || 'playwright');
+
+async function workspace(browser, temp) {
+  const root = path.resolve(__dirname, '..'), web = path.join(temp, 'web'), dir = path.join(web, 'workspace');
+  await fs.mkdir(dir, { recursive: true });
+  for (const name of ['index.html', 'library.html', 'library.js', 'library.css', 'ui', 'bridge.py', 'catalog.py']) {
+    await fs.cp(path.join(root, name), path.join(web, name), { recursive: true });
+  }
+  await fs.writeFile(path.join(dir, 'screens.json'), '{"name":"Демонстрация","screens":[]}');
+  const host = spawn(process.env.ATLAS_PYTHON || 'python3', ['-B', path.join(root, 'macOS/host.py'),
+    '--root', web, '--state', temp, '--port', '0'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const stopped = once(host, 'exit');
+  try {
+    const [line] = await Promise.race([once(host.stdout, 'data'), stopped.then(() => { throw Error('Служба не запустилась'); })]);
+    const page = await browser.newPage({locale:'ru-RU', viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(line.toString().trim() + '/index.html?workspace=1');
+    await page.locator('#empty').waitFor();
+    await page.getByRole('button', { name: 'Создать страницу' }).click();
+    await page.getByLabel('Название страницы').fill('Отдельные экраны');
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    await page.getByRole('button', { name: 'Отдельные экраны' }).waitFor();
+    const html = '<title>Новый экран</title><h1>Проверка</h1>';
+    await page.locator('#files').setInputFiles({ name: 'new.html', mimeType: 'text/html', buffer: Buffer.from(html) });
+    await page.locator('.card[data-id="new"]').waitFor();
+    const manifest = JSON.parse(await fs.readFile(path.join(dir, 'screens.json'), 'utf8'));
+    assert.equal(manifest.screens[0].page, 'Отдельные экраны');
+    assert.equal(await fs.readFile(path.join(dir, 'incoming/new.html'), 'utf8'), html);
+    await page.getByRole('button', { name: 'Страница 1' }).click();
+    await page.getByText('На странице нет экранов').waitFor();
+    await page.getByRole('button', { name: 'Отдельные экраны' }).click();
+    await page.locator('.card[data-id="new"]').waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  } finally {
+    host.stdin.end();
+    await stopped;
+  }
+}
 
 (async () => {
   const engine = process.env.ATLAS_ENGINE || 'chromium';
@@ -11,7 +52,7 @@ const playwright = require(process.env.ATLAS_PLAYWRIGHT || 'playwright');
   const example = pathToFileURL(path.resolve(__dirname, '../examples/live.html')).href;
   const browser = await playwright[engine].launch({ headless: true, executablePath: process.env.ATLAS_EXECUTABLE || undefined });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({locale:'ru-RU', viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const button = name => page.getByRole('button', { name, exact: true });
@@ -48,6 +89,9 @@ const playwright = require(process.env.ATLAS_PLAYWRIGHT || 'playwright');
     await button('Увеличить масштаб').click();
     const before = await camera();
     await button('Создать страницу').click();
+    await page.getByLabel('Название страницы').fill('Страница 1');
+    await button('Создать').click();
+    await page.getByRole('alert').filter({ hasText: /уже есть/ }).waitFor();
     await page.getByLabel('Название страницы').fill('Телефон');
     await button('Создать').click();
     await page.getByText('На странице нет экранов').waitFor();
@@ -92,6 +136,14 @@ const playwright = require(process.env.ATLAS_PLAYWRIGHT || 'playwright');
     await page.evaluate(() => window.atlasCanvas.focus('estimate', '#qty'));
     assert.equal((await selection()).element.selector, '#qty');
     assert.equal(await estimate.locator('.live-frame').getAttribute('sandbox'), 'allow-scripts');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+    await estimate.locator('.more-screen').click();
+    await menu('Скопировать ссылку на кадр').click();
+    const url = new URL(await page.getByLabel('Скопируйте ссылку на кадр').inputValue());
+    const params = new URLSearchParams(url.hash.slice(1));
+    assert.equal(params.get('frame'), 'estimate');
+    assert.equal(params.get('element'), '#qty');
+    await button('Закрыть').click();
     await estimate.locator('.more-screen').click();
     await page.keyboard.press('Escape');
     await page.getByRole('menu').waitFor({ state: 'hidden' });
@@ -100,7 +152,7 @@ const playwright = require(process.env.ATLAS_PLAYWRIGHT || 'playwright');
     await button('Скачать HTML для показа').click();
     const file = path.join(temp, 'board.html');
     await (await download).saveAs(file);
-    const copy = await browser.newPage();
+    const copy = await browser.newPage({locale:'ru-RU'});
     await copy.goto(pathToFileURL(file).href);
     await copy.getByRole('button', { name: 'Телефон и состояния', exact: true }).click();
     await copy.locator('.card[data-id="watch"]').waitFor();
@@ -109,7 +161,33 @@ const playwright = require(process.env.ATLAS_PLAYWRIGHT || 'playwright');
     await page.reload();
     await page.waitForFunction(() => window.atlasCanvas?.selection().id === 'estimate');
     await button('Телефон и состояния').waitFor();
+    await page.goto(url.href);
+    await page.waitForFunction(() => window.atlasCanvas.selection().element?.selector === '#qty');
+    await page.evaluate(() => window.atlasCanvas.inspect());
+    const dims = await estimate.locator('iframe').evaluate(f => {
+      const box = f.getBoundingClientRect(), field = f.contentDocument.querySelector('#price').getBoundingClientRect();
+      return { x: box.x + (field.x + field.width / 2) * box.width / f.offsetWidth,
+        y: box.y + (field.y + field.height / 2) * box.height / f.offsetHeight };
+    });
+    await page.mouse.click(dims.x, dims.y);
+    assert.equal((await selection()).element.selector, '#price');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await button('Сценарии').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await button('Сценарии').press('Enter');
+    await page.getByRole('searchbox', { name: 'Найти экран' }).fill('Смета');
+    await button('Смета').press('Enter');
+    await page.locator('#side').waitFor({ state: 'hidden' });
+    await estimate.locator('.expand').press('Enter');
+    await button('Сменить экран').click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    assert.ok(await page.locator('#player').isVisible());
+    await button('На холст').press('Enter');
+    await page.locator('#player').waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
+    await workspace(browser, temp);
     console.log('PASS', engine, 'две страницы, история, проигрыватель, сравнение, инспектор, автономный экспорт');
   } finally {
     await browser.close();

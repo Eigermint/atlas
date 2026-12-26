@@ -21,7 +21,7 @@ function context(state,name='get_review_context',args={}){
   try{
     if(!origin){temp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-comments-'));state=path.join(temp,'state');await startHost();}
     browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
-    const page=await browser.newPage({viewport:{width:1350,height:850}});
+    const page=await browser.newPage({locale:'ru-RU',viewport:{width:1350,height:850}});
     page.setDefaultTimeout(7500);
     page.on('pageerror',err=>console.error('Page error:',err.message));
     let expected;

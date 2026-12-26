@@ -1,0 +1,360 @@
+'use strict';
+window.atlasCollab=(()=>{
+  const host=window.atlasHost;
+  const call=(action,args={})=>host.api('team',{action,...args});
+  const qs=new URLSearchParams(location.search);
+  const onHub=qs.has('library');
+  const current=()=>onHub?'':currentCatalogKey();
+  function raw(value,tag='span',cls='') {
+    const n=el(tag,cls,value);
+    n.dataset.noI18n='';n.translate=false;return n;
+  }
+  function button(label,fn,cls='') {
+    const b=el('button',cls,label);b.type='button';
+    b.onclick=guarded(async e=>{
+      if(b.getAttribute('aria-busy')==='true')return;
+      b.setAttribute('aria-busy','true');
+      try{await fn(e);}finally{b.removeAttribute('aria-busy');}
+    });
+    return b;
+  }
+  function dialog(title,cls='') {
+    const modal=el('dialog','team-dialog '+cls),head=el('div','at-row');
+    const heading=el('h2','',title);
+    heading.id='team-dialog-'+crypto.randomUUID();
+    modal.setAttribute('aria-labelledby',heading.id);
+    const close=button('×',()=>modal.close(),'at-x');close.setAttribute('aria-label','Закрыть');
+    head.append(heading,close);modal.append(head);document.body.append(modal);
+    modal.onclose=()=>modal.remove();
+    return modal;
+  }
+  const linkPath=id=>id.startsWith('disk:')?'/'+id.slice(5):
+    id==='board:atlas-desktop-workspace'?'/index.html?workspace=1':'/index.html?item='+encodeURIComponent(id);
+  const context=(item={})=>{
+    const id=item.metaId||item.id||current();
+    const path=item.path||item.href||((id===current())?location.pathname+location.search:linkPath(id));
+    return {board:id,path:new URL(path,location.href).pathname+new URL(path,location.href).search};
+  };
+  function preferences(tab,item={},thread='') {
+    const c=context(item);
+    return window.atlasPreferences.open(tab,c.board,{path:c.path,thread});
+  }
+  async function project(row) {
+    const {board,path}=context(row);
+    const snap=await host.api('project',{action:'current',board_id:board,path});
+    const history=await host.api('project',{action:'list',board_id:board,path});
+    const {room,feed}=await call('state',{board});
+    const modal=dialog('Обзор проекта','at-project'),body=el('div','at-project-grid');
+    const stack=el('div','at-vstack'),side=el('div','at-vstack');
+    const title=raw(snap.title,'h3','at-project-title');
+    const full=el('a','at-primary','Открыть холст');full.href=path;
+    stack.append(title,el('small','',room?'Общий проект':'На этом Mac'),full);
+    const pages=new Map();
+    for(const s of snap.package.screens) {
+      const group=s.page||s.flow||'Экраны';
+      if(!pages.has(group)){
+        const folder=el('details','at-section'),caption=raw(group,'summary');folder.open=!pages.size;
+        folder.append(caption);pages.set(group,folder);stack.append(folder);
+      }
+      const a=raw(s.title||s.id||s.file,'a','at-open-screen');
+      a.href=path+'#frame='+encodeURIComponent(s.id);pages.get(group).append(a);
+    }
+    const configure=(text,tab)=>button(text,()=>{modal.close();preferences(tab,row);},'at-line');
+    side.append(el('h3','','Работа с проектом'),button('Пригласить коллегу',()=>{modal.close();open('share',row);},'at-line'),
+      configure('Репозиторий и инструменты','repository'),configure('Правила решений','decisions'),
+      configure('Права помощников','access'));
+    const last=feed.filter(e=>['decision','vote','proposal'].includes(e.kind)).at(-1);
+    if(last)side.append(el('h3','','Последнее решение'),raw(last.text,'p'));
+    side.append(el('h3','','История версий'));
+    for(const item of history.slice(0,8)){
+      const a=raw(item.title,'a','at-open-screen');a.href=path+'#history=1';side.append(a);
+    }
+    if(!history.length)side.append(el('p','at-hint','Здесь появятся сохранённые версии.'));
+    body.append(stack,side);modal.append(body);modal.showModal();
+  }
+  async function open(action,item={}) {
+    if(action==='event'){
+      if(item.action==='devices')return open('devices',{id:item.board});
+      const args=new URLSearchParams({panel:item.action==='job'?'jobs':'chat',event:item.id});
+      return goToScene(linkPath(item.board)+'#'+args);
+    }
+    const ctx=context(item);
+    if(['share','join','devices','status'].includes(action)){
+      return window.atlasConnect.open(action,ctx.board,{...ctx,link:item.link,server:item.server});
+    }
+    if(action==='project')return project(item);
+    return preferences(action==='settings'?'appearance':action,item);
+  }
+  let overview,watching=false,dead=false,lastProfile='',seen=false;
+  const mentioned=new Set();
+  function profile(settings) {
+    const s=JSON.stringify(settings);
+    if(s===lastProfile)return;
+    lastProfile=s;
+    window.dispatchEvent(new CustomEvent('atlas-preferences',{detail:settings}));
+  }
+  function notify(box) {
+    const p=box.profile;
+    const time=new Date(),clock=String(time.getHours()).padStart(2,'0')+':'+String(time.getMinutes()).padStart(2,'0');
+    const a=p.quiet_start,b=p.quiet_end,quiet=a&&b&&(a<b?clock>=a&&clock<b:clock>=a||clock<b);
+    for(const item of box.inbox) {
+      if(!item.id||!item.board.startsWith('shared-')||mentioned.has(item.id))continue;
+      mentioned.add(item.id);
+      if(seen && !quiet && document.hidden)
+        window.webkit?.messageHandlers?.atlasNotification?.postMessage({id:item.id,projectID:item.board});
+    }
+    seen=true;
+  }
+  async function dashboard() {
+    const box=await call('dashboard');
+    const changed=overview && JSON.stringify(overview.projects)!==JSON.stringify(box.projects);
+    const hash=JSON.stringify([box.profile,box.jobs,box.inbox,box.activity,box.projects,box.status]);
+    overview=box;
+    profile(box.profile);notify(box);
+    if(hash!==dashboard.last) {
+      dashboard.last=hash;
+      window.dispatchEvent(new CustomEvent('atlas-dashboard',{detail:box}));
+    }
+    if(changed&&onHub)window.dispatchEvent(new Event('atlas-library-reload'));
+    return box;
+  }
+  function setText(node,value) { if(node.textContent!==value)node.textContent=value; }
+  let panel,main,drawer,openTab='chat',roomState,chat,localKeyName,positionTimer;
+  let inspector,unread,peer,presence='',lastMouse=0;
+  const tabNames={chat:'Чат',jobs:'Задачи',element:'Свойства'};
+  const tabs=new Map();
+  function renderInspector() {
+    if(!inspector||inspector.hidden)return;
+    const selected=window.atlasCanvas.selection();
+    const control=button(selected.inspecting?'Отменить выбор':'Выбрать элемент',()=>window.atlasCanvas.inspect(),'at-primary');
+    const title=raw(selected.title||'','h3'),titlebar=el('div','at-row');
+    titlebar.append(title,control);
+    const sheet=el('div','at-vstack');
+    sheet.append(titlebar);
+    if(!selected.id)sheet.append(el('p','at-hint','Выберите кадр или укажите элемент на холсте.'));
+    else {
+      const tree=window.atlasCanvas.inspectTree(selected.id);
+      const outline=el('div','at-tree');outline.setAttribute('aria-label','Элементы экрана');
+      const target=selected.element;
+      for(const row of tree){
+        const b=button('',()=>window.atlasCanvas.focus(selected.id,row.selector));
+        b.append(raw(row.label||row.selector));b.title=row.selector;
+        b.setAttribute('aria-pressed',String(target?.selector===row.selector));
+        b.style.paddingInlineStart=(10+Math.min(7,row.depth)*12)+'px';outline.append(b);
+      }
+      if(tree.length)sheet.append(outline);
+      if(target){
+        const dl=el('dl','at-properties'),css=target.css;
+        const values=[['Размер',css.width+' × '+css.height],['Шрифт',css['font-family']],
+          ['Кегль',css['font-size']],['Начертание',css['font-weight']],['Внутри',css.padding],
+          ['Снаружи',css.margin],['Цвет',css.color],['Фон',css['background-color']]];
+        for(const [label,value] of values)if(value)dl.append(el('dt','',label),raw(value,'dd'));
+        const details=el('details','at-source');details.open=true;
+        const code=target.html+'\n\n'+target.selector+' {\n'+Object.entries(css).map(([k,v])=>'  '+k+': '+v+';').join('\n')+'\n}';
+        details.append(el('summary','','Код элемента'),raw(code,'pre'),button('Скопировать код',()=>copy(code),'at-line'));
+        sheet.append(el('h3','','Свойства'),dl,details);
+      }
+      const tools=el('div','at-row');
+      tools.append(button('Обсудить',()=>discuss(false),'at-line'),button('Спросить ИИ',()=>discuss(true),'at-primary'));
+      sheet.append(tools);
+    }
+    const scroll=inspector.querySelector('.at-tree')?.scrollTop||0;
+    inspector.replaceChildren(sheet);
+    if(inspector.querySelector('.at-tree'))inspector.querySelector('.at-tree').scrollTop=scroll;
+  }
+  async function copy(value) {
+    await navigator.clipboard.writeText(value);tell('Скопировано');
+  }
+  function frameLink(id) {
+    const board=current();
+    if(!board.startsWith('shared-'))return '';
+    return 'atlas://frame#'+new URLSearchParams({board,frame:id}).toString();
+  }
+  function selectTab(key,active=true) {
+    openTab=key;
+    for(const [name,b] of tabs)b.setAttribute('aria-selected',String(name===key));
+    inspector.hidden=key!=='element';
+    main.hidden=key==='element';
+    if(key==='element')renderInspector();else chat?.tab(key);
+    if(active)tabs.get(key)?.focus({preventScroll:true});
+  }
+  function toggle(open,tab=openTab) {
+    if(!panel)return;
+    panel.hidden=!open;
+    drawer.setAttribute('aria-expanded',String(open));
+    if(open){
+      selectTab(tab);
+      if(!motionPreference.matches)panel.animate([{transform:'translateX(12px)',opacity:.5},{transform:'none',opacity:1}],{duration:170,easing:'cubic-bezier(.16,1,.3,1)'});
+      if(innerWidth<1010&&!byId('side').hidden)setNav(false);
+    }else drawer.focus();
+    try {sessionStorage.setItem(localKeyName,open?tab:'');}catch{}
+  }
+  function discuss(ask){
+    toggle(true,'chat');
+    chat?.discuss(ask);
+  }
+  function updatePeer(info) {
+    const value=info?.presence;
+    const mark=JSON.stringify(value);
+    if(mark!==presence){
+      presence=mark;
+      if(value)setText(peer.lastChild,String(value.name||'').slice(0,80));
+    }
+    if(!value||value.page!==window.atlasCanvas.selection().page||
+       !Number.isFinite(value.x)||!Number.isFinite(value.y)){peer.hidden=true;return;}
+    peer.hidden=false;
+    peer.style.transform='translate('+value.x+'px,'+value.y+'px) scale('+(1/camera.k)+')';
+    clearTimeout(positionTimer);positionTimer=setTimeout(()=>{peer.hidden=true;},10000);
+  }
+  async function updateBoard() {
+    if(!panel||!current())return;
+    const board=current();
+    const result=await call('state',{board});
+    if(current()!==board)return;
+    roomState=result;
+    const info=result.room;
+    const count=result.jobs.filter(j=>!j.finished).length;
+    setText(tabs.get('jobs'),tabNames.jobs+(count?'  '+count:''));
+    const label=byId('teamServer');
+    if(info){
+      label.hidden=false;
+      const title=info.state==='revoked'?'Доступ отозван':info.error?'Нет связи':info.state!=='active'?'Подключение':
+        info.queued?'В очереди: '+info.queued:info.connection==='online'?'Синхронизировано':'Соединяемся…';
+      setText(label,title);label.title=info.error||info.server;
+      label.classList.toggle('at-alert',!!info.error||!!info.queued);
+      updatePeer(info);
+      if(!document.hidden){await host.syncBoard(true);await host.sharedChoices();}
+      const viewer=info.role==='viewer'||info.state==='revoked';
+      for(const id of ['add','addPage','removeScreen','reflow'])if(byId(id))byId(id).disabled=viewer;
+      byId('bridgeAction').hidden=true;
+    }
+    const last=result.feed.at(-1);
+    unread.hidden=!last||last.actor===result.actor||!panel.hidden;
+    chat?.update(result);
+  }
+  function resizePanel(grip){
+    const resize=width=>{
+      const w=Math.min(innerWidth*.52,Math.max(330,width));
+      panel.style.setProperty('--at-w',w+'px');
+      grip.setAttribute('aria-valuenow',String(Math.round(w)));
+      try{localStorage.setItem('atlas-pane-width',String(w));}catch{}
+    };
+    const saved=Number(localStorage.getItem('atlas-pane-width'));
+    if(saved)resize(saved);
+    grip.onpointerdown=e=>{
+      if(innerWidth<800)return;
+      e.preventDefault();grip.setPointerCapture(e.pointerId);
+      grip.onpointermove=event=>resize(innerWidth-event.clientX);
+      grip.onpointerup=grip.onpointercancel=()=>{grip.onpointermove=null;};
+    };
+    grip.onkeydown=e=>{
+      if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+        e.preventDefault();resize(panel.offsetWidth+(e.key==='ArrowLeft'?20:-20));
+      }
+    };
+  }
+  function mount() {
+    if(panel||onHub||standaloneArtifact||!current()||!stage.isConnected||!window.createTeamChat)return;
+    const invite=button('Пригласить',()=>open('share',{id:current()}),'action');
+    invite.id='teamInvite';
+    const settings=button('',()=>preferences('appearance'),'iconbtn');
+    settings.id='teamSettings';settings.title='Настройки';settings.setAttribute('aria-label','Настройки');
+    settings.append(toolIcon('sliders-horizontal'));
+    drawer=button('Чат',()=>toggle(panel.hidden),'action');
+    drawer.id='teamToggle';drawer.setAttribute('aria-controls','teamPanel');drawer.setAttribute('aria-expanded','false');
+    unread=el('i','at-unread');unread.hidden=true;drawer.append(unread);
+    const label=button('',()=>open('status',{id:current()}),'at-status');
+    label.id='teamServer';label.hidden=true;
+    byId('add').before(label,invite,drawer);
+    document.querySelector('body>header .menu').after(settings);
+    const menu=document.querySelector('body>header .dropdown');
+    const shortcut=button('Пригласить коллегу',()=>open('share',{id:current()}));
+    const prefs=button('Настройки Атласа',()=>preferences('appearance'));
+    menu.prepend(shortcut,prefs);
+    panel=el('section','team-panel');panel.id='teamPanel';panel.hidden=true;
+    panel.setAttribute('aria-label','Обсуждения и свойства');
+    const top=el('div','at-tabs'),grip=el('div','at-resize');
+    grip.tabIndex=0;grip.setAttribute('role','separator');grip.setAttribute('aria-label','Ширина панели');
+    grip.setAttribute('aria-orientation','vertical');grip.setAttribute('aria-valuemin','330');
+    top.setAttribute('role','tablist');
+    for(const [key,name] of Object.entries(tabNames)){
+      const tab=button(name,()=>selectTab(key));tab.setAttribute('role','tab');tab.id='at-'+key;
+      tabs.set(key,tab);top.append(tab);
+    }
+    const exit=button('×',()=>toggle(false),'at-x');exit.setAttribute('aria-label','Закрыть панель');
+    top.append(exit);main=el('div','at-content');inspector=el('div','at-inspector');
+    panel.append(grip,top,main,inspector);stage.after(panel);resizePanel(grip);
+    peer=el('span','at-peer');peer.hidden=true;peer.append(raw('','span'));world.append(peer);
+    localKeyName='atlas-team-pane:'+current();
+    const hash=new URLSearchParams(location.hash.slice(1));
+    chat=window.createTeamChat(main,controls);
+    const initial=hash.get('panel')||sessionStorage.getItem(localKeyName);
+    if(tabs.has(initial)){toggle(true,initial);chat.locate(hash.get('event'));}
+    if(hash.has('history'))showVersions().catch(report);
+    stage.addEventListener('pointermove',e=>{
+      if(!roomState?.profile.show_cursor||roomState?.room?.state!=='active'||performance.now()-lastMouse<100)return;
+      lastMouse=performance.now();
+      const bounds=stage.getBoundingClientRect();
+      call('presence',{board:current(),point:{x:(e.clientX-bounds.left-camera.x)/camera.k,
+            y:(e.clientY-bounds.top-camera.y)/camera.k,page:window.atlasCanvas.selection().page}}).catch(report);
+    });
+    updateBoard().catch(report);
+  }
+  function openDeepLink() {
+    const hash=new URLSearchParams(location.hash.slice(1));
+    if(hash.has('invite')){
+      history.replaceState(null,'',location.pathname+location.search);
+      open('join',{link:hash.get('invite')});
+    }else if(hash.has('target')||hash.has('project')){
+      const url=hash.get('target')||'',parts=new URLSearchParams(url.slice(url.indexOf('#')+1));
+      const id=parts.get('board')||hash.get('project');
+      history.replaceState(null,'',location.pathname+location.search);
+      const part=parts.get('frame');
+      if(/^shared-[0-9a-f]{32}$/.test(id)&&overview?.projects.some(v=>v.board===id)) {
+        goToScene(linkPath(id)+(part?'#frame='+encodeURIComponent(part):'#panel=chat')).catch(report);
+      }else tell('Нет доступа к проекту на этом Mac.');
+    }
+  }
+  async function watch() {
+    if(watching)return;
+    watching=true;
+    let rev=0,notified=false;
+    while(!dead){
+      try{
+        const result=await call('watch',{rev});
+        if(result.rev!==rev){
+          rev=result.rev;
+          if(onHub||document.hidden)await dashboard();
+          if(!onHub)await updateBoard();
+        }
+        notified=false;
+      }catch(error){
+        if(!notified&&!dead){tell('Нет связи с приложением Атласа. Повторяем подключение…');notified=true;}
+        await new Promise(resolve=>setTimeout(resolve,2000));
+      }
+    }
+    watching=false;
+  }
+  const controls={call,open,preferences,current,button,dialog,raw,selectTab,copy,updateBoard,
+    state:()=>roomState,selection:()=>window.atlasCanvas.selection()};
+  if(onHub)addEventListener('hashchange',openDeepLink);
+  addEventListener('atlas-dashboard-refresh',()=>dashboard().catch(report));
+  addEventListener('atlas-selection',()=>{
+    if(!chat){if(window.createTeamChat)mount();return;}
+    if(!peer.isConnected)world.append(peer);
+    if(!panel.hidden&&openTab==='element')renderInspector();
+    chat.selection();
+  });
+  addEventListener('atlas-discuss',e=>discuss(e.detail?.ask));
+  addEventListener('pagehide',()=>{dead=true;clearTimeout(positionTimer);});
+  addEventListener('pageshow',()=>{dead=false;watch();});
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden)Promise.all([dashboard(),updateBoard()]).catch(report);
+  });
+  document.addEventListener('DOMContentLoaded',()=>{
+    if(onHub)dashboard().then(openDeepLink).catch(report);
+    else {mount();dashboard().catch(report);}
+    watch();
+  });
+  return {open,dashboard,frameLink,mount};
+})();

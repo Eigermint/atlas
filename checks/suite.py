@@ -8,7 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = os.environ.get('ATLAS_ENGINE', 'chromium')
-COMMON = ['hub', 'host-hub', 'first-use', 'gestures', 'pages', 'notebook', 'motion',
+COMMON = ['locale', 'hub', 'host-hub', 'preferences', 'invite', 'first-use', 'gestures', 'pages', 'notebook', 'motion',
           'screen-removal', 'library-home', 'project-flow']
 CHROMIUM = ['library', 'library-actions', 'inline', 'review', 'check-appearance',
             'check-shared', 'workbench-shell', 'project-edges', 'project-lifecycle', 'scale']
@@ -18,7 +18,7 @@ CHROMIUM = ['library', 'library-actions', 'inline', 'review', 'check-appearance'
 def host(profile):
     process = subprocess.Popen([sys.executable, '-B', 'macOS/host.py', '--state', str(profile),
                                 '--root', str(ROOT), '--port', '0'],
-                               cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                               cwd=ROOT, env=dict(os.environ,ATLAS_TESTING='1'), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         origin = process.stdout.readline().strip()
         if not origin.startswith('http://127.0.0.1:'):
@@ -39,7 +39,7 @@ def run(case, root):
     script = ROOT / ('macOS' if name.startswith('check-') else 'checks') / (name + '.cjs')
     out = Path(os.environ.get('ATLAS_SHOTS', root)).resolve() / case
     out.mkdir(exist_ok=True, parents=True)
-    env = dict(os.environ, ATLAS_PYTHON=sys.executable, ATLAS_SHOTS=str(out), ATLAS_STATE_DIR=str(root/'state'))
+    env = dict(os.environ, ATLAS_TESTING='1', ATLAS_PYTHON=sys.executable, ATLAS_SHOTS=str(out), ATLAS_STATE_DIR=str(root/'state'))
     args = []
     with ExitStack() as stack:
         if case in ('host-hub', 'motion', 'workbench-shell', 'scale') or case.startswith('project-'):

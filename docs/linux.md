@@ -1,43 +1,39 @@
-# Атлас на Linux
+# Atlas on Linux
 
-Устанавливайте службу из проверенного комплекта для своего процессора. В этом руководстве Ubuntu Server 24.04 LTS служит базовой конфигурацией. Список других систем ниже задаёт план совместимости. Проверяйте фактические протоколы CI конкретного выпуска.
+An administrator installs the sync service once. The owner pairs a Mac, then invites someone to a particular project. Participants do not need Linux accounts, SSH access, or Docker. The server stores encrypted packets and the metadata needed to deliver them and control access. The interface, access to plaintext, and model connections stay on the Mac.
 
-Администратор один раз устанавливает службу синхронизации. Владелец подключает свой Mac и приглашает участников в конкретные проекты. Участникам не нужны SSH, Docker и учётные записи Linux. Сервер хранит зашифрованные пакеты и служебные сведения о доступе. Интерфейс, работа с открытыми данными и запуск ИИ остаются на Mac.
+## Quick start
 
-## Короткий путь на новом сервере
+1. Point DNS at the server or its reverse proxy. Check the ports in section 1.
+2. Install the system packages in section 2. For a native installation, section 2.1 is enough.
+3. Verify and unpack the release, then run `make doctor` from the extracted directory.
+4. Choose one `make install` command in section 3 or 4.
+5. Check `make status` and the public HTTPS response. Run `make pair` in a private server console. Enter the address and one-time code on the owner’s Mac.
 
-1. Один раз направьте DNS на сервер и откройте только нужные порты по разделу 1. Установите системные зависимости по разделу 2. Для режима без Docker достаточно пункта 2.1.
-2. Проверьте подлинность комплекта, затем из его каталога выполните `make doctor`.
-3. Выберите **одну** команду `make install` из раздела 3. Для существующего обратного прокси используйте раздел 4.
-4. Проверьте `make status`, затем выполните `make pair`. Введите адрес и одноразовый код в приложении владельца. Для коллеги создайте приглашение в выбранный проект.
-5. Если установка не завершилась, не переустанавливайте систему вслепую. Посмотрите `make logs` и таблицу неполадок в конце.
+If installation fails, use `make logs` and the troubleshooting table before attempting a reinstall.
 
-Один сервер может обслуживать несколько проектов. Участники подключаются к указанному владельцем адресу.
-
-## Какой способ выбрать
-
-| Где ставим | Способ | Что потребуется |
+| Environment | Recommended command options | Components |
 |---|---|---|
-| Новый сервер, рекомендуемый вариант | `MODE=docker` | GNU Make, Docker Engine и плагин Compose. Сервис и Caddy в отдельных контейнерах |
-| Сервер без Docker | `MODE=native` | GNU Make и systemd. Готовый самодостаточный бинарник Атласа и отдельный Caddy из комплекта. Сборка на сервере не нужна |
-| На хосте уже есть HTTPS-прокси | К любому способу добавить `PROXY=external` | Существующий прокси обслуживает домен и сертификат. Второй Caddy не запускается |
+| Fresh server | `MODE=docker` | Docker Engine, Compose plugin, separate service and Caddy containers |
+| Server without Docker | `MODE=native` | Standalone service binary and bundled Caddy, both managed by systemd |
+| Existing HTTPS proxy | Add `PROXY=external` to either mode | The existing proxy manages HTTPS. No second Caddy instance starts |
 
-### Целевая матрица
+### Platform coverage
 
-Первый стенд для проверки обоих способов установки предлагается развернуть на Ubuntu Server 24.04 LTS. Остальные строки тоже требуют испытаний на чистой системе. Доступность пакетов Docker у поставщика не доказывает совместимость Атласа.
+GitHub Actions has exercised all four combinations of installation mode and proxy on Ubuntu 24.04 amd64. The tests use an isolated runner, a local certificate for Caddy, and the loopback upstream for external proxy mode. Public DNS, public certificate issuance, a real external proxy, and physical Macs need separate checks. Consult the [workflow history](https://github.com/washka20/atlas/actions) for the exact revision.
 
-| Система | Версии для проверки | Подготовка Docker у поставщика |
+| Distribution | Versions | Docker instructions |
 |---|---|---|
-| Ubuntu Server LTS | 22.04, **24.04**, 26.04 | [Ubuntu, APT](https://docs.docker.com/engine/install/ubuntu/) |
-| Debian | 12, 13 | [Debian, APT](https://docs.docker.com/engine/install/debian/) |
-| Red Hat Enterprise Linux | 9, 10 | [RHEL, DNF](https://docs.docker.com/engine/install/rhel/) |
-| Fedora Server | 44, 45 | [Fedora, DNF5](https://docs.docker.com/engine/install/fedora/) |
+| Ubuntu Server LTS | **24.04 tested on amd64**. 22.04 and 26.04 are targets | [Ubuntu, APT](https://docs.docker.com/engine/install/ubuntu/) |
+| Debian | 12 and 13 are targets | [Debian, APT](https://docs.docker.com/engine/install/debian/) |
+| Red Hat Enterprise Linux | 9 and 10 are targets | [RHEL, DNF](https://docs.docker.com/engine/install/rhel/) |
+| Fedora Server | 44 and 45 are targets | [Fedora, DNF5](https://docs.docker.com/engine/install/fedora/) |
 
-Предусмотрены отдельные архивы для `x86_64` (amd64) и `aarch64` (arm64). Наличие `dnf` у другого дистрибутива само по себе не даёт оснований подключать репозиторий RHEL.
+There are separate archives for x86_64 (amd64) and aarch64 (arm64). Cross-compilation alone does not confirm the runtime behavior on arm64. Use the vendor repository for your exact distribution.
 
-## 1. Подготовить сервер и домен
+## 1. Prepare the host and domain
 
-Дальше предполагаются доступ администратора по SSH, права `sudo` и сервер с systemd. Замените `atlas.example.org` своим доменным именем во всех примерах. Для начала проверьте систему, свободное место и занятые порты.
+Use an administrator account with SSH and sudo access. These instructions assume a Linux host with systemd. Replace `atlas.example.org` with your own DNS name throughout. Check the OS, processor, disk space, clock, and listening ports.
 
 ```sh
 cat /etc/os-release
@@ -47,12 +43,12 @@ timedatectl status
 sudo ss -ltnp '( sport = :80 or sport = :443 or sport = :8417 )'
 ```
 
-1. Создайте запись DNS типа A для публичного IPv4 сервера или прокси. Запись AAAA добавляйте при рабочем IPv6. Проверьте адреса с Mac командами `dig +short A atlas.example.org` и `dig +short AAAA atlas.example.org`. При динамическом адресе сервера нужен своевременно обновляемый DNS и доступный маршрут. Изменения IP участника на Mac не требуют правки DNS сервера. Если есть NAT, направьте трафик на прокси.
-2. При свободных TCP-портах 80 и 443 оставьте встроенный Caddy. Разрешите вход на эти порты в сетевом экране провайдера и на хосте. Сохраните доступ по SSH только из доверенной сети. Для выпуска и продления сертификата Caddy нужен доступ к центру сертификации и постоянное хранилище с правом записи. [Автоматический HTTPS в Caddy](https://caddyserver.com/docs/automatic-https).
-3. Если 80 или 443 занят, выясните, какой процесс слушает порт. При работающем прокси используйте раздел 4. Если это другая служба без возможности проксирования, выделите отдельный хост или согласуйте перенос. Установщик проверяет занятость портов и не останавливает чужие службы.
-4. Порт 8417 оставьте закрытым извне по IPv4 и IPv6. Если он занят на хосте, выясните причину до установки native или подключения внешнего прокси. В обычном режиме Compose этот порт доступен только внутри сети контейнеров.
+1. Create an A record for the server or proxy’s public IPv4 address. Add an AAAA record only if IPv6 works. Check both records from a Mac with `dig +short A atlas.example.org` and `dig +short AAAA atlas.example.org`. Keep DNS current if the server address changes. When using NAT, forward HTTP and HTTPS to the proxy. The Mac’s own address can change independently.
+2. If TCP ports 80 and 443 are available, use the bundled Caddy. Allow inbound connections to those ports in the host and provider firewalls. Restrict SSH to trusted networks. Caddy requires outbound access to a certificate authority and persistent writable storage. See [automatic HTTPS](https://caddyserver.com/docs/automatic-https).
+3. If either port is in use, identify the listener. For a working reverse proxy, follow section 4. For a different service, use a separate host or plan a coordinated migration. The installer will not stop unrelated services.
+4. Keep 8417 closed to external IPv4 and IPv6 connections. Check for conflicts before using native mode or an external proxy. With bundled Caddy in Compose, the service port stays inside the container network.
 
-На Ubuntu с **уже включённым UFW** проверьте правила, включая фактический порт SSH. Следующие разрешения нужны на узле, принимающем публичный HTTP и HTTPS. Включение UFW на удалённом сервере требует отдельной проверки доступа. [Инструкция Ubuntu](https://ubuntu.com/server/docs/how-to/security/firewalls/).
+On Ubuntu with **UFW already enabled**, check the rules, including the actual SSH port. Apply these rules on the machine accepting public web traffic. See the [Ubuntu firewall guide](https://ubuntu.com/server/docs/how-to/security/firewalls/).
 
 ```sh
 sudo ufw status verbose
@@ -60,17 +56,15 @@ sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 ```
 
-**Docker может направлять трафик на опубликованные порты в обход UFW.** Для обычного Compose публикуйте только 80 и 443 у Caddy. Не публикуйте порт приложения на всех интерфейсах. Для внешнего прокси на хосте допустима только привязка к `127.0.0.1:8417` на актуальном Docker Engine версии 28 или выше. Docker предупреждает о доступе соседних машин к локальным портам в старых версиях. [Docker и UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/), [публикация портов](https://docs.docker.com/engine/network/port-publishing/).
+If UFW is off, verify SSH access before enabling it. For SSH on TCP 22, first run `sudo ufw allow 22/tcp`. Adjust the port to match your setup. Keep your SSH connection open and the provider console available. Review every required rule before `sudo ufw enable`. Confirm that a second SSH session can connect.
 
-При выключенном UFW на новой Ubuntu сначала разрешите фактический порт SSH, затем 80 и 443. Оставьте первый SSH-сеанс открытым и держите доступ к консоли провайдера. Если SSH работает на 22/tcp, разрешите его командой `sudo ufw allow 22/tcp`. Проверьте весь перечень нужных правил до `sudo ufw enable`. Затем обязательно проверьте вход во второй сессии.
+**Docker can route published ports around UFW.** Publish only 80 and 443 on the bundled Caddy container. For a proxy on the same host, use only `127.0.0.1:8417` on Docker Engine 28 or later. Older Docker releases may expose loopback ports to neighboring hosts on the same network segment. See [Docker and UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/) and [port publishing](https://docs.docker.com/engine/network/port-publishing/).
 
-## 2. Установить системные пакеты
+## 2. Install prerequisites
 
-Команды этого раздела относятся к Linux и Docker. Выберите свою систему. При подготовке **без Docker** выполните только пункт 2.1 и перейдите к разделу 3.
+### 2.1. Common packages
 
-### 2.1. Общие пакеты
-
-На Ubuntu 24.04 LTS, других Ubuntu из таблицы и Debian выполните
+On Ubuntu 24.04 LTS, the other Ubuntu versions listed above, or Debian, run
 
 ```sh
 sudo apt update
@@ -79,7 +73,7 @@ make --version
 systemctl --version
 ```
 
-На RHEL или Fedora выполните
+On RHEL or Fedora, run
 
 ```sh
 sudo dnf install make ca-certificates curl python3 gnupg2 util-linux shadow-utils iproute
@@ -87,13 +81,15 @@ make --version
 systemctl --version
 ```
 
-В выводе ожидается GNU Make. Для установщика требуется Python 3.9 или новее. Используются только модули стандартной библиотеки. GnuPG шифрует резервные копии. Для native понадобятся работающий systemd и проверенный комплект из раздела 3.
+Check that the output identifies GNU Make. The installer uses Python 3.9 or later and its standard library. GnuPG encrypts backups. For native mode, skip to section 3.
 
-### 2.2. Docker на Ubuntu 24.04 LTS и Debian
+### 2.2. Docker on Ubuntu 24.04 LTS and Debian
 
-Нужны локальный Docker Engine 28+ с правами root без переназначения UID и плагин Compose 2.20+. Если они уже установлены, перейдите к пункту 2.4. На рабочем сервере сначала сверьте список конфликтующих пакетов со страницей своей системы в таблице. Удаление существующего Docker, Podman или containerd может остановить другие приложения. На таком хосте сначала согласуйте миграцию либо выберите native.
+Use local, rootful Docker Engine 28+ without UID remapping and the Compose plugin 2.20+. If both are already installed, go to section 2.4.
 
-Для чистой Ubuntu или Debian используйте официальный репозиторий Docker. Блок ниже рассчитан на стандартные значения `ID=ubuntu` или `ID=debian` в `/etc/os-release`. Проверьте их перед выполнением. На Ubuntu 24.04 ожидается кодовое имя `noble`. Если уже есть файл источника Docker или ключ, сначала проверьте существующую конфигурацию.
+The following commands assume a fresh host. On a working server check the vendor’s list of conflicting packages first. Removing Docker, Podman, or containerd can disrupt existing workloads. Plan a migration or choose native mode.
+
+Verify `ID=ubuntu` or `ID=debian` in `/etc/os-release`. Ubuntu 24.04 uses `noble`. If Docker keys or package sources are already present, review them before modifying anything.
 
 ```sh
 . /etc/os-release
@@ -113,32 +109,32 @@ sudo apt update
 sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 ```
 
-При ошибке получения ключа или проверки подписи остановитесь. После установки перейдите к пункту 2.4.
+Stop on any key retrieval or package signature error. Continue with section 2.4.
 
-### 2.3. Docker на RHEL или Fedora
+### 2.3. Docker on RHEL and Fedora
 
-Выберите **один** репозиторий. На чистом RHEL с подключёнными системными репозиториями выполните
+Select **one** repository. On a fresh RHEL server with system repositories enabled, run
 
 ```sh
 sudo dnf install dnf-plugins-core
 sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
 ```
 
-На Fedora с DNF5 выполните
+For Fedora using DNF5, run
 
 ```sh
 sudo dnf config-manager addrepo --from-repofile https://download.docker.com/linux/fedora/docker-ce.repo
 ```
 
-Установите пакеты. Перед подтверждением импорта ключа сравните отпечаток с официальной инструкцией Docker для своей системы из таблицы.
+Install Docker on the selected platform. Before confirming a key import, compare the fingerprint with the official installation page linked above.
 
 ```sh
 sudo dnf install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 ```
 
-### 2.4. Запуск и проверка Docker
+### 2.4. Start and check Docker
 
-На новом сервере включите запуск при загрузке. Для действующего Docker достаточно проверить две последние команды.
+On a fresh server enable startup at boot. If the Docker daemon is already managed, only run the last two commands.
 
 ```sh
 sudo systemctl enable --now docker
@@ -146,46 +142,48 @@ sudo docker version
 sudo docker compose version
 ```
 
-Проверьте наличие версий клиента, сервера и [плагина Compose](https://docs.docker.com/reference/cli/docker/compose/version/). Участникам проектов права на Docker не требуются.
+Verify the client, server, and [Compose plugin](https://docs.docker.com/reference/cli/docker/compose/version/) versions. Project members do not need Docker permissions.
 
-## 3. Установить Атлас
+## 3. Install Atlas
 
-### Получить проверенный комплект
+### Obtain a trusted release
 
-Для установки выберите **один** путь. Нельзя запускать команды Make из непроверенных архивов. Они исполняют код с правами текущего пользователя, при установке запрашивается `sudo`.
+Verify the archive before running anything from it, including `make help`. A Makefile can execute code as your user, and the installer requests sudo for administrative operations.
 
-**Из исходников.** На доверенной машине сборки нужны проверенная ревизия проекта, Go по версии из `server/go.mod`, Python 3.9+, GNU Make, curl и сеть для загрузки модулей Go и Caddy. Из корня исходников выполните
+**Build from source.** On a trusted build machine, check out a verified revision. Install the Go version specified in `server/go.mod`, Python 3.9+, GNU Make, and curl. Allow access to Go modules and the Caddy release. From the repository root, run
 
 ```sh
 make linux-release VERSION=0.1.0
 ```
 
-В `dist/` появятся `atlas-linux-amd64.tar.gz`, `atlas-linux-arm64.tar.gz` и `SHA256SUMS`. Сборка включает готовый бинарник службы и [Caddy 2.11.9](https://github.com/caddyserver/caddy/releases/tag/v2.11.9), сверенный с зафиксированной суммой SHA-512. В составе архива находятся установщик, конфигурации и лицензия Caddy. Устанавливать Go на целевой сервер не нужно. Перенесите архив и манифест по защищённому каналу с доверенной машины, сверьте хэш по независимому каналу или подпишите манифест.
+The `dist/` directory will contain `atlas-linux-amd64.tar.gz`, `atlas-linux-arm64.tar.gz`, and `SHA256SUMS`. Both archives include the server binary, [Caddy 2.11.9](https://github.com/caddyserver/caddy/releases/tag/v2.11.9) verified against a pinned SHA-512 digest, its license, service configuration, and the installer. Go is not required on the target server. Transfer the archive securely and confirm its hash over an independent channel, or sign the manifest.
 
-**Готовый выпуск.** Принимайте комплект только от проверяемого издателя. Манифест без подписи в том же хранилище, что и архив, обнаруживает случайную порчу, но не подмену. На машине выпуска с уже имеющимся ключом подписи издатель выполняет из `dist/`
+**Use a published archive.** A checksum file distributed alongside an archive can detect corruption. An attacker who replaces both can still provide matching hashes. If the publisher has a trusted signing key, the publisher can sign the manifest from `dist/` with
 
 ```sh
 gpg --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS
 ```
 
-На сервере получите архив нужной архитектуры, `SHA256SUMS`, `SHA256SUMS.asc` и открытый ключ издателя. Назовите файл ключа `publisher.asc` и посмотрите полный отпечаток
+On the server, obtain your archive, `SHA256SUMS`, `SHA256SUMS.asc`, and the publisher’s public key. Save the key as `publisher.asc` and check its full fingerprint.
 
 ```sh
 keydir=$(mktemp -d)
 gpg --homedir "$keydir" --show-keys --with-fingerprint publisher.asc
 ```
 
-Сверьте отпечаток ключа издателя по независимому доверенному каналу, включая все цифры. При расхождении остановитесь. Запишите сверенный отпечаток без пробелов в переменную `FINGERPRINT`. Экспортируйте только этот ключ и проверьте подпись
+Confirm the entire fingerprint over an independent trusted channel. Stop if it does not match. Put the verified fingerprint without spaces in the `FINGERPRINT` variable. Export that key alone and verify the signature.
 
 ```sh
 gpg --homedir "$keydir" --import publisher.asc &&
-  gpg --homedir "$keydir" --export "${FINGERPRINT:?Укажите отпечаток}" > atlas-release.gpg &&
+  gpg --homedir "$keydir" --export "${FINGERPRINT:?Set the verified fingerprint}" > atlas-release.gpg &&
   gpgv --keyring "$PWD/atlas-release.gpg" SHA256SUMS.asc SHA256SUMS
 ```
 
-При любой ошибке прервите установку. Для обычного артефакта CI без подписи используйте доверенную сборку из исходников либо независимо подтверждённый хэш точного файла. Подпись и ключ издателя не создаются сборкой автоматически.
+Stop on any verification error. CI does not generate signing credentials or sign the manifest by default. For unsigned artifacts, use a trusted source build or an independently confirmed digest of the exact archive.
 
-**Распаковка на Linux.** В новом пустом каталоге с проверенными файлами выполните следующий блок. Для ARM замените `amd64` на `arm64`.
+### Extract and check
+
+Use a fresh private directory containing the verified files. For ARM, replace `amd64` with `arm64`.
 
 ```sh
 umask 077
@@ -195,34 +193,36 @@ grep -F "  $bundle.tar.gz" SHA256SUMS | sha256sum --check - &&
   cd "$bundle"
 ```
 
-Проверьте, что смена каталога прошла успешно. Дальнейшие команды выполняйте из распакованного комплекта с его `Makefile`. При первом вызове с правами администратора понадобится пароль `sudo`. Установщик хранит версии в `/opt/atlas-sync`, данные в `/var/lib/atlas-sync/data`, сертификаты встроенного прокси в `/var/lib/atlas-sync/caddy`. Оба режима создают отдельные системные учётные записи. Существующие службы и каталоги с теми же именами требуют отдельной проверки.
+Confirm that you entered the extracted directory. Run the remaining commands there. Atlas stores releases in `/opt/atlas-sync`, service data in `/var/lib/atlas-sync/data`, and bundled proxy certificates in `/var/lib/atlas-sync/caddy`. Both modes create dedicated system accounts. Existing accounts, units, or directories with these names need review before installation.
 
 ```sh
 make help
 make doctor
 ```
 
-Справка показывает доступные цели и параметры. Диагностика выводит ОС, архитектуру, наличие утилит, время, место на диске и слушающие порты. Сверьте сведения с требованиями выбранного способа. Отсутствие Docker допустимо в режиме native. Установка повторяет проверки для выбранного режима, домена и прокси.
+Review the system, architecture, tool availability, clock, free space, and listening ports. Missing Docker is fine in native mode. Installation checks the selected mode and domain before starting services.
 
-При свободных 80 и 443 выберите **одну** команду. Рекомендуемая установка через Compose
+### Install with bundled HTTPS
+
+With TCP 80 and 443 available, choose **one** command. The recommended option uses Compose.
 
 ```sh
 make install MODE=docker DOMAIN=atlas.example.org
 ```
 
-Установка без Docker
+For a standalone installation without Docker, use
 
 ```sh
 make install MODE=native DOMAIN=atlas.example.org
 ```
 
-При существующем прокси вместо этих команд используйте раздел 4. Установщик сохраняет режим и домен, создаёт хранилище, настраивает автозапуск и запускает службы. Повтор с теми же параметрами сохраняет данные и владельца. Смена режима требует отдельного переноса данных.
+If you already operate a reverse proxy, use section 4 instead. Installation records the mode and domain, prepares storage, and configures startup. Repeating the same install keeps the owner and data intact. Changing mode requires a data migration.
 
-В Compose данные и сертификаты остаются в постоянных томах. Для контейнеров применяется [политика перезапуска `unless-stopped`](https://docs.docker.com/engine/containers/start-containers-automatically/). В native сервис работает от отдельного пользователя без прав root, слушает `127.0.0.1:8417` и перезапускается через [systemd с `Restart=on-failure`](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html). У Caddy отдельная служба. Ключи и данные должны храниться вне каталога релиза.
+Compose uses persistent storage for data and certificates and the [unless-stopped restart policy](https://docs.docker.com/engine/containers/start-containers-automatically/). In native mode the service runs under a dedicated unprivileged user, listens on `127.0.0.1:8417`, and uses [systemd with Restart=on-failure](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html). Caddy runs as a separate unit. Keys and data remain outside the release directory.
 
-## 4. Подключить существующий прокси
+## 4. Use an existing proxy
 
-Этот вариант рассчитан на прокси, работающий непосредственно на том же Linux-хосте. Выберите команду своего режима.
+For a reverse proxy running directly on the same Linux host, select one command.
 
 ```sh
 make install MODE=docker DOMAIN=atlas.example.org PROXY=external
@@ -232,11 +232,11 @@ make install MODE=docker DOMAIN=atlas.example.org PROXY=external
 make install MODE=native DOMAIN=atlas.example.org PROXY=external
 ```
 
-1. Добавьте на прокси отдельный виртуальный хост для своего домена с действительным сертификатом. Направьте запросы по HTTP на `127.0.0.1:8417`. Сохраните исходный Host, передавайте исходную схему HTTPS и перезаписывайте присланные клиентом заголовки пересылки.
-2. Отключите кэширование данных синхронизации и запись секретов в журналы. Проверьте конфигурацию штатной командой прокси и примените её без остановки других сайтов.
-3. Если прокси сам в контейнере, его `127.0.0.1` указывает внутрь контейнера. Для Compose потребуется общая закрытая сеть и имя службы `sync:8417`. Подключите прокси к сети `atlas-sync_atlas`, сохранив этот выбор в его конфигурации. Для прокси на другой машине понадобится защищённый канал. Не открывайте 8417 в интернет ради такой схемы.
+1. Create a separate HTTPS virtual host for your domain and forward requests over HTTP to `127.0.0.1:8417`. Preserve Host and Authorization, support WebSocket upgrades, set the original scheme to HTTPS, and replace untrusted forwarding headers.
+2. Disable caching for sync requests and keep secrets out of the logs. Validate the proxy configuration before reloading. Preserve the existing sites.
+3. In a separate proxy container, loopback points back to the proxy itself. With Docker Compose, connect that proxy to the private `atlas-sync_atlas` network and use `sync:8417`. Persist this network selection in the proxy configuration. For a proxy on another machine arrange a protected channel. Do not expose port 8417 to the internet.
 
-Для существующего Caddy на том же хосте добавьте отдельный блок для своего домена к действующему Caddyfile. Сохраните исходный файл и остальные сайты. Оставьте поддержку долгих соединений WebSocket. [Документация Caddy по проксированию](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
+For [Caddy on the host](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy), back up your Caddyfile and add a separate site block.
 
 ```caddyfile
 atlas.example.org {
@@ -244,75 +244,73 @@ atlas.example.org {
 }
 ```
 
-Если Caddy читает `/etc/caddy/Caddyfile` и запущен через штатный systemd-сервис, проверьте конфигурацию перед перезагрузкой. При ошибке проверки не применяйте её.
+If Caddy uses the standard systemd unit and `/etc/caddy/Caddyfile`, validate before reloading. Stop if validation fails.
 
 ```sh
-sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-sudo systemctl reload caddy
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile &&
+  sudo systemctl reload caddy
 ```
 
-## 5. Проверить доступ и привязать владельца
+## 5. Verify HTTPS and pair the owner
 
 ```sh
 make status
 ```
 
-Проверьте версию, выбранный режим и состояние служб. С другой машины проверьте сертификат и доступность HTTPS, заменив домен. Дождитесь ответа 200 от `/health`. При первом запуске выпуск сертификата потребует времени. Работа синхронизации проверяется отдельно.
+Check the release version, mode, and service status. From another machine check the TLS certificate and wait for an HTTP 200 response. Initial certificate issuance can take time.
 
 ```sh
 curl -fsS -o /dev/null -w '%{http_code}\n' https://atlas.example.org/health
 ```
 
-Повторите проверку слушающих портов из раздела 1. Для Docker дополнительно проверьте публикации через `sudo docker ps`. Убедитесь с внешнего узла, что TCP-соединение на 8417 установить нельзя по всем опубликованным адресам сервера.
+Repeat the port inspection from section 1 and check Docker mappings with `sudo docker ps` where applicable. From outside the server, confirm that port 8417 cannot be reached at any published address.
 
-Администратор запускает привязку в закрытой консоли сервера или по SSH.
+An administrator runs the next command in a private server console or SSH session.
 
 ```sh
 make pair
 ```
 
-1. Код первого владельца действует 10 минут. Владелец вводит домен и код в своём Атласе в разделе «Настройки → Способ обмена → Свой сервер». Выпуск кода доступен только на сервере через локальный административный интерфейс. Не отправляйте его в чат и не сохраняйте в журнале. Повторное использование и выпуск второго владельца той же командой должны блокироваться. По истечении срока неиспользованного кода запросите новый. Публичная админка для этого не нужна.
-2. Владелец создаёт приглашение в конкретный проект. Ссылка действует 15 минут и предназначена для одного устройства. Участник открывает её на своём Mac либо вставляет в «Войти по приглашению» и сверяет адрес сервера. Оба сверяют четыре слова через другой канал, например голосом по знакомому номеру. Если все слова совпали, владелец подтверждает устройство. При расхождении отклоняет запрос и отзывает приглашение.
-3. Проверьте передачу пробного изменения между двумя Mac в обе стороны. Участник должен видеть только разрешённый проект. Повторное открытие использованного приглашения не должно дать доступ.
-4. При потере Mac владелец отзывает устройство в приложении. Проверьте прекращение выдачи новых пакетов и смену ключей для последующих изменений. Уже полученные локальные копии удалённо изъять нельзя.
+1. The first owner code lasts ten minutes. Enter the domain and code in the owner’s Mac app. The public API cannot issue codes. Keep codes out of chats and logs. A new code invalidates the previous one. After the first owner is paired, issuing another owner code is blocked.
+2. Create an invitation for one project. It is valid for one device for 15 minutes. The recipient opens the link or pastes it into the invitation dialog and checks the server address. Compare all four words over a separate channel, such as a call to a known number. Confirm only the intended device. If the words differ, reject the request and revoke the invitation.
+3. Send a test edit in both directions. Verify that only the invited project is available. Reopening the invitation must not grant access to another device.
+4. If a Mac is lost, revoke it on the owner’s Mac. Check that the device receives no new packets and that subsequent updates use new keys. Revocation cannot erase copies the device already received.
 
-После успешного входа проверьте соединение из разных сетей. Переключите один Mac с Wi-Fi на точку доступа телефона. Убедитесь, что приложение самостоятельно продолжило обмен. Для отложенной доставки отключите второй Mac, отправьте правку с первого, дождитесь подтверждения сервера и выключите первый Mac. Откройте второй и проверьте получение правки ровно один раз. Задание ИИ выключенного устройства должно остаться в ожидании.
+Test across different networks and after switching one Mac to a phone hotspot. To verify delayed delivery, disconnect the second Mac, submit an edit from the first, wait for the service acknowledgement, and shut down the first Mac. The second Mac should receive the edit once when it reconnects. A model job assigned to an offline Mac should wait.
 
-## 6. Обслуживание
+## 6. Operations
 
-| Команда проекта | Что проверить |
+| Command | Expected result |
 |---|---|
-| `make status` | Версия, состояние службы, хранилища и прокси под управлением Атласа |
-| `make logs` | Последние ошибки без содержимого проектов, приглашений и ключей |
-| `make restart` | После перезапуска данные и привязка владельца сохранены |
-| `make stop` | Синхронизация остановлена, тома, конфигурация и ключи сохранены |
-| `make start` | Синхронизация возобновлена, клиенты подключаются |
+| `make status` | Version, configuration, local service health and managed proxy status |
+| `make logs` | Recent diagnostics without project contents, invitation codes, or keys |
+| `make restart` | The service returns with the same data and owner |
+| `make stop` | Sync stops. Configuration, volumes, and keys remain |
+| `make start` | Sync resumes and clients can reconnect |
 
-После плановой перезагрузки сервера повторите `make status` и обмен пробным изменением. Внешним прокси администратор управляет отдельно.
+After a scheduled reboot, repeat `make status` and the two-way edit check. Manage external proxies separately.
 
-### Копии, обновление и откат
+### Back up, update, and roll back
 
-1. Выполните `make backup`. Задайте уникальный длинный пароль от 12 символов. Служба остановится на время создания зашифрованной копии и вернётся в прежнее состояние. Дождитесь пути к файлу в `/var/lib/atlas-sync/backups/`. В архив входят база пакетов и доступов, домен, режим, прокси и версия. Caddy получает сертификаты заново. Предусмотрите место для базы, промежуточного архива и его зашифрованной копии. Сохраните архив вне сервера, секрет восстановления отдельно. Клиентские ключи и способ восстановления доступа владельца требуют отдельного хранения. Серверная копия их не заменяет.
-2. Проверьте восстановление на закрытом стенде по инструкции ниже. Сохраните предыдущий подписанный комплект. Назначьте окно обслуживания и приостановите клиентскую запись на время перехода.
-3. Проверьте подпись и распакуйте новый комплект по разделу 3 в отдельном каталоге. В нём выполните `make update VERSION=…`, подставив точную версию из `release.json`. Установщик проверяет целостность файлов комплекта, совпадение версии и формат хранилища. Перед переключением он создаёт дополнительную зашифрованную копию. Введите пароль для неё. Затем проверьте `make status`, `make logs` и синхронизацию.
-4. При сбое старта установщик пытается вернуть прежний комплект. Если проблема обнаружена после успешного старта, выполните `make rollback` из текущего комплекта, задайте пароль для новой копии и повторите проверку. При необратимой миграции команда должна отказаться от отката. Восстановите предыдущее состояние на отдельном экземпляре. Все изменения после создания копии могут потребовать повторной синхронизации.
+1. Run `make backup`. Use a unique passphrase of at least 12 characters. The service stops during the encrypted backup and returns to its former state afterward. Save the archive from `/var/lib/atlas-sync/backups/` off the server and keep the passphrase separately. The archive includes the packet and access database, domain, mode, proxy selection, and version. Caddy obtains fresh certificates after a clean restore. Allow enough disk space for the database, a temporary archive, and the encrypted copy. Back up the owner’s recovery material separately. The server has no client decryption keys.
+2. Test restoration on an isolated host. Keep the previous verified release. Schedule maintenance and pause client writes during the transition.
+3. Verify the next archive and unpack it into a new directory as described in section 3. Run `make update VERSION=…` there with the exact version from `release.json`. Atlas checks the packaged files, version, and storage format. It takes an additional encrypted backup before switching. Enter its passphrase when prompted.
+4. If startup fails, the installer attempts to switch back. For problems discovered later, run `make rollback` and provide a passphrase for another backup. Recheck status, logs, and synchronization. If the data format is incompatible, restore a matching backup on an isolated host. Changes made after the snapshot may need to be synchronized again.
 
-### Восстановление на чистом закрытом экземпляре
+### Restore on a clean, isolated instance
 
-1. Изолируйте новый хост от клиентов до установки. Не переключайте публичный DNS. Подготовьте проверенный комплект точно той же версии с исходным доменом. Для закрытого стенда используйте `PROXY=external` и изолированный тестовый прокси. Не привязывайте нового владельца.
-2. После установки выполните `make stop`, затем `make restore BACKUP=…`, указав абсолютный путь к архиву. Введите пароль восстановления через защищённый запрос. Установщик проверит пустоту базы, расшифрует и проверит архив, сопоставит версию и домен. Служба сбросит доступы кроме владельца и аннулирует приглашения до замены пустой базы.
-3. Выполните `make start` и `make status`. Через закрытый доступ проверьте чтение проекта доверенным Mac, состав устройств и список отзывов. Повторно пригласите только тех участников, кому доступ разрешён сейчас.
-4. При аварийном переключении остановите старый экземпляр, проверьте TLS и только потом направьте клиентов на восстановленный сервер. Не допускайте одновременной записи на две копии.
+1. Keep the new machine inaccessible to clients. Leave production DNS untouched. Install the same version for the same domain. For a private test, choose `PROXY=external` and an isolated test proxy. Do not pair a new owner.
+2. Run `make stop`, then `make restore BACKUP=…` with the absolute archive path. Enter the passphrase at the prompt. The installer checks that the target database is empty, decrypts and validates the archive, and checks the version and domain. Before replacing the empty database, recovery invalidates invitations and removes device access except for the owner.
+3. Run `make start` and `make status`. From the trusted owner device, verify project contents and access. Reinvite only current participants.
+4. For a real recovery, stop the old instance, check TLS, then switch clients to the recovered server. Prevent concurrent writes to both instances.
 
-### Если что-то пошло не так
+### Troubleshooting
 
-| Симптом | Первое действие |
+| Symptom | First action |
 |---|---|
-| Не удаётся установить | Сверьте `make doctor`, архитектуру комплекта и владельцев портов. При конфликте системных пакетов рассмотрите native |
-| Нет сертификата | Сверьте A и AAAA, время, маршрутизацию TCP 80/443, права записи Caddy и журнал прокси |
-| Прокси отвечает 502 | Проверьте `make status`, `make logs` и доступность адреса службы из сети самого прокси |
-| Служба падает после перезапуска | Проверьте свободное место, права на данные и журнал запретов SELinux. Сохраните защиту SELinux включённой |
-| Приглашение просрочено | Владелец выдаёт новое приглашение. Повторная привязка сервера не требуется |
-| Доступен порт 8417 извне | Сразу ограничьте вход на сетевом экране провайдера, остановите службу, исправьте публикацию порта и повторите внешнюю проверку |
-
-**Для подтверждения совместимости** на каждой заявленной платформе нужны фактические проверки обоих режимов, занятого порта, запуска после перезагрузки, привязки и отзыва, обмена между двумя Mac, обновления, отката и восстановления из копии. До этого список платформ остаётся планом испытаний.
+| Installation fails | Review `make doctor`, CPU architecture, and port owners. If package conflicts exist, consider native mode |
+| Certificate missing | Check DNS A and AAAA, clock, TCP 80 and 443, Caddy storage permissions, and proxy logs |
+| HTTP 502 | Check `make status`, `make logs`, and upstream connectivity from the proxy’s own network |
+| Service stops after restart | Check disk space, data permissions, and SELinux denials. Keep SELinux enabled |
+| Invitation expired | Issue another project invitation. Owner pairing is independent |
+| Port 8417 reachable externally | Restrict inbound traffic at the provider firewall, stop sync, correct port mappings, and repeat the external check |

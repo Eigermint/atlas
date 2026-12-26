@@ -11,8 +11,8 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
  try {
    const [line]=await once(server.stdout,'data'),origin=line.toString().trim();
    browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
-   const context=await browser.newContext({colorScheme:'light',viewport:{width:1440,height:940}});
-   const other=await browser.newContext({colorScheme:'dark'});
+   const context=await browser.newContext({locale:'ru-RU',colorScheme:'light',viewport:{width:1440,height:940}});
+   const other=await browser.newContext({locale:'ru-RU',colorScheme:'dark'});
    const page=await context.newPage(),peer=await other.newPage();
    const errors=[];for(const p of [page,peer])p.on('pageerror',e=>errors.push(e.message));
    const control=p=>p.getByRole('combobox',{name:'Тема интерфейса'});

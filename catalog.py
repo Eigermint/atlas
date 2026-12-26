@@ -39,6 +39,7 @@ def index_file(root,path):
         text='\n'.join(files.values())
         files.update({p:v for p,v in data['files'].items() if isinstance(v,str) and v.startswith('data:') and Path(p).name in text})
         row.update(kind='board',title=data.get('name') or path.stem,count=len(screens),href=quote(rel,safe='/'),
+                   index=[{k:s.get(k,'') for k in ('id','title','page','section','flow')} for s in screens],
                    preview={'screens':cover,'files':files,'css':data.get('css',[])})
         if rel in ('index.html','examples/live.html'):
             row['seedKey']=data.get('key')
@@ -48,7 +49,8 @@ def index_file(root,path):
         row.update(kind='artifact',title=pkg['name'],count=1,package=pkg)
     return row
 
-def refresh(root=ROOT):
+def refresh(root=ROOT, destination=None):
+    destination=destination or root/'library-data.js'
     files=[root/'index.html',root/'examples'/'live.html']
     demo_root=root/'examples'/'screens'; demo_manifest=demo_root/'screens.json'
     sizes={}
@@ -70,9 +72,8 @@ def refresh(root=ROOT):
                 rows.append(row)
             except (OSError,ValueError,TypeError,KeyError) as err:print(f'Пропущен {p.name}: {err}',file=sys.stderr)
     content='globalThis.atlasDiskCatalog='+json.dumps(rows,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')+';\n'
-    with tempfile.NamedTemporaryFile(dir=root,delete=False,mode='w',encoding='utf-8') as out:
+    with tempfile.NamedTemporaryFile(dir=destination.parent,delete=False,mode='w',encoding='utf-8') as out:
         out.write(content)
-    os.replace(out.name,root/'library-data.js')
+    os.replace(out.name,destination)
     return len(rows)
 if __name__=='__main__':print('В каталоге:',refresh())
-

@@ -1,0 +1,289 @@
+"""Local API used by the desktop window and the trusted library page."""
+import json
+import re
+import threading
+import time
+
+import projects
+import team_settings
+import transport
+import variants
+from team_changes import action_anchor, path_for, select_primary, snapshot
+from team_store import (PREFIX, SETTINGS, Store, board_id, board_url, by_event, check_event, feed,
+                        get_version, local, may_edit, now, packed, remember_version, require,
+                        room, save_local, store_event, text, uid)
+from team_sync import Sync
+
+
+def title_of(db,board):
+    meta=variants.record(db,'library-meta',board) or {}
+    if meta.get('purged') or meta.get('trashed'):return None
+    data=db.execute("SELECT json_extract(cast(body as text),'$.title') FROM records WHERE space IN ('items','team-items') AND k=?",(board,)).fetchone()
+    return meta.get('title') or (data[0] if data else board.removeprefix('disk:'))
+
+
+def validate_anchor(anchor):
+    if not anchor:return
+    require(isinstance(anchor,dict),'Неверная ссылка.')
+    for field in ('id','title','label','version'):text(anchor[field],1024)
+    require(isinstance(anchor.get('ids'),list) and 1<=len(anchor['ids'])<=32,'Выделите экран.')
+    for sid in anchor['ids']:text(sid,512)
+    text(anchor.get('selector',''),8192,True)
+
+
+class Team:
+    def __init__(self,host):
+        from team_jobs import Jobs
+        self.root=host.root
+        self.store=Store(host.database)
+        self.sync=Sync(self)
+        self.rules=team_settings.validate_rules
+        self.jobs=Jobs(self)
+        self.sync.start()
+        self.jobs.start()
+
+    def close(self):
+        self.jobs.close()
+        self.sync.close()
+
+    def error(self,source,error):
+        latest=(source,type(error).__name__)
+        if getattr(self,'last_error',None)!=latest:
+            self.last_error=latest
+            self.store.notify()
+
+    def purge(self,db,board):
+        info=room(db,board)
+        if info and info['state'] in ('active','confirming','invited') and info['role']=='owner':
+            raise ValueError('Перед удалением отзовите доступ участника или приглашение.')
+        for name in ('team_parts','team_rejected','team_outbox','team_seen','team_feed','team_reads','team_snapshots',
+                     'team_auto','team_jobs','team_keys','team_rooms'):
+            db.execute(f'DELETE FROM {name} WHERE board=?',(board,))
+        for key in ('permit:','repo:','rules:','remote-models:','source:'):
+            db.execute('DELETE FROM team_local WHERE k=?',(key+board,))
+
+    def room_info(self,db,board):
+        info=room(db,board)
+        if not info:return None
+        result={k:info[k] for k in ('server','role','peer_role','owner','peer','peer_name','state','pending','cursor')}
+        if info['invite'] and (info['pending'] or info['state']=='pending'):
+            member=info['pending'] if info['role']=='owner' else self.store.actor(db,board)
+            result['words']=transport.words(info['project'],self.store.vault.open(info['invite']),info['owner'],member)
+        result['queued']=db.execute('SELECT count(*) FROM team_outbox WHERE board=?',(board,)).fetchone()[0]
+        result['connection'],result['error']=self.sync.status.get(board,('waiting',''))
+        present=self.sync.presence.get(board)
+        if present and time.monotonic()-present[0]<10:result['presence']=present[1]
+        return result
+
+    def projects(self,db):
+        rows=db.execute("""SELECT r.k,json_extract(cast(r.body as text),'$.title') title,x.role
+            FROM records r LEFT JOIN team_rooms x ON x.board=r.k
+            WHERE r.space IN ('items','team-items') AND json_extract(cast(r.body as text),'$.kind')='board'""")
+        result=[]
+        for bid,title,role in rows:
+            meta=variants.record(db,'library-meta',bid) or {}
+            if meta.get('trashed') or meta.get('purged'):continue
+            item={'board':bid,'source':local(db,'source:'+bid,''),'title':meta.get('title') or title,'path':board_url(bid),'role':role}
+            result.append(item)
+        return result
+
+    def dashboard(self,db):
+        who=team_settings.profile(db)
+        job_list,requests=self.jobs.dashboard(db)
+        cards=self.projects(db)
+        labels={r['board']:r['title'] for r in cards}
+        inbox=[]
+        rooms=[]
+        for (board,) in db.execute('SELECT board FROM team_rooms'):
+            info=self.room_info(db,board)
+            if info['state'] in ('revoked','denied'):continue
+            rooms.append(dict(info,board=board))
+            if info['pending'] or info['state'] in ('pending','receiving'):
+                inbox.append(dict(board=board,title='Подтвердите новый Mac' if info['pending'] else 'Ждём подтверждения',
+                                  source=labels.get(board,info['server']),action='devices'))
+        activity=[]
+        for bid,seq,read,body in db.execute("""SELECT f.board,f.seq,coalesce(r.seq,0),f.body
+               FROM team_feed f LEFT JOIN team_reads r ON r.board=f.board ORDER BY f.seq DESC LIMIT 500"""):
+            e=json.loads(body)
+            if bid.startswith(PREFIX) and bid not in labels:continue
+            label=labels.get(bid) or title_of(db,bid)
+            if not label:continue
+            title=e.get('text') or e.get('title') or ''
+            if not title:continue
+            card=dict(board=bid,title=title[:175],source=label+' · '+e['name'],id=e['id'],
+                      action='message',at=e['at'])
+            activity.append(card)
+            if e['kind'] in ('message','conflict','decision','vote','answer','consensus','proposal') and (
+                seq>read and e['actor']!=self.store.actor(db,bid)):
+                inbox.append(card)
+        waiting=sum(r['queued'] for r in rooms)
+        online=sum(r['connection']=='online' for r in rooms)
+        status='Личная библиотека'
+        if rooms:
+            status=f'В очереди: {waiting}' if waiting else f'На связи: {online} из {len(rooms)}'
+        return dict(projects=cards,inbox=requests+inbox,jobs=job_list,activity=activity,rooms=rooms,
+                    profile=who,status=status,rev=self.store.serial)
+
+    def state(self,db,args):
+        board=board_id(args)
+        info=self.room_info(db,board)
+        if board.startswith(PREFIX):require(info,'Проект не найден.')
+        actor=self.store.actor(db,board)
+        entries=feed(db,board,200,args.get('before',0))
+        for e in entries:
+            if e['kind']=='ask':e.pop('context',None)
+        return dict(board=board,room=info,profile=team_settings.profile(db),actor=actor,feed=entries,
+                    rules=local(db,'rules:'+board,SETTINGS),jobs=self.jobs.list(db,board),
+                    models=self.jobs.choices(db,board),rev=self.store.serial,
+                    more=bool(entries and db.execute('SELECT 1 FROM team_feed WHERE board=? AND seq<?',
+                                                  (board,entries[0]['seq'])).fetchone()))
+
+    def message(self,db,board,args):
+        anchor=action_anchor(db,self.root,board,args.get('anchor'))
+        thread=text(args.get('thread') or '',64,True)
+        if thread:
+            question=by_event(db,board,thread)
+            require(question['kind']=='message','Неверное обсуждение.')
+            if not anchor:anchor=question['anchor']
+        item=self.store.event(db,board,'message',text=text(args['text'],16000),anchor=anchor,thread=thread)
+        self.jobs.schedule(db,board,item)
+        return {'id':item['id']}
+
+    def vote(self,db,board,anchor,field,actor):
+        rules=local(db,'rules:'+board,SETTINGS)
+        rule=rules[field]
+        info=room(db,board)
+        if rule=='owner' and info:require(actor==info['owner'],'Решение принимает владелец.')
+        count=2 if rule=='both' else 1
+        vote_key='votes:'+board+':'+field+':'+anchor['id']
+        votes=local(db,vote_key,{})
+        stamp=anchor['version']
+        if votes.get('version')!=stamp or votes.get('rules')!=rules:
+            votes=dict(version=stamp,rules=rules,people=[])
+        if actor not in votes['people']:votes['people'].append(actor)
+        save_local(db,vote_key,votes)
+        if len(votes['people'])<count:return False
+        if field=='accept':
+            select_primary(db,self.root,board,anchor)
+            save_local(db,'accepted:'+board+':'+anchor['id'],stamp)
+        else:save_local(db,'approved:'+board+':'+anchor['id'],stamp)
+        return True
+
+    def decision(self,db,board,args):
+        may_edit(db,board)
+        decision=args['decision']
+        require(decision in ('accept','develop','return','record'),'Выберите решение.')
+        if decision=='record':
+            return self.store.event(db,board,'decision',text=text(args['text'],4000),anchor={},decision='record')
+        anchor=action_anchor(db,self.root,board,args.get('anchor'))
+        require(anchor and anchor['version']==args.get('version'),'Экран изменился. Откройте свежий вариант.')
+        if decision=='return':
+            team_settings.invalidate_votes(db,board,anchor['id'])
+            return self.store.event(db,board,'decision',text=text(args['text'],4000),
+                                    anchor=anchor,decision='return')
+        if decision=='develop':
+            require(local(db,'accepted:'+board+':'+anchor['id'])==anchor['version'],'Сначала утвердите эту редакцию.')
+        actor=self.store.actor(db,board)
+        ok=self.vote(db,board,anchor,decision,actor)
+        label='Выбран вариант' if decision=='accept' else 'Передача в разработку одобрена'
+        item=self.store.event(db,board,'vote',text=(label if ok else 'Ждём второй голос')+' · '+anchor['title'],
+                              decision=decision,anchor=anchor,rules=local(db,'rules:'+board,SETTINGS))
+        return dict(approved=ok,id=item['id'])
+
+    def remote(self,db,info,event):
+        board=info['board']
+        kind=event['kind']
+        actor=info['peer']
+        if kind=='models':
+            models=event['models']
+            require(isinstance(models,list) and len(models)<=50,'Неверный список подключений.')
+            safe=[]
+            for item in models:
+                require(re.fullmatch('[a-f0-9]{32}',item['id']),'Неверная модель.')
+                safe.append(dict(id=item['id'],name=text(item['name'],80),model=text(item['model'],160),
+                                 actions=[a for a in ('reply','variant','read','write') if a in item.get('actions',[])]))
+            save_local(db,'remote-models:'+board,safe)
+            db.execute('UPDATE team_rooms SET peer_name=? WHERE board=?',(text(event['name'],80),board))
+            return
+        check_event(event)
+        require(actor==event['actor'],'Подмена автора.')
+        if db.execute('SELECT 1 FROM team_feed WHERE board=? AND id=?',(board,event['id'])).fetchone():return
+        require(kind in ('message','rules','vote','decision','auto','job','ask','review-request',
+                          'proposal','answer','consensus','agree','cancel','status','summary'),
+                'Неизвестный тип сообщения.')
+        text(event.get('text',''),128000,True)
+        anchor=event.get('anchor',{})
+        validate_anchor(anchor)
+        if anchor:
+            snap=snapshot(db,self.root,board)
+            if projects.signature(snap['package'])==anchor.get('snapshot'):
+                remember_version(db,board,snap)
+        if kind=='rules':
+            require(actor==info['owner'],'Правила меняет владелец.')
+            team_settings.invalidate_votes(db,board)
+            save_local(db,'rules:'+board,self.rules(event['rules']))
+        if kind=='vote':
+            field=event.get('decision')
+            require(field in ('accept','develop'),'Неверный голос.')
+            if event.get('rules')==local(db,'rules:'+board,SETTINGS):
+                fresh=action_anchor(db,self.root,board,anchor)
+                if fresh['version']==anchor['version']:
+                    self.vote(db,board,anchor,field,actor)
+                else:event['text']='Голос относится к прежней версии.'
+        if kind=='decision' and event.get('decision')=='return':
+            team_settings.invalidate_votes(db,board,anchor['id'])
+        store_event(db,board,event)
+        db.execute('UPDATE team_rooms SET peer_name=? WHERE board=?',(event['name'],board))
+        if kind=='message':self.jobs.schedule(db,board,event)
+        if kind not in ('message','decision','vote','auto','rules'):
+            self.jobs.received(db,info,event)
+
+    def command(self,args):
+        action=args.get('action')
+        require(isinstance(action,str),'Нужна команда.')
+        if action in team_settings.ACTIONS:return team_settings.handle(self,action,args)
+        if action=='watch':return self.store.wait(args.get('rev'))
+        if action=='pair':return self.sync.pair(args['url'],args['code'])
+        if action=='direct_start':return self.sync.run_direct(args)
+        if action=='direct_stop':
+            if self.sync.direct:self.sync.direct.stop()
+            self.sync.direct=None
+            return {'ok':True}
+        if action=='server_check':return self.sync.server_check(args['url'])
+        if action=='share':return self.sync.share(args)
+        if action=='peek':
+            item=transport.parse_invite(args['link'])
+            return {k:item[k] for k in ('url','owner','role','project')}
+        if action=='join':return self.sync.join(args['link'])
+        if action in ('accept','reject','revoke'):return self.sync.control(action,args)
+        if action=='dashboard':
+            with self.store.db(False) as db:return self.dashboard(db)
+        if action=='state':
+            with self.store.db(False) as db:return self.state(db,args)
+        if action in self.jobs.ACTIONS:return self.jobs.command(action,args)
+        board=board_id(args)
+        with self.store.db() as db:
+            if action=='read':
+                seq=db.execute('SELECT COALESCE(MAX(seq),0) FROM team_feed WHERE board=?',(board,)).fetchone()[0]
+                self.store.notify()
+                db.execute('INSERT OR REPLACE INTO team_reads VALUES(?,?)',(board,min(seq,int(args['seq']))))
+                return {'ok':True}
+            if action=='presence':
+                info=room(db,board)
+                if info and info['state']=='active' and team_settings.profile(db)['show_cursor']:
+                    p=args['point']
+                    require(isinstance(p,dict) and all(type(p.get(k)) in (int,float) and abs(p[k])<=100000000 for k in ('x','y')),
+                            'Неверная позиция курсора.')
+                    self.sync.outgoing[board]=dict(x=p['x'],y=p['y'],page=text(p.get('page',''),160,True),
+                                                   name=team_settings.profile(db)['name'])
+                return {'ok':True}
+            if action=='previous':
+                prev=get_version(db,board,text(args['version'],64))
+                return prev
+            if action=='anchor':
+                return action_anchor(db,self.root,board,args['anchor'])
+            if action=='message':result=self.message(db,board,args)
+            elif action=='decision':result=self.decision(db,board,args)
+            else:raise ValueError('Неизвестная команда.')
+        self.store.notify()
+        return result

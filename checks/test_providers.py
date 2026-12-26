@@ -1,0 +1,279 @@
+"""Только локальные HTTP-ответы, одноразовые программы и синтетические исходники."""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "macOS"))
+import providers
+import sandbox_changes
+
+
+def ask(config, prompt="тест", secret="", cancel=None, step=None):
+    return providers.ask(config, secret, prompt, cancel or threading.Event(), step or (lambda text: None))
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        self.server.calls.append((self.path, self.headers, None))
+        self.reply({"models": [{"name": "local"}]} if self.path == "/api/tags"
+                   else {"data": [{"id": "test"}]})
+
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.calls.append((self.path, self.headers, data))
+        self.server.received.set()
+        if data["model"] == "slow":
+            self.server.wait.wait(3)
+        if data["model"] == "redirect":
+            self.send_response(307)
+            self.send_header("Location", "/unauthorized")
+            self.end_headers()
+        elif data["model"] == "error":
+            self.reply({"error": self.headers.get("Authorization")}, 401)
+        elif data["model"] == "malformed":
+            self.reply({"choices": [None]})
+        elif data["model"] == "tools":
+            self.reply({"choices": [{"message": {"content": "не публиковать", "tool_calls": [{}]}}]})
+        elif self.path == "/api/chat":
+            self.reply({"message": {"content": "ответ", "thinking": "скрыто"}, "done": True,
+                        "prompt_eval_count": 8, "eval_count": 5})
+        elif self.path == "/v1/messages":
+            self.reply({"content": [{"type": "thinking", "thinking": "скрыто"},
+                                    {"type": "text", "text": "ответ"}],
+                        "usage": {"input_tokens": 8, "output_tokens": 5}})
+        else:
+            self.reply({"choices": [{"message": {"content": "ответ"}}], "usage": {
+                "prompt_tokens": 8, "completion_tokens": 5, "extra": "скрыто"}})
+
+    def reply(self, body, status=200):
+        self.send_response(status)
+        self.end_headers()
+        try:
+            self.wfile.write(json.dumps(body).encode())
+        except OSError:
+            pass
+
+
+class HTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with patch("socket.getfqdn", return_value="localhost"):
+            cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        cls.server.received = threading.Event()
+        cls.server.wait = threading.Event()
+        cls.base = f"http://127.0.0.1:{cls.server.server_port}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.wait.set()
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        self.server.calls = []
+        self.server.received.clear()
+        self.server.wait.clear()
+        self.cfg = {"kind": "openai", "url": self.base, "model": "demo", "timeout": 3}
+
+    def tearDown(self):
+        self.server.wait.set()
+
+    def test_api_adapters(self):
+        for kind, route in (("openai", "/v1/chat/completions"), ("anthropic", "/v1/messages"),
+                            ("ollama", "/api/chat")):
+            with self.subTest(kind=kind):
+                cfg = dict(self.cfg, kind=kind)
+                key = "test-only" if kind != "ollama" else ""
+                models = providers.check(cfg, key)
+                self.assertEqual(models["models"], ["local"] if kind == "ollama" else ["test"])
+                self.assertIsNone(self.server.calls[-1][2])
+                answer = ask(cfg, "не команда", key)
+                self.assertEqual(answer, {"text": "ответ", "usage": {"input_tokens": 8, "output_tokens": 5}})
+                path, headers, body = self.server.calls[-1]
+                self.assertEqual(path, route)
+                self.assertFalse(body["stream"])
+                self.assertNotIn("tools", body)
+                self.assertEqual(body["messages"], [{"role": "user", "content": "не команда"}])
+                if kind == "anthropic":
+                    self.assertEqual(headers["x-api-key"], key)
+                    self.assertTrue(headers["anthropic-version"])
+                elif kind == "openai":
+                    self.assertEqual(headers["Authorization"], "Bearer " + key)
+                else:
+                    self.assertNotIn("Authorization", headers)
+
+    def test_endpoint_rules(self):
+        for url in ("http://example.org", "http://127.0.0.1.example.org", "http://127.0.0.1@evil.test",
+                    "https://key@atlas.local", "file:///etc/hosts", "http://localhost:0", "https://host?q=123",
+                    "http://localhost:80#data", "https://invalid:abc", "https://a\\@b"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                providers.validate(dict(self.cfg, url=url))
+        for values in ({"timeout": 301}, {"timeout": True}, {"kind": "other"}, {"model": "--danger"},
+                       {"kind": "ollama", "url": "https://api.ollama.com"},
+                       {"kind": "ollama", "model": "demo:cloud"}):
+            with self.assertRaises(ValueError):
+                providers.validate({**self.cfg, **values})
+        with self.assertRaises(ValueError):
+            ask(self.cfg, secret="bad\ninjection")
+        self.assertEqual(self.server.calls, [])
+
+    def test_no_retry_or_diagnostics_leak(self):
+        for model in ("redirect", "error", "malformed", "tools"):
+            count = len(self.server.calls)
+            with self.assertRaises(ValueError) as error:
+                ask(dict(self.cfg, model=model), secret="private-key-for-test")
+            self.assertNotIn("private-key-for-test", str(error.exception))
+            self.assertEqual(len(self.server.calls), count + 1)
+
+    def test_cancel_before_and_during_send(self):
+        cancel = threading.Event()
+        with self.assertRaisesRegex(ValueError, "отменён"):
+            ask(self.cfg, cancel=cancel, step=lambda _: cancel.set())
+        self.assertFalse(self.server.calls)
+        cancel.clear()
+        waiter = threading.Thread(target=lambda: (self.server.received.wait(2), cancel.set()))
+        waiter.start()
+        start = time.monotonic()
+        with self.assertRaisesRegex(ValueError, "отменён"):
+            ask(dict(self.cfg, model="slow"), cancel=cancel)
+        waiter.join()
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual(len(self.server.calls), 1)
+
+
+_SCRIPT = """
+import json, os, sys, time
+args = sys.argv[1:]
+if '--help' in args:
+    print('--json --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --sandbox '
+          '--print --output-format --safe-mode --no-session-persistence --tools --disallowedTools '
+          '--strict-mcp-config --mcp-config --disable-slash-commands --permission-mode --max-turns')
+    sys.exit(0)
+assert os.getcwd() == os.environ['HOME']
+assert 'OPENAI_API_KEY' not in os.environ
+message = sys.stdin.read()
+if message == 'wait':
+    time.sleep(20)
+if message == 'error':
+    print('hidden stderr',file=sys.stderr)
+    sys.exit(1)
+assert message not in args
+if 'exec' in args:
+    assert 'features.shell_tool=false' in args and 'read-only' in args and args[-1] == '-'
+    print(json.dumps({'type':'item.completed','item':{'type':'reasoning','text':'hidden'}}))
+    print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':message}}))
+    print(json.dumps({'type':'turn.completed','usage':{'input_tokens':2}}))
+else:
+    assert args[args.index('--tools')+1] == '' and 'mcp__*' in args and '--safe-mode' in args
+    print(json.dumps({'subtype':'success','result':message,'usage':{'input_tokens':2}}))
+"""
+
+
+class CLITests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.temp = Path(directory.name).resolve()
+        for kind in ("codex", "claude"):
+            binary = self.temp / kind
+            binary.write_text("#!" + sys.executable + "\n" + _SCRIPT)
+            binary.chmod(0o700)
+        self.cfg = {"kind": "codex", "path": str(self.temp / "codex"), "model": "demo", "timeout": 3}
+
+    def synthetic(self, path, kind, work, authenticated):
+        self.assertEqual(path, self.temp / kind)
+        return [str(path)], {"HOME": str(work), "PATH": "/usr/bin:/bin", "PYTHONUTF8": "1"}
+
+    def test_both_cli_formats(self):
+        with patch.object(providers, "_sandbox", self.synthetic), patch.dict(os.environ, {"OPENAI_API_KEY": "test"}):
+            for kind in ("codex", "claude"):
+                cfg = dict(self.cfg, kind=kind, path=str(self.temp / kind))
+                self.assertTrue(providers.check(cfg, "")["ok"])
+                answer = ask(cfg, "ответ с кавычками '$HOME' && exit 5")
+                self.assertEqual(answer, {"text": "ответ с кавычками '$HOME' && exit 5",
+                                          "usage": {"input_tokens": 2}})
+
+    def test_cli_fails_closed(self):
+        with patch.object(providers.sys, "platform", "unsupported"), patch.object(providers.subprocess, "Popen") as popen:
+            with self.assertRaisesRegex(ValueError, "Изоляция"):
+                ask(self.cfg)
+            popen.assert_not_called()
+        (self.temp / "codex").chmod(0o777)
+        with self.assertRaisesRegex(ValueError, "права"):
+            providers.check(self.cfg, "")
+
+    def test_cli_timeout_and_error(self):
+        with patch.object(providers, "_sandbox", self.synthetic):
+            with self.assertRaisesRegex(ValueError, "истекло"):
+                ask(dict(self.cfg, timeout=1), "wait")
+            with self.assertRaises(ValueError) as error:
+                ask(self.cfg, "error")
+            self.assertNotIn("hidden stderr", str(error.exception))
+
+
+class ProposalTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name).resolve()
+        self.root = self.folder / "src"
+        (self.root / "pages").mkdir(parents=True)
+        self.file = self.root / "pages/index.html"
+        self.file.write_text("before\n")
+        (self.root / "site.css").write_text("body {}")
+        self.paths = ["pages/index.html", "site.css"]
+        self.dest = self.folder / "review"
+
+    def test_compare_files_outside_source(self):
+        ctx = sandbox_changes.context(self.root, self.paths)
+        self.assertEqual(ctx, sandbox_changes.context(self.root, self.paths[::-1]))
+        preview = sandbox_changes.propose(str(self.root), self.paths, ctx["revision"],
+                                          {"pages/index.html": "after\n"}, self.dest)
+        self.assertEqual(preview["files"], ["pages/index.html"])
+        self.assertEqual(self.file.read_text(), "before\n")
+        self.assertEqual((self.dest / "original/pages/index.html").read_text(), "before\n")
+        self.assertEqual((self.dest / "changed/pages/index.html").read_text(), "after\n")
+        self.assertEqual((self.dest / "changed/site.css").read_text(), "body {}")
+        self.assertIn("-before\n+after\n", preview["diff"])
+        self.assertNotIn(str(self.root), preview["diff"])
+        with self.assertRaises(ValueError):
+            sandbox_changes.propose(self.root, self.paths, ctx["revision"], {"site.css": "new"}, self.dest)
+
+    def test_deny_links_secrets_and_escapes(self):
+        (self.root / "link.css").symlink_to(self.file)
+        (self.root / "linked").symlink_to(self.root / "pages")
+        (self.root / "hard.css").hardlink_to(self.root / "site.css")
+        (self.root / "test.py").write_text("API_KEY='not-a-real-credential'")
+        (self.root / "oversize.txt").write_text("x" * 100000)
+        for name in ("../outside.txt", str(self.file), "link.css", "linked/index.html", "hard.css",
+                     ".env", ".git/config", "test.py", "oversize.txt", "credentials.json"):
+            with self.subTest(name=name), self.assertRaises(ValueError) as error:
+                sandbox_changes.context(self.root, [name])
+            self.assertNotIn(str(self.root), str(error.exception))
+
+    def test_no_unapproved_or_stale_output(self):
+        revision = sandbox_changes.context(self.root, self.paths)["revision"]
+        for files in ({"../outside.html": "data"}, {"unknown.js": "content"}, {"site.css": "body {}"}):
+            with self.assertRaises(ValueError):
+                sandbox_changes.propose(self.root, self.paths, revision, files, self.dest)
+        with self.assertRaises(ValueError):
+            sandbox_changes.propose(self.root, self.paths, revision, {"site.css":"new"}, self.root / "review")
+        self.file.write_text("updated")
+        with self.assertRaisesRegex(ValueError, "изменились"):
+            sandbox_changes.propose(self.root, self.paths, revision, {"site.css": "new"}, self.dest)
+        self.assertFalse(self.dest.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

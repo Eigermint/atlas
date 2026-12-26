@@ -49,6 +49,7 @@ window.createAtlasHub = function (hub) {
       <header class="libbar"><button id="hub-drawer" aria-label="Меню рабочего пространства" aria-expanded="false"></button>
         <label class="search"><input id="libquery" type="search" aria-label="Поиск по названию" placeholder="Найти проект, экран, задачу или команду"><kbd>⌘ K</kbd></label>
         <label class="libappearance"><select data-atlas-appearance aria-label="Тема интерфейса"><option value="system">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+        <label class="liblanguage"><select data-atlas-language aria-label="Язык интерфейса"><option value="system">Авто</option><option value="ru" lang="ru" translate="no">Русский</option><option value="en" lang="en" translate="no">English</option></select></label>
         <details id="hub-files"><summary>Открыть…</summary><div id="hub-imports"><button id="libimport">Импорт HTML</button></div></details>
         <button id="libnew" class="primary" aria-label="Создать холст"><span>Создать</span></button>
       </header>
@@ -67,6 +68,7 @@ window.createAtlasHub = function (hub) {
     <dialog id="libdialog"><form><h2>Новый холст</h2><label>Название<input name="title" maxlength="160" required autocomplete="off"></label>
       <div class="libactions"><button type="button" class="cancel">Отмена</button><button class="primary">Создать</button></div></form></dialog>`;
   const home=hub.querySelector('#hub-home'), hits=hub.querySelector('#hub-hits'), catalog=hub.querySelector('#hub-catalog');
+  if(window.atlasHost)hub.querySelector('.liblanguage').remove();
   const files=hub.querySelector('#hub-files'), rail=hub.querySelector('.hub-rail'),drawer=hub.querySelector('#hub-drawer');
   const sections=[['home','Главная'],['inbox','Входящие'],['work','Задачи ИИ'],['folder','Проекты'],['file','Все артефакты'],['trash','Корзина проектов']];
   const filters={folder:'all',file:'artifact',trash:'trash'};
@@ -97,10 +99,16 @@ window.createAtlasHub = function (hub) {
   }
   function menuButton(label,action) {
     const actionButton=button(label,()=>{files.open=false;return action();});
+    if(label==='Войти по приглашению')actionButton.id='teamJoin';
     byId('hub-imports').append(actionButton);
   }
   function start(controller) {
     api=controller;
+    const searchHint='Найти проект, экран, задачу или команду';
+    api.query.title=searchHint;
+    new ResizeObserver(([entry])=>{
+      api.query.placeholder=entry.contentRect.width<310?'Поиск в Атласе':searchHint;
+    }).observe(api.query);
     hub.querySelector('.hub-brand').onclick=()=>navigate('home');
     for(const [id,title] of sections) {
       if(!window.atlasHost && ['inbox','work'].includes(id))continue;
@@ -142,6 +150,7 @@ window.createAtlasHub = function (hub) {
     } catch {}
     window.addEventListener('atlas-dashboard',e=>{team=e.detail;updateProfile();if(!home.hidden)renderHome();});
     window.addEventListener('atlas-library-reload',()=>api.refresh().catch(report));
+    window.addEventListener('atlas-language',()=>{if(api.query.value)api.render();});
     if(collab())collab().dashboard().catch(report);
     window.addEventListener('pagehide',()=>{
       try{sessionStorage.setItem('atlas-hub-position',JSON.stringify({top:scrollY,q:api.query.value,focus:document.activeElement?.closest('[data-key]')?.dataset.key}));}catch{}
@@ -150,7 +159,7 @@ window.createAtlasHub = function (hub) {
   function updateProfile() {
     if(!window.atlasHost)return;
     const name=team.profile?.name||'Мой профиль',profile=byId('hub-profile');
-    const info=el('span','hub-copy');info.append(el('strong','',name),el('small','','Этот Mac'));
+    const info=el('span','hub-copy');info.append((team.profile?.name?rawNode:el)('strong','',name),el('small','','Этот Mac'));
     profile.replaceChildren(el('span','hub-avatar',name[0]),info,icon('next'));
     for(const id of ['work','inbox']) {
       const nav=hub.querySelector('[data-nav="'+id+'"]');
@@ -167,7 +176,7 @@ window.createAtlasHub = function (hub) {
     const pins=byId('hub-pins');pins.replaceChildren();
     for(const id of pinned) {
       const row=active.find(r=>key(r)===id);if(!row)continue;
-      const a=link('',api.href(row));a.title=row.title;
+      const a=link('',api.href(row));a.title=row.title;a.translate=false;
       a.append(el('span','hub-letter',row.title[0]||'•'),el('span','hub-name',row.title));pins.append(a);
     }
     if(!pins.children.length)pins.append(el('p','hub-quiet','Закрепляйте проекты через меню «•••».'));
@@ -199,7 +208,7 @@ window.createAtlasHub = function (hub) {
       dlg.append(el('h2','','Обложка проекта'));
       for(const screen of pkg(row)?.screens||[]) {
         const b=button(screen.title||screen.id,()=>{covers[key(row)]=screen.id;remember('covers',covers);dlg.close();api.refresh().catch(report);},'cover-choice');
-        dlg.append(b);
+        b.translate=false;dlg.append(b);
       }
       dlg.append(button('Закрыть',()=>dlg.close()));dlg.onclose=()=>dlg.remove();hub.append(dlg);dlg.showModal();
     });
@@ -210,13 +219,14 @@ window.createAtlasHub = function (hub) {
     if(!term){switchTo(section);return;}
     home.hidden=true;catalog.hidden=false;hub.classList.remove('show-home');
     if(kind==='trash')return;
-    function hit(label,context,node) {
+    function hit(label,context,node,command=false) {
       if(hits.children.length>=15)return;
-      node.append(el('strong','',label),el('small','',context));hits.append(node);
+      const detail=command||node.tagName==='A'?el:rawNode;
+      node.append((command?el:rawNode)('strong','',label),detail('small','',context));hits.append(node);
     }
     const commands=[['/создать','Создать холст',()=>api.openForm(null)],['/импорт','Импорт HTML',()=>byId('libfiles').click()],['/проекты','Все проекты',()=>navigate('folder')]];
     if(window.atlasHost)commands.push(['/задачи','Задачи ИИ',()=>navigate('work')],['/войти','Войти по приглашению',()=>teamPage('join')],['/настройки','Настройки',()=>teamPage('settings')]);
-    for(const [code,label,fn] of commands)if(code.startsWith(term))hit(label,code,button('',fn));
+    for(const [code,label,fn] of commands)if(code.startsWith(term)||window.atlasLanguage.t(code).startsWith(term))hit(label,code,button('',fn),true);
     for(const row of rows.filter(r=>!r.trashed&&(kind==='all'||r.kind===kind))) {
       for(const screen of row.index||pkg(row)?.screens||[]) {
         const label=screen.title||screen.id||screen.file;
@@ -262,7 +272,9 @@ window.createAtlasHub = function (hub) {
     const p=pkg(row),chosen=project(row),screens=p?.screens||[];
     const pick=screens.find(s=>s.id===chosen?.selected)||screens.find(s=>s.id===covers[key(row)])||screens.at(-1);
     const pair=pick?.variantOf&&screens.find(s=>s.id===pick.variantOf);
-    text.append(el('span','hub-label','Продолжить работу'),el('h2','',row.title),el('p','',[pick?.title||qtyLabel(row),chosen?.role?'Общий проект':'На этом Mac'].join(' · ')));
+    const caption=el('p');
+    caption.append(pick?.title?rawNode('span','',pick.title):qtyLabel(row),' · ',chosen?.role?'Общий проект':'На этом Mac');
+    text.append(el('span','hub-label','Продолжить работу'),rawNode('h2','',row.title),caption);
     const actions=el('div','hub-actions');
     const a=link('Открыть холст',api.href(row),'hub-primary');a.setAttribute('aria-label','Продолжить · '+row.title);
     actions.append(a);
@@ -272,7 +284,7 @@ window.createAtlasHub = function (hub) {
     if(!prefs.privacy&&pick){
       const samples=el('div','hub-resume-screens');
       for(const screen of pair?[pair,pick]:[pick]) {
-        const section=el('div','hub-mini');section.append(el('small','',screen.title||screen.file));samples.append(section);preview(row,section,screen);
+        const section=el('div','hub-mini');section.append(rawNode('small','',screen.title||screen.file));samples.append(section);preview(row,section,screen);
       }
       card.append(samples);
     }
@@ -290,7 +302,12 @@ window.createAtlasHub = function (hub) {
     for(const item of shown) {
       const b=button('',()=>teamPage('event',item),'hub-line');
       b.append(icon(work?'helpers':'inbox'));
-      const info=el('span','hub-copy');info.append(el('strong','',item.title),el('small','',item.source));
+      const info=el('span','hub-copy'),title=item.action==='devices'?el:rawNode;
+      info.append(title('strong','',item.title));
+      if(item.action==='job'){
+        const source=el('small');
+        source.append(rawNode('span','',item.label),' · ',item.step);info.append(source);
+      }else info.append(rawNode('small','',item.source));
       b.append(info,icon('next'));result.append(b);
     }
     if(work&&window.atlasHost) {
@@ -304,7 +321,9 @@ window.createAtlasHub = function (hub) {
     const list=active.filter(r=>r.kind==='board').sort((a,b)=>Number(b===last)-Number(a===last)||Number(pinned.has(key(b)))-Number(pinned.has(key(a))));
     for(const row of list.slice(0,4)) {
       const a=link('',api.href(row),'hub-line'),info=el('span','hub-copy');
-      preview(row,a);info.append(el('strong','',row.title),el('small','',[qtyLabel(row),project(row)?.role?'Общий':'На этом Mac',new Date(row.time).toLocaleDateString('ru')].join('   ·   ')));
+      const meta=el('small');
+      meta.append(qtyLabel(row),' · ',project(row)?.role?'Общий':'На этом Mac',' · ',window.atlasLanguage.date(row.time,'short'));
+      preview(row,a);info.append(rawNode('strong','',row.title),meta);
       a.append(info,icon('next'));out.append(a);
     }
     return out;
@@ -333,7 +352,7 @@ window.createAtlasHub = function (hub) {
     if(!recent.hidden){
       recent.classList.add('hub-shortcut');catalog.querySelector('.libhero>div').append(recent);
       if(selection&&section==='home')recent.setAttribute('aria-label','Продолжить из библиотеки · '+selection.title);else recent.removeAttribute('aria-label');
-      if(!selection&&!recent.textContent.startsWith('Попробовать'))home.append(recent);
+      if(!selection&&!recent.hasAttribute('data-example'))home.append(recent);
     }
     const saved=sessionStorage.getItem('atlas-hub-position');
     if(saved){
