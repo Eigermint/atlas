@@ -77,7 +77,7 @@ find "$bundle/Contents" -type f \( -name '*.dylib' -o -name '*.so' -o -name Pyth
         END {if (bad || n<4) exit 1; print "Совместимых заголовков Mach-O:", n}
     '
 for executable in "$bin/atlas-host" "$bin/atlas-sync" "$bin/atlas-internet"; do
-    xcrun lipo -verify_arch "$(uname -m)" "$executable"
+    xcrun lipo "$executable" -verify_arch "$(uname -m)"
     codesign --force --sign - --timestamp=none "$executable"
 done
 codesign --force --sign - --timestamp=none "$bundle"

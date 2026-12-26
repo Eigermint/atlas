@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing, contextmanager
 import http.client
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import selectors
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -61,10 +63,10 @@ MainActor.assumeIsolated { verifyIcons(probeWindow, start: probeWindow.start) }
 
 
 @contextmanager
-def host(contents, scratch, env):
-    state = scratch / "state"
-    args = [contents / "MacOS/atlas-host", "--root", contents / "Resources/ROOT",
-            "--state", state, "--port", "0"]
+def host(contents, scratch, env, legacy=None):
+    state = Path(env['ATLAS_STATE_DIR'])
+    launch = [sys.executable, "-B", legacy / "macOS/host.py"] if legacy else [contents / "MacOS/atlas-host"]
+    args = [*launch, "--root", legacy or contents / "Resources/ROOT","--state", state, "--port", "0"]
     with subprocess.Popen(args, cwd=scratch, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
         try:
             with selectors.DefaultSelector() as selector:
@@ -98,7 +100,49 @@ def request(origin, path, body=None):
         return response.read()
 
 
-def smoke(app, dock):
+def upgrade(contents, scratch, env):
+    # Exercise the actual pre-collaboration writer, with only the public sample files.
+    legacy = scratch / 'ArtifactCanvas'
+    legacy.mkdir()
+    baseline = 'd3d7df654f100941f7c9562b95daa5150b92fcd4'
+    archive = subprocess.check_output(['git','archive','--format=tar',baseline,'macOS','examples','workspace',
+        'catalog.py','bridge.py','index.html','library.html','library.css','library.js'],cwd=ROOT)
+    subprocess.run(['tar','-x','-C',legacy],input=archive,check=True)
+    state=scratch/'Library/Application Support/AtlasCanvas'
+    env=dict(env,HOME=str(scratch),CFFIXED_USER_HOME=str(scratch),ATLAS_STATE_DIR=str(state))
+    board='previous-version'
+    target='/index.html?item='+board
+    title='Previous project'
+    html='<title>Invoice</title><button id="submit">Save</button>'
+    pkg=dict(schema=1,key=board,name=title,files={'a.html':html},
+             screens=[dict(id='a',file='a.html',title='Invoice')])
+    item=dict(id=board,kind='board',title=title,count=1,time=1234,package=pkg)
+    project=dict(board_id=board,path=target)
+    with host(contents,scratch,env,legacy) as old:
+        request(old,'/api/items?id='+board,dict(rev=0,value=item))
+        request(old,'/api/layouts?id=atlas-interface-appearance',{'theme':'dark'})
+        request(old,'/api/notes?id=%5B%22previous-version%22%2C%22a%22%5D',
+                dict(rev=0,value=dict(writer='existing',seq=1,text='Original note')))
+        request(old,'/api/review',dict(action='comment',id=board,path=target,title=title,screen_id='a',
+            file='a.html',selector='#submit',label='Save',screen_title='Invoice',x=.5,y=.7,
+            text='Rename this button',sha256=hashlib.sha256(html.encode()).hexdigest()))
+        saved=json.loads(request(old,'/api/project',dict(project,action='save',title='First round')))
+        expected=json.loads(request(old,'/api/project',dict(project,action='export')))
+    original = {f:f.read_bytes() for f in legacy.rglob('*') if f.is_file()}
+    with host(contents,scratch,env) as new:
+        require(json.loads(request(new,'/api/items?id='+board))['value']==item,'Legacy board changed')
+        require(json.loads(request(new,'/api/layouts?id=atlas-interface-appearance'))['value']['theme']=='dark',
+                'Appearance not retained')
+        actual=json.loads(request(new,'/api/project',dict(project,action='export')))
+        require(expected==actual,'Legacy project, version, note or comment changed')
+        require(saved['id'] in [v['id'] for v in actual['versions']],'Missing original version')
+        require(b'atlasCollab' in request(new,'/ui/team.js'),'Stale application resources')
+        require(not (state/'Local').exists(),'Existing workspace was not detected')
+    require(original=={f:f.read_bytes() for f in legacy.rglob('*') if f.is_file()},'Legacy workspace was rewritten')
+    print('PASS upgrade from the original application with a temporary home and intact project history')
+
+
+def smoke(app, dock, check_upgrade):
     contents = app / "Contents"
     assets = contents / "Resources/ROOT"
     verify = ["codesign", "--verify", "--deep", "--strict", app]
@@ -112,6 +156,10 @@ def smoke(app, dock):
                "ATLAS_INTERNET_BINARY": str(contents / "MacOS/atlas-internet"),
                "HOME": str(home), "CFFIXED_USER_HOME": str(home), "TMPDIR": str(scratch) + "/",
                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8"}
+        if check_upgrade:
+            isolated = scratch / "upgrade"
+            isolated.mkdir()
+            upgrade(contents, isolated, env)
         probe = build_probe(scratch, assets) if dock else None
         with host(contents, scratch, env) as origin:
             require(b"atlasAppearance" in request(origin, "/index.html?library"), "Missing theme control")
@@ -169,5 +217,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
     parser.add_argument("--dock", action="store_true", help="Run the native icon probe in a Mac GUI session")
+    parser.add_argument("--upgrade",action="store_true",help="Verify upgrades from the original public Git revision")
     options = parser.parse_args()
-    smoke(options.app.resolve(strict=True), options.dock)
+    smoke(options.app.resolve(strict=True), options.dock, options.upgrade)
