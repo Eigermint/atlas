@@ -1,5 +1,5 @@
 {
-  "started_utc": "2026-12-26T14:38:31+00:00",
+  "started_utc": "2026-12-26T21:56:11+00:00",
   "platform": "Darwin arm64",
   "scope": "One machine, fresh isolated profiles, loopback only. No WAN, physical display or model calls.",
   "clock": "Node performance.now, cumulative milliseconds. Median and nearest-rank p95.",
@@ -18,20 +18,20 @@
         "samples": 40,
         "ms": {
           "local_commit": {
-            "median": 2.3,
-            "p95": 3.9
+            "median": 3.1,
+            "p95": 4.4
           },
           "max_poll_gap": {
-            "median": 2.2,
-            "p95": 2.6
+            "median": 2.5,
+            "p95": 3.1
           },
           "local_dom": {
-            "median": 19.7,
-            "p95": 21.5
+            "median": 19.9,
+            "p95": 21.0
           },
           "local_visible": {
-            "median": 46.6,
-            "p95": 47.9
+            "median": 46.7,
+            "p95": 47.2
           }
         }
       },
@@ -39,12 +39,12 @@
         "samples": 20,
         "ms": {
           "local_commit": {
-            "median": 8.2,
-            "p95": 9.2
+            "median": 6.7,
+            "p95": 8.5
           },
           "max_poll_gap": {
-            "median": 3.1,
-            "p95": 3.4
+            "median": 2.8,
+            "p95": 3.1
           }
         }
       },
@@ -59,36 +59,36 @@
         "samples": 40,
         "ms": {
           "local_commit": {
-            "median": 4.7,
-            "p95": 5.0
+            "median": 4.3,
+            "p95": 5.5
           },
           "queue_drained": {
-            "median": 13.6,
-            "p95": 15.8
+            "median": 13.8,
+            "p95": 16.0
           },
           "peer_commit": {
-            "median": 15.9,
-            "p95": 17.3
+            "median": 15.3,
+            "p95": 17.1
           },
           "max_poll_gap": {
             "median": 2.6,
-            "p95": 3.1
+            "p95": 2.9
           },
           "local_dom": {
-            "median": 20.9,
-            "p95": 22.2
+            "median": 20.0,
+            "p95": 22.4
           },
           "local_visible": {
-            "median": 47.2,
-            "p95": 47.5
+            "median": 46.3,
+            "p95": 47.7
           },
           "peer_dom": {
-            "median": 22.2,
-            "p95": 25.0
+            "median": 22.4,
+            "p95": 26.6
           },
           "peer_visible": {
-            "median": 47.2,
-            "p95": 47.5
+            "median": 45.9,
+            "p95": 47.4
           }
         }
       },
@@ -96,20 +96,20 @@
         "samples": 20,
         "ms": {
           "local_commit": {
-            "median": 51.3,
-            "p95": 52.3
+            "median": 53.4,
+            "p95": 54.8
           },
           "queue_drained": {
-            "median": 80.7,
-            "p95": 88.9
+            "median": 74.7,
+            "p95": 79.7
           },
           "peer_commit": {
-            "median": 126.2,
-            "p95": 136.9
+            "median": 122.6,
+            "p95": 127.4
           },
           "max_poll_gap": {
-            "median": 3.0,
-            "p95": 3.6
+            "median": 2.8,
+            "p95": 3.1
           }
         }
       },
@@ -118,36 +118,36 @@
           "samples": 20,
           "ms": {
             "local_commit": {
-              "median": 4.7,
-              "p95": 5.0
+              "median": 4.2,
+              "p95": 5.5
             },
             "queue_drained": {
-              "median": 13.6,
-              "p95": 16.4
+              "median": 14.3,
+              "p95": 15.8
             },
             "peer_commit": {
-              "median": 15.8,
-              "p95": 18.3
+              "median": 15.7,
+              "p95": 17.1
             },
             "max_poll_gap": {
-              "median": 2.6,
-              "p95": 2.7
+              "median": 2.5,
+              "p95": 2.8
             },
             "local_dom": {
-              "median": 20.6,
-              "p95": 22.1
+              "median": 11.6,
+              "p95": 22.8
             },
             "local_visible": {
-              "median": 47.2,
-              "p95": 47.5
+              "median": 36.3,
+              "p95": 47.3
             },
             "peer_dom": {
-              "median": 22.0,
-              "p95": 25.0
+              "median": 22.5,
+              "p95": 26.6
             },
             "peer_visible": {
-              "median": 47.3,
-              "p95": 47.5
+              "median": 46.7,
+              "p95": 47.2
             }
           }
         },
@@ -155,44 +155,44 @@
           "samples": 20,
           "ms": {
             "local_commit": {
-              "median": 4.7,
-              "p95": 4.8
+              "median": 4.6,
+              "p95": 5.2
             },
             "queue_drained": {
-              "median": 14.5,
-              "p95": 15.5
+              "median": 13.2,
+              "p95": 16.2
             },
             "peer_commit": {
-              "median": 16.6,
-              "p95": 17.3
+              "median": 14.6,
+              "p95": 16.2
             },
             "max_poll_gap": {
               "median": 2.6,
-              "p95": 3.1
+              "p95": 2.9
             },
             "local_dom": {
-              "median": 21.3,
-              "p95": 22.5
+              "median": 20.5,
+              "p95": 21.8
             },
             "local_visible": {
-              "median": 47.2,
-              "p95": 47.5
+              "median": 46.9,
+              "p95": 47.7
             },
             "peer_dom": {
-              "median": 22.3,
-              "p95": 24.2
+              "median": 21.7,
+              "p95": 23.5
             },
             "peer_visible": {
-              "median": 47.1,
+              "median": 36.6,
               "p95": 47.4
             }
           }
         }
       },
       "recovery": {
-        "queue_drained": 243.6,
-        "peer_commit": 250.2,
-        "max_poll_gap": 3.1,
+        "queue_drained": 219.2,
+        "peer_commit": 221.6,
+        "max_poll_gap": 2.7,
         "sender_restart": true,
         "queue_preserved": true,
         "local_copies": 1,
@@ -205,36 +205,36 @@
         "samples": 40,
         "ms": {
           "local_commit": {
-            "median": 4.7,
+            "median": 3.9,
             "p95": 5.4
           },
           "queue_drained": {
-            "median": 14.5,
-            "p95": 18.9
+            "median": 13.8,
+            "p95": 17.6
           },
           "peer_commit": {
-            "median": 16.4,
-            "p95": 18.3
+            "median": 15.9,
+            "p95": 18.0
           },
           "max_poll_gap": {
             "median": 2.6,
-            "p95": 3.0
+            "p95": 2.9
           },
           "local_dom": {
-            "median": 18.6,
-            "p95": 24.2
+            "median": 20.3,
+            "p95": 23.6
           },
           "local_visible": {
-            "median": 45.2,
-            "p95": 47.5
+            "median": 45.4,
+            "p95": 47.1
           },
           "peer_dom": {
-            "median": 22.2,
-            "p95": 28.0
+            "median": 22.4,
+            "p95": 28.4
           },
           "peer_visible": {
-            "median": 44.3,
-            "p95": 47.8
+            "median": 44.5,
+            "p95": 47.1
           }
         }
       },
@@ -242,20 +242,20 @@
         "samples": 20,
         "ms": {
           "local_commit": {
-            "median": 51.2,
-            "p95": 53.1
+            "median": 52.7,
+            "p95": 55.7
           },
           "queue_drained": {
-            "median": 79.7,
-            "p95": 89.4
+            "median": 74.3,
+            "p95": 87.6
           },
           "peer_commit": {
-            "median": 127.8,
-            "p95": 138.3
+            "median": 123.6,
+            "p95": 139.3
           },
           "max_poll_gap": {
-            "median": 3.1,
-            "p95": 3.3
+            "median": 2.8,
+            "p95": 3.1
           }
         }
       },
@@ -264,36 +264,36 @@
           "samples": 20,
           "ms": {
             "local_commit": {
-              "median": 4.6,
-              "p95": 5.3
+              "median": 4.0,
+              "p95": 5.4
             },
             "queue_drained": {
-              "median": 14.5,
-              "p95": 18.9
+              "median": 14.0,
+              "p95": 16.1
             },
             "peer_commit": {
-              "median": 16.5,
-              "p95": 18.9
+              "median": 15.9,
+              "p95": 17.7
             },
             "max_poll_gap": {
-              "median": 2.6,
-              "p95": 3.0
+              "median": 2.5,
+              "p95": 2.9
             },
             "local_dom": {
-              "median": 21.5,
-              "p95": 24.2
+              "median": 15.5,
+              "p95": 17.2
             },
             "local_visible": {
-              "median": 46.9,
-              "p95": 47.7
+              "median": 40.5,
+              "p95": 41.4
             },
             "peer_dom": {
-              "median": 22.6,
-              "p95": 28.0
+              "median": 22.3,
+              "p95": 28.8
             },
             "peer_visible": {
-              "median": 41.6,
-              "p95": 42.5
+              "median": 46.6,
+              "p95": 47.1
             }
           }
         },
@@ -301,44 +301,44 @@
           "samples": 20,
           "ms": {
             "local_commit": {
-              "median": 4.7,
-              "p95": 5.4
+              "median": 3.8,
+              "p95": 5.2
             },
             "queue_drained": {
-              "median": 14.7,
-              "p95": 18.3
+              "median": 13.7,
+              "p95": 17.6
             },
             "peer_commit": {
-              "median": 16.2,
-              "p95": 17.5
+              "median": 15.9,
+              "p95": 18.0
             },
             "max_poll_gap": {
               "median": 2.6,
-              "p95": 3.0
+              "p95": 2.8
             },
             "local_dom": {
-              "median": 16.0,
-              "p95": 17.6
+              "median": 21.3,
+              "p95": 23.6
             },
             "local_visible": {
-              "median": 42.3,
-              "p95": 43.1
+              "median": 46.6,
+              "p95": 47.1
             },
             "peer_dom": {
-              "median": 22.0,
-              "p95": 25.8
+              "median": 22.8,
+              "p95": 26.8
             },
             "peer_visible": {
-              "median": 47.3,
-              "p95": 47.9
+              "median": 40.9,
+              "p95": 41.7
             }
           }
         }
       },
       "recovery": {
-        "queue_drained": 246.6,
-        "peer_commit": 256.9,
-        "max_poll_gap": 2.7,
+        "queue_drained": 230.3,
+        "peer_commit": 232.7,
+        "max_poll_gap": 2.4,
         "sender_restart": true,
         "queue_preserved": true,
         "local_copies": 1,
@@ -351,36 +351,36 @@
         "samples": 40,
         "ms": {
           "local_commit": {
-            "median": 4.6,
-            "p95": 4.8
+            "median": 4.2,
+            "p95": 6.3
           },
           "queue_drained": {
-            "median": 14.0,
-            "p95": 15.8
+            "median": 13.7,
+            "p95": 17.2
           },
           "peer_commit": {
-            "median": 15.9,
-            "p95": 17.8
+            "median": 16.0,
+            "p95": 17.4
           },
           "max_poll_gap": {
-            "median": 2.6,
-            "p95": 3.1
+            "median": 2.5,
+            "p95": 2.9
           },
           "local_dom": {
-            "median": 15.9,
-            "p95": 21.5
+            "median": 20.0,
+            "p95": 23.1
           },
           "local_visible": {
-            "median": 43.0,
-            "p95": 47.7
+            "median": 45.1,
+            "p95": 47.1
           },
           "peer_dom": {
-            "median": 21.8,
-            "p95": 24.9
+            "median": 23.2,
+            "p95": 25.8
           },
           "peer_visible": {
-            "median": 42.9,
-            "p95": 47.4
+            "median": 44.1,
+            "p95": 47.2
           }
         }
       },
@@ -388,20 +388,20 @@
         "samples": 20,
         "ms": {
           "local_commit": {
-            "median": 51.6,
-            "p95": 53.4
+            "median": 52.4,
+            "p95": 54.6
           },
           "queue_drained": {
-            "median": 81.8,
-            "p95": 88.7
+            "median": 75.8,
+            "p95": 81.3
           },
           "peer_commit": {
-            "median": 133.8,
-            "p95": 141.0
+            "median": 127.7,
+            "p95": 134.1
           },
           "max_poll_gap": {
-            "median": 2.8,
-            "p95": 3.4
+            "median": 2.7,
+            "p95": 3.0
           }
         }
       },
@@ -410,36 +410,36 @@
           "samples": 20,
           "ms": {
             "local_commit": {
-              "median": 4.5,
-              "p95": 4.8
+              "median": 4.2,
+              "p95": 6.2
             },
             "queue_drained": {
               "median": 14.0,
-              "p95": 16.0
+              "p95": 17.2
             },
             "peer_commit": {
-              "median": 16.5,
-              "p95": 18.1
+              "median": 15.9,
+              "p95": 18.7
             },
             "max_poll_gap": {
-              "median": 2.8,
-              "p95": 3.1
+              "median": 2.6,
+              "p95": 2.9
             },
             "local_dom": {
-              "median": 10.8,
-              "p95": 12.8
+              "median": 18.7,
+              "p95": 20.0
             },
             "local_visible": {
-              "median": 38.2,
-              "p95": 38.8
+              "median": 43.6,
+              "p95": 43.9
             },
             "peer_dom": {
-              "median": 21.4,
-              "p95": 24.9
+              "median": 22.7,
+              "p95": 25.9
             },
             "peer_visible": {
-              "median": 47.1,
-              "p95": 47.5
+              "median": 46.8,
+              "p95": 47.2
             }
           }
         },
@@ -448,43 +448,43 @@
           "ms": {
             "local_commit": {
               "median": 4.6,
-              "p95": 4.7
+              "p95": 6.3
             },
             "queue_drained": {
-              "median": 14.0,
-              "p95": 15.6
+              "median": 13.3,
+              "p95": 15.1
             },
             "peer_commit": {
-              "median": 15.8,
-              "p95": 16.7
+              "median": 16.3,
+              "p95": 17.1
             },
             "max_poll_gap": {
-              "median": 2.6,
+              "median": 2.4,
               "p95": 2.8
             },
             "local_dom": {
-              "median": 20.4,
-              "p95": 21.9
+              "median": 22.1,
+              "p95": 23.3
             },
             "local_visible": {
-              "median": 47.2,
-              "p95": 48.2
+              "median": 46.9,
+              "p95": 47.1
             },
             "peer_dom": {
-              "median": 22.0,
-              "p95": 24.4
+              "median": 23.7,
+              "p95": 25.2
             },
             "peer_visible": {
-              "median": 38.1,
-              "p95": 39.3
+              "median": 43.8,
+              "p95": 44.0
             }
           }
         }
       },
       "recovery": {
-        "queue_drained": 44.8,
-        "peer_commit": 44.8,
-        "max_poll_gap": 3.6,
+        "queue_drained": 33.8,
+        "peer_commit": 36.2,
+        "max_poll_gap": 2.6,
         "sender_restart": true,
         "queue_preserved": true,
         "local_copies": 1,
@@ -492,10 +492,10 @@
       }
     }
   },
-  "input_fingerprint": "99cb528e93846999",
+  "input_fingerprint": "ab9eca66a4226c83",
   "chromium": "159.0.8154.113",
   "chat_warmups": 4,
   "nominal_poll_interval_ms": 2,
   "source_changed_during_run": false,
-  "finished_utc": "2026-12-26T14:39:01+00:00"
+  "finished_utc": "2026-12-26T21:56:42+00:00"
 }

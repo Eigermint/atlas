@@ -12,6 +12,8 @@ Each Mac has its own connections. Choose a trusted program or API address, selec
 
 Enter a base URL without the final request path. An OpenAI-compatible service on the same Mac might use `http://127.0.0.1:8080/v1`. Its API key is optional. Only `127.0.0.1`, `localhost`, and `[::1]` allow HTTP. Remote services require HTTPS with a trusted certificate. Atlas rejects redirects. Ollama connections require a loopback address and reject model IDs ending in `:cloud` or `-cloud`.
 
+[First-run setup](first-run.md) can help select a connection type. The tutorial uses prepared replies and does not require credentials.
+
 ## Permissions on each Mac
 
 1. Open **My assistants**, add a connection, enter the model ID and run its connection check. A successful discovery request only verifies that operation.
@@ -19,9 +21,13 @@ Enter a base URL without the final request path. An OpenAI-compatible service on
 3. In **Context and limits**, decide if nearby screens or a text attachment may be added. Set the daily call limit, optional character limit and expiry. Limits count calls and submitted characters on the executing Mac. They are not currency budgets. Model connections are private until the owner allows requests from the team. Then a teammate sees the display name, model ID and allowed actions.
 4. To work with source code, open **Repository and tools** and choose the local folder and allowed relative paths. Each participant configures this independently. An invitation alone grants no repository access.
 
+## Review several projects
+
+Open **Tasks → Choose projects to review**. Select the projects and assistants, enter one question and choose a format. Atlas prepares separate contexts. Check the estimated calls and inspect each prompt before authorizing it. If one project changes before submission, review and retry that project separately. The tasks that already started keep running.
+
 ## Ask a question
 
-Select one or more screens or inspect an element. Use **Ask assistant**, the `@` picker, or a configured assistant name at the start of the message. Choose what to do and how to review it.
+Select one or more screens or inspect an element. Use **Ask assistant**, the `@` picker, or a configured assistant name at the start of the message. Choose what to do and how to review it. A pin on one variant initially includes that screen. Select **Include both versions** to compare the displayed pair. Changing the materials clears the previous confirmation. Inspect **Full context** before sending.
 
 | Format | Calls for an uninterrupted question | Outcome |
 |---|---:|---|

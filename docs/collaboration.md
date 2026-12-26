@@ -57,18 +57,28 @@ In **Invitations and devices**, the owner can reject a pending device or revoke 
 
 ## Discuss a screen
 
-Select a frame, or use **Properties** to pick an element, and open **Chat**. Enter sends a message. Shift-Enter adds a line. The attached screen label returns to the selected element. If the screen has changed and the earlier snapshot is available, Atlas can compare it with the current version. Use **Discuss** on a message to open a thread. Drafts remain separate per project and thread in the current window.
+On **Canvas**, click **Place a pin** in the bottom toolbar. Select the element in the live screen, type your comment and choose **Send to chat**. The numbered marker opens that message. A pin stays attached to the revision you reviewed. If the screen changes, the old marker stays off the new version. Follow the earlier message to compare its snapshot with the current screen when both are available.
+
+Use **Chat** for a side panel, or switch to **Discussions** for a full conversation with A/B previews. Enter sends a message. Shift-Enter adds a line. **Discuss** opens a thread. Drafts remain separate per project and thread in the current window. For a tracked change with a return reason and a code handoff, use [element comments](boards.md) on the canvas.
+
+![A pinned comment, two independent opinions and two version previews](images/discussion.png)
 
 Regular messages do not start a model call by default. Choose **Ask assistant** or enter `@` followed by a configured assistant's name to prepare a request. Review its scope before sending. See [model setup and costs](providers.md).
 
-**Tasks** shows the person who requested the work, the assistant, current step and results. Add a task note to clarify something for your teammate without cancelling the running request. A note does not edit an in-flight prompt. If an assistant needs the new information, start a separate reviewed request when appropriate.
+**Tasks** groups work by question. Compare the assistants' answers and the separate **Team decision** column. **Finished** describes execution. **Undecided** and **Decided** use human votes on the reviewed screen revisions. A task without a screen has no screen vote. **Needs approval** shows requests waiting for you on this Mac.
+
+Open an assistant's name to inspect its work, permissions and step history. Add a note to clarify something without cancelling the current request. A note is visible to the team and leaves the in-flight prompt intact. Start another reviewed request if an assistant needs the new information.
+
+![The assistants agree while the human decision is still open](images/dashboard.png)
 
 ### Choose a version and hand it off
 
 1. Use **Create variant**, or ask an assistant to create a separate variant from one selected screen. Compare the source and proposal. You can also finish a conversation by recording a decision without changing the canvas.
 2. The owner chooses two rules in **Decision rules**. One controls the primary variant, the other controls development. Each can allow any editor, both participants or the project owner. Use the two-person rule with an editor guest.
-3. Approve the exact screen revision or return it with a reason. A change to its source, dimensions or referenced resources invalidates the old revision for new changes. Changes to the rules reset previous votes.
+3. Use **Your vote** in Discussions, Canvas or Tasks. Change your choice or select **Withdraw vote** to remove your own vote. Choosing a different variant in the same family replaces your earlier choice. Returning a variant with a reason clears approval. An edit to the source, dimensions or referenced resources requires approval of the new revision. Changing the rules resets previous votes.
 4. Choose the development action separately. Each executor's Mac checks the approved revision, its own permissions and the selected files. Atlas can prepare a local patch for review. No commit, push or deployment follows automatically.
+
+With the two-person rule, different choices remain open until both participants pick the same version. With the one-vote rule, a new choice can replace the selected variant. If both people pick different variants offline at the same decision number, the owner's choice wins the tie. A subsequent choice can change it. Withdrawing from an approved decision clears development permission, even when the remaining vote still satisfies the screen rule.
 
 ## Understand sync status
 

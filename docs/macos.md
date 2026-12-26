@@ -6,7 +6,7 @@ Atlas runs on macOS 14 or later. Each build targets one CPU architecture. Use an
 
 1. Download the matching preview artifact from a successful [CI run](https://github.com/washka20/atlas/actions/workflows/ci.yml?query=branch%3Amain) or build it locally. Unzip the artifact to get `Atlas.dmg`. Use `Atlas-macos-15` for Apple silicon or `Atlas-macos-15-intel` for Intel. Check the release digest if one is available. You can also run `hdiutil verify Atlas.dmg` to check the disk image for damage.
 2. Open the image in Finder and drag `Атлас.app` to Applications. Finder may display the app as Atlas in English. Eject the image and open the copy in Applications.
-3. Choose **Settings → Appearance and controls**. Switch language and theme manually or follow macOS. The illustration, canvas mark, browser icon and running Dock icon respond to the theme. The file icon in Finder uses the standard light artwork. The initial language follows macOS, with English as the fallback. Application menus, toolbar labels and tooltips update without reopening your board. Parts of the system file chooser and privacy dialogs follow macOS language settings.
+3. Complete [first-run setup and practice](first-run.md) if prompted. For an existing library, choose **Tutorial** to try the lesson. Choose **Settings → Appearance and controls** at any time. Switch language and theme manually or follow macOS. The illustration, canvas mark, browser icon and running Dock icon respond to the theme. The file icon in Finder uses the standard light artwork. The initial language follows macOS, with English as the fallback. Application menus, toolbar labels and tooltips update without reopening your board. Parts of the system file chooser and privacy dialogs follow macOS language settings.
 4. Work locally or join a project with an invitation. The [Linux service](linux.md) is optional for local work. [Model connections](providers.md) are configured separately on each Mac.
 
 **Signing.** The build scripts use ad hoc signatures. They check bundle integrity, but they do not establish developer identity. These builds do not have a Developer ID signature or [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). [Gatekeeper](https://support.apple.com/en-us/102445) may block a downloaded copy. Use a trusted local build when a notarized release is unavailable. Leave system security controls enabled.
@@ -76,7 +76,7 @@ state=$(mktemp -d)
 ATLAS_TESTING=1 ATLAS_STATE_DIR="$state" "$out/Атлас.app/Contents/MacOS/Atlas"
 ```
 
-Open the library, import a test HTML file with Command-O, and return with Command-1. Confirm that two-finger gestures pan the canvas while browser history gestures remain available in the library. Change the language twice and verify menu shortcuts, labels, and tooltips. Quit Atlas and restart with the same test state to verify persistence. Then check the distribution files.
+Complete setup in the temporary profile. Open the library, import a test HTML file with Command-O, and return with Command-1. Confirm that two-finger gestures pan the canvas while browser history gestures remain available in the library. Change the language twice and verify menu shortcuts, labels, and tooltips. Quit Atlas and restart with the same test state to verify persistence. Then check the distribution files.
 
 ```sh
 codesign --verify --deep --strict "$out/Атлас.app"

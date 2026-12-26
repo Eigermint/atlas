@@ -7,7 +7,9 @@ Start with a clean clone of [washka20/atlas](https://github.com/washka20/atlas).
 | Path | Responsibility |
 |---|---|
 | [index.html](../index.html) | Canvas, preview isolation, camera, player and export template |
-| [library.js](../library.js), [ui/](../ui/) | Hub, preferences, invitations, localization and discussion UI |
+| [library.js](../library.js), [ui/hub.js](../ui/hub.js) | Library, dashboard, search, pins and recent screens |
+| [ui/setup.js](../ui/setup.js), [ui/setup-lesson.js](../ui/setup-lesson.js), [macOS/onboarding.py](../macOS/onboarding.py) | Local first-run state, tutorial and one-use setup requests |
+| [ui/workspace.js](../ui/workspace.js), [ui/chat.js](../ui/chat.js), [ui/tasks.js](../ui/tasks.js) | Shared view state, discussions, project reviews and votes |
 | [macOS/main.swift](../macOS/main.swift) | AppKit, WKWebView, native menus, theme, notifications and links |
 | [macOS/host.py](../macOS/host.py) | Loopback API and local assets |
 | [macOS/collaboration.py](../macOS/collaboration.py), [team_sync.py](../macOS/team_sync.py) | Sharing, access checks, outbox, delivery and replay |
@@ -64,6 +66,8 @@ ATLAS_TESTING=1 ATLAS_ENGINE=chromium ATLAS_SHOTS="$work/chromium" python -B che
 
 A focused browser run accepts one or more suite names, for example `ATLAS_TESTING=1 python -B checks/suite.py team invite conflicts`. The internet cases require `ATLAS_INTERNET_BINARY`. They use actual local endpoints and keep discovery off. The gesture tests generate input events and inspect camera transforms and browser frame timings for 3, 32 and 100 screens. Also try a physical trackpad and check scroll momentum before a public launch.
 
+To reproduce the first-run and collaboration path, run `ATLAS_TESTING=1 python -B checks/suite.py setup lesson workspace tasks` with the helper paths configured above. The setup and tutorial checks start with empty profiles. The workspace check follows an invitation, a rejection, a replacement link, a restart during setup, a live form edit, two isolated assistants and a vote on the same pair of screens. Fixtures use loopback HTTP services. Set `ATLAS_SHOTS` to a private output directory to collect screenshots.
+
 ### Refresh the portable viewer
 
 Start in a clean tree. The first command embeds [the English dictionary](../ui/english.json) and [the language module](../ui/locale.js) in the template. The next packs the interactive example.
@@ -77,7 +81,7 @@ git diff --check
 
 Commit matching changes to the template and example. The local `library-data.js` catalog is generated and ignored. Only the exact built-in samples receive translated demo content. If you change those sources, update the corresponding `sampleStamps` in the template and rerun the `locale` checks. They protect renamed or modified user projects from translation.
 
-The app icon sources are [light](../macOS/icon.svg) and [dark](../macOS/icon-dark.svg). To regenerate packaged variants on a Mac with `rsvg-convert` and `iconutil`, run `macOS/icons.sh`.
+The desktop UI bundles [Onest](../ui/Onest.LICENSE) and icons from [Lucide](../ui/Lucide.LICENSE). The app icon sources are [light](../macOS/icon.svg) and [dark](../macOS/icon-dark.svg). To regenerate packaged variants on a Mac with `rsvg-convert` and `iconutil`, run `macOS/icons.sh`.
 
 ### Measure delivery
 

@@ -15,6 +15,7 @@
 <p align="center">
   <a href="https://github.com/washka20/atlas/actions/workflows/ci.yml"><img alt="Atlas CI" src="https://github.com/washka20/atlas/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="docs/macos.md">Get the Mac app</a> ·
+  <a href="docs/first-run.md">First run</a> ·
   <a href="docs/boards.md">Build a canvas</a> ·
   <a href="docs/collaboration.md">Invite a teammate</a> ·
   <a href="docs/linux.md">Self-host</a>
@@ -22,7 +23,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hub-dark.png">
-  <img src="docs/images/hub-light.png" alt="Atlas Home with Open example, Create project, Import folder, Invitation and model setup" width="100%">
+  <img src="docs/images/hub-light.png" alt="Atlas dashboard with the shared Pulse project, live tools, recent screens and assistant tasks" width="100%">
 </picture>
 
 ## Start with a working screen
@@ -30,6 +31,8 @@
 **Try it in a browser.** [Download the source](https://github.com/washka20/atlas/archive/refs/heads/main.zip), unzip it and open [examples/live.html](examples/live.html) in a browser. Run the stopwatch, change the quantity in the estimate, then return to the stopwatch. Both screens keep their state. The offline viewer needs no account, server or build step.
 
 **Work on a Mac.** Choose a successful [Atlas CI run on main](https://github.com/washka20/atlas/actions/workflows/ci.yml?query=branch%3Amain). In **Artifacts**, download `Atlas-macos-15` for Apple silicon or `Atlas-macos-15-intel` for Intel. Unzip the download, open `Atlas.dmg` and drag Atlas to Applications. These are temporary preview builds for macOS 14 and later. They use ad hoc signatures and have no Apple notarization. See [installation and source builds](docs/macos.md).
+
+**First launch.** Pick **On this Mac** and **Skip AI for now** to try Atlas with no account or server. In the [five-step tutorial](docs/first-run.md), you compare two labels for the same button, leave a pin and record a decision. A teammate and both assistant replies are simulated in this lesson.
 
 **Bring your own project.** Drop an HTML file onto the canvas or import a folder with CSS, scripts and images. For a clickable flow, link two HTML files with a screen ID.
 
@@ -48,12 +51,14 @@
 
 Imagine an address form that suggests a correction. One reviewer wants to keep the value the customer typed. The other wants to show both options.
 
+Switch between **Discussions** (`1`), **Canvas** (`2`) and **Tasks** (`3`) without reloading the prototype. Your draft, camera and the text entered in a live frame stay in place.
+
 1. **Run both versions.** Create a variant, Shift-select the two frames and compare them live. Each side keeps its own inputs and navigation.
-2. **Ask about one element.** Pick the submit button in Properties. Open a discussion with its screen, selector and revision attached.
+2. **Ask about one element.** Use the pin tool on the submit button. Your teammate can click the pin to read the discussion or follow the message back to that screen.
 3. **Choose the review format.** Ask one assistant, collect two independent opinions, or request a joint answer. Both models must approve the same draft for Atlas to mark it as agreed. You can reopen their original answers.
 4. **Decide what ships.** Choose the primary variant. A separate approval controls source changes. The model prepares a local comparison and a patch for review. Your working tree stays untouched.
 
-![Two clients discussing a checkout flow and a joint answer beside the live variants](docs/images/review.png)
+![Two reviewers discussing a suggested address correction with a joint answer beside four live screens](docs/images/review.png)
 
 *The interface above is running against two isolated profiles and local test models. Responses are fixtures.*
 
@@ -80,6 +85,7 @@ Ordinary chat leaves models idle unless you enable automatic participation in a 
 
 | Guide | What it covers |
 |---|---|
+| [First launch](docs/first-run.md) | Set up by hand or with an assistant, finish the lesson and resume work |
 | [Canvas and file format](docs/boards.md) | Trackpad gestures, live frames, linking, version history, imports and exports |
 | [Working together](docs/collaboration.md) | Pairing, encrypted delivery, offline work, conflicts and approval rules |
 | [Model setup](docs/providers.md) | Provider connections, permissions, limits and code proposals |

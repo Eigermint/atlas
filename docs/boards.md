@@ -4,18 +4,30 @@
 
 ## Home and the library
 
-On first launch, **Open example** loads a notebook, stopwatch and estimate. **Create project** starts an empty canvas. **HTML folder** imports screens and their resources. You can connect an assistant or accept an invitation later.
+Complete [first-run setup](first-run.md) on a fresh Mac. Open **Three live tools** to run a notebook, stopwatch and estimate. **New project** starts an empty canvas. **Import** opens files, a folder, a project archive or an invitation.
 
-On return, the dashboard shows the most recent screen and its variant when available, pending decisions, active tasks and recent projects. **Customize** controls which sections appear. Hide preview contents before sharing your screen. Pin frequently used projects from their **•••** menu.
+The dashboard shows your projects, recent screens and a summary of incoming activity and tasks. **Customize** controls which sections appear. Hide preview contents before sharing your screen. Pin frequently used projects or choose the cover from their **•••** menu. Closing a project tab on the dashboard leaves its files in the library.
 
-![A returning developer can resume the shared canvas or compare the current variant](images/dashboard.png)
+![Project grid with a shared project, recent screens and a task summary](images/hub-light.png)
 
 - **Command-K** focuses search. Search for a project, screen, flow, section, control label, recent discussion or assistant task. Try a frame number like `#04`, a control ID like `#submit`, or the beginning of a task ID. Use the arrow keys to select a result and press Enter to open it. Type `/` to see commands for creating, importing, joining and opening settings. A matching frame takes you to its position on the canvas.
-- **Projects** and **All artifacts** provide list and grid views. A canvas holds a collection of screens. A standalone artifact opens as an individual HTML document and can also become a screen in a canvas.
-- **Inbox** collects requests and unread project activity. **Assistant tasks** shows work in progress and recent results. Open a row to return to the project.
-- **Project Trash** supports restore, permanent deletion and emptying the trash. Emptying applies to the whole confirmed selection, even with a search active. Items added or restored after the confirmation opens are spared. Deleting a disk-backed item from the library leaves its original source file on disk.
+- **Projects** and **Artifacts** provide list and grid views. A canvas holds a collection of screens. A standalone artifact opens as an individual HTML document and can also become a screen in a canvas.
+- **Inbox** collects requests and unread project activity. **Tasks** shows work in progress and recent results. Open a row to return to the project.
+- **Trash** supports restore, permanent deletion and emptying the trash. Emptying applies to the whole confirmed selection, even with a search active. Items added or restored after the confirmation opens are spared. Deleting a disk-backed item from the library leaves its original source file on disk.
 
 Use **Settings → Appearance and controls** to choose English, Russian or system language. Pick light, dark or automatic appearance independently. Atlas changes the hub artwork, controls, icon and running Dock icon. Imported designs keep their original styles and content. User labels, comments and typed text stay in their original language.
+
+## One project, three views
+
+| Key | View | What stays available |
+|---|---|---|
+| `1` | Discussions | Project messages and threads, participants and assistants, A/B previews and the current vote |
+| `2` | Canvas | Live HTML, the camera, pages, pin placement, comments, comparison and the element inspector |
+| `3` | Tasks | Assistant progress, decisions on the reviewed revisions, history and controls for individual requests |
+
+Use these keys outside text fields, dialogs and the player. Command-K opens discussion search inside a project. Switch views in the same window to preserve running frames, the selection and the chat draft. Returning to the library leaves the live page. Save work that exists only in a running prototype before leaving it.
+
+In **Discussions**, use A, B or **Both** to focus the preview. Pick a different screen from its title or use **Add to comparison**. These preview frames are inert. Open **Canvas** or the comparison to interact with the live HTML.
 
 ## Navigate without losing a working prototype
 
