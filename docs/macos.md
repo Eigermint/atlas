@@ -4,7 +4,7 @@ Atlas runs on macOS 14 or later. Each build targets one CPU architecture. Use an
 
 ## Install from a disk image
 
-1. Download the matching preview artifact from a successful [CI run](https://github.com/washka20/atlas/actions/workflows/ci.yml?query=branch%3Amain) or build it locally. Unzip the artifact to get `Atlas.dmg`. Use `Atlas-macos-15` for Apple silicon or `Atlas-macos-15-intel` for Intel. Check the release digest if one is available. You can also run `hdiutil verify Atlas.dmg` to check the disk image for damage.
+1. Find the [latest stable release](https://github.com/washka20/atlas/releases/latest). Download the DMG ending in `arm64` for Apple silicon or `x86_64` for Intel. Compare its SHA-256 digest with the release's `SHA256SUMS`. The [build instructions](#build-from-a-trusted-checkout) are also available.
 2. Open the image in Finder and drag `Атлас.app` to Applications. Finder may display the app as Atlas in English. Eject the image and open the copy in Applications.
 3. Complete [first-run setup and practice](first-run.md) if prompted. For an existing library, choose **Tutorial** to try the lesson. Choose **Settings → Appearance and controls** at any time. Switch language and theme manually or follow macOS. The illustration, canvas mark, browser icon and running Dock icon respond to the theme. The file icon in Finder uses the standard light artwork. The initial language follows macOS, with English as the fallback. Application menus, toolbar labels and tooltips update without reopening your board. Parts of the system file chooser and privacy dialogs follow macOS language settings.
 4. Work locally or join a project with an invitation. The [Linux service](linux.md) is optional for local work. [Model connections](providers.md) are configured separately on each Mac.
@@ -19,7 +19,9 @@ An eligible update can show a generic alert while Atlas is running. Message text
 
 ## Update and rollback
 
-Quit Atlas before making a backup. Keep a copy of the previous app and the entire `~/Library/Application Support/AtlasCanvas/` directory, including any SQLite companion files. Preserve any older workspace separately. Keep the backup private. An application folder backup does not include credentials stored in Keychain.
+For releases from 0.2.0 onward, use **Atlas → Check for Updates…** or the **Update** button. Read [how Atlas verifies updates](updates.md) before publishing a release or running a fork. Update both Macs for the current development-approval protocol. An earlier client can display the conversation but cannot supply proof that its approval belongs to the current vote.
+
+For a manual update, quit Atlas before making a backup. Keep a compressed archive of the previous app and a copy of the entire `~/Library/Application Support/AtlasCanvas/` directory, including any SQLite companion files. Preserve any older workspace separately. Keep the backup private. An application folder backup does not include credentials stored in Keychain.
 
 Replace only the application bundle. The local library remains in Application Support. To roll back, quit Atlas, preserve the current library separately, and restore the previous application together with its matching library snapshot. Restoring an older snapshot without preserving recent changes may discard unsynchronized edits.
 
@@ -41,6 +43,8 @@ macOS/dmg.sh "$out"
 The first script verifies the SHA-256 digest of the architecture-specific [CPython 3.13.18 archive](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215). It installs hash-pinned Python packages and checks the resulting environment against `requirements-build.txt`. Give it a fresh directory on each run. Keep both `python/` and `venv/` there until packaging is complete.
 
 On Apple silicon the build uses a precompiled wheel for [cryptography 51.0.1](https://pypi.org/project/cryptography/51.0.1/#files). That release has no macOS Intel wheel. On Intel the script verifies the package source and [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10), builds OpenSSL for macOS 14, then [links it statically](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos). This avoids importing Homebrew libraries that depend on the runner’s newer macOS version. The first Intel build can take several minutes.
+
+[The Sparkle bootstrap](../macOS/sparkle.sh) downloads [Sparkle 2.11.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1), checks its pinned SHA-256 digest and verifies the framework before linking. Set `ATLAS_SPARKLE_ARCHIVE` to an existing copy of the same archive to reuse it. The signing tools stay outside the application.
 
 `macOS/build.sh` compiles the Swift shell and the Go and Rust helpers, collects the local service and dependencies with [PyInstaller](https://pyinstaller.org/en/stable/usage.html), and verifies signatures and the minimum OS versions of the Mach-O files. `macOS/dmg.sh` packages the app with an Applications shortcut and verifies the image. Neither script installs the app.
 

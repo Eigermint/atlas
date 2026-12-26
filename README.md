@@ -14,7 +14,8 @@
 
 <p align="center">
   <a href="https://github.com/washka20/atlas/actions/workflows/ci.yml"><img alt="Atlas CI" src="https://github.com/washka20/atlas/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="docs/macos.md">Get the Mac app</a> ·
+  <a href="https://github.com/washka20/atlas/releases/latest">Download Atlas</a> ·
+  <a href="docs/macos.md">Install on Mac</a> ·
   <a href="docs/first-run.md">First run</a> ·
   <a href="docs/boards.md">Build a canvas</a> ·
   <a href="docs/collaboration.md">Invite a teammate</a> ·
@@ -30,7 +31,9 @@
 
 **Try it in a browser.** [Download the source](https://github.com/washka20/atlas/archive/refs/heads/main.zip), unzip it and open [examples/live.html](examples/live.html) in a browser. Run the stopwatch, change the quantity in the estimate, then return to the stopwatch. Both screens keep their state. The offline viewer needs no account, server or build step.
 
-**Work on a Mac.** Choose a successful [Atlas CI run on main](https://github.com/washka20/atlas/actions/workflows/ci.yml?query=branch%3Amain). In **Artifacts**, download `Atlas-macos-15` for Apple silicon or `Atlas-macos-15-intel` for Intel. Unzip the download, open `Atlas.dmg` and drag Atlas to Applications. These are temporary preview builds for macOS 14 and later. They use ad hoc signatures and have no Apple notarization. See [installation and source builds](docs/macos.md).
+**Work on a Mac.** Download [Apple silicon](https://github.com/washka20/atlas/releases/download/v0.2.0/Atlas-0.2.0-macOS-arm64.dmg) or [Intel](https://github.com/washka20/atlas/releases/download/v0.2.0/Atlas-0.2.0-macOS-x86_64.dmg) for macOS 14 and later. Drag Atlas to Applications, eject the disk image and open the installed copy. These builds are ad hoc signed and have no Apple notarization. See [installation and source builds](docs/macos.md).
+
+**Stay up to date.** Starting with 0.2.0, Atlas checks the [latest stable release](https://github.com/washka20/atlas/releases/latest). Preview the changes, save your work and choose when to restart. The update button stays visible until you install the release. [How updates work](docs/updates.md)
 
 **First launch.** Pick **On this Mac** and **Skip AI for now** to try Atlas with no account or server. In the [five-step tutorial](docs/first-run.md), you compare two labels for the same button, leave a pin and record a decision. A teammate and both assistant replies are simulated in this lesson.
 
@@ -91,6 +94,7 @@ Ordinary chat leaves models idle unless you enable automatic participation in a 
 | [Model setup](docs/providers.md) | Provider connections, permissions, limits and code proposals |
 | [Task CLI and MCP](docs/team-tools.md) | Give an assistant access to one task with an expiring grant |
 | [Local workspace bridge](docs/local-bridge.md) | Manage a folder of prototypes or a trusted personal library |
+| [Signed updates](docs/updates.md) | Release notes, background checks, installation and publishing |
 | [Build and test](docs/development.md) | Reproduce checks, measure performance and package the app |
 | [Relay protocol](server/PROTOCOL.md) | HTTP, WebSocket events and recovery semantics |
 

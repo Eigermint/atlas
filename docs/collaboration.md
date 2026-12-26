@@ -80,6 +80,8 @@ Open an assistant's name to inspect its work, permissions and step history. Add 
 
 With the two-person rule, different choices remain open until both participants pick the same version. With the one-vote rule, a new choice can replace the selected variant. If both people pick different variants offline at the same decision number, the owner's choice wins the tie. A subsequent choice can change it. Withdrawing from an approved decision clears development permission, even when the remaining vote still satisfies the screen rule.
 
+**Updating an existing pair.** Install 0.2.0 or later on both Macs before handing off development. Each development vote refers to the current screen approval. A delayed vote from before a withdrawal, or a legacy vote with no approval identifiers, cannot approve a newly agreed screen. Reopen the current screen and approve development again on the updated clients.
+
 ## Understand sync status
 
 ```mermaid

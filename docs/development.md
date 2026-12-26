@@ -11,6 +11,7 @@ Start with a clean clone of [washka20/atlas](https://github.com/washka20/atlas).
 | [ui/setup.js](../ui/setup.js), [ui/setup-lesson.js](../ui/setup-lesson.js), [macOS/onboarding.py](../macOS/onboarding.py) | Local first-run state, tutorial and one-use setup requests |
 | [ui/workspace.js](../ui/workspace.js), [ui/chat.js](../ui/chat.js), [ui/tasks.js](../ui/tasks.js) | Shared view state, discussions, project reviews and votes |
 | [macOS/main.swift](../macOS/main.swift) | AppKit, WKWebView, native menus, theme, notifications and links |
+| [macOS/Updates.swift](../macOS/Updates.swift), [ui/updates.js](../ui/updates.js) | Signed release discovery, update status and installation |
 | [macOS/host.py](../macOS/host.py) | Loopback API and local assets |
 | [macOS/collaboration.py](../macOS/collaboration.py), [team_sync.py](../macOS/team_sync.py) | Sharing, access checks, outbox, delivery and replay |
 | [macOS/team_jobs.py](../macOS/team_jobs.py), [team_executor.py](../macOS/team_executor.py) | Approval, dispatch, context and results |
@@ -99,6 +100,7 @@ The clock starts at the simulated Enter key. Local and remote commit times are f
 
 - [macOS builds and isolated smoke checks](macos.md)
 - [Linux archives, installation, backup and recovery](linux.md)
+- [Build and sign stable update feeds](updates.md#publish-a-release)
 - [Current CI runs and short-lived artifacts](https://github.com/washka20/atlas/actions/workflows/ci.yml)
 
 The Linux lifecycle smoke test installs and stops system services on a disposable runner. It is intentionally restricted to GitHub-hosted Linux machines. Use `make doctor` for a local preflight and follow the installation guide on a dedicated host.
