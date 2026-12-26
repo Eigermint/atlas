@@ -1,7 +1,7 @@
 // Guard against accepting stale resources and losing context when a screen is renamed/removed.
 const assert=require('node:assert/strict'),path=require('node:path');
 const {randomUUID,createHash}=require('node:crypto'),{execFileSync}=require('node:child_process');
-const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 (async()=>{
  const [origin,peer,state,out]=process.argv.slice(2),id=randomUUID(),route='/index.html?item='+id,root=path.resolve(__dirname,'..');
  async function api(endpoint,body,server=origin,valid=true){
@@ -17,7 +17,7 @@ const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_m
  await api('review',{...info,action:'bind'});const n=(await api('review',{...info,action:'comment',text:'Заменить кнопку',screen_title:'Старт',file:'start.html',selector:'#submit',label:'Дальше',sha256:sha(originText),x:.2,y:.2})).comments[0];
  function rpc(name,args){
  const msg={jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}};
- const result=JSON.parse(execFileSync('/usr/bin/python3',['-B',path.join(root,'mcp.py'),path.join(root,'workspace')],{input:JSON.stringify(msg)+'\n',env:{...process.env,ATLAS_STATE_DIR:state}})).result;
+ const result=JSON.parse(execFileSync(process.env.ATLAS_PYTHON||'python3',['-B',path.join(root,'mcp.py'),path.join(root,'workspace')],{input:JSON.stringify(msg)+'\n',env:{...process.env,ATLAS_STATE_DIR:state}})).result;
  assert.ok(!result.isError,result.content[0].text);return JSON.parse(result.content[0].text);
  }
  rpc('mark_comment_ready',{board_id:id,note_id:n.id,revision:'0',variant_id:'v2',expected_sha256:sha(variantText)});
@@ -25,7 +25,7 @@ const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_m
  await alter(pkg=>{pkg.files['style.css']='button{color:tomato}';pkg.screens[0].title='Новый старт';});
  assert.equal(rpc('get_review_context',{}).comments[0].proposal_state,'changed');
  await api('review',{...info,action:'decide',note_id:n.id,revision:1,status:'done'},origin,false);
- const b=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+ const b=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  try{
  const p=await b.newPage();p.setDefaultTimeout(5000);await p.goto(origin+route);await p.locator('#reviewButton').click();
  const row=p.locator('.review-row');await row.getByText('Раньше: Старт').waitFor();await row.getByRole('button',{name:'Принять',exact:true}).waitFor();assert.ok(await row.getByRole('button',{name:'Принять',exact:true}).isDisabled());

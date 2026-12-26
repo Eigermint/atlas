@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
     root.mkdir()
     (root/'screens.json').write_text(json.dumps({'screens':[{'id':'home','file':'home.html'}]}))
     (root/'home.html').write_text('<title>Старт</title><a data-proto-goto="home">Старт</a>')
-    proc=subprocess.Popen(['/usr/bin/python3',str(app/'mcp.py'),str(root)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1'})
+    proc=subprocess.Popen([sys.executable,str(app/'mcp.py'),str(root)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1'})
     counter=0
     def send(method,params=None):
         global counter
@@ -43,4 +43,3 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not call('graph')['errors']
     proc.stdin.close();proc.wait(timeout=3)
     print('PASS core MCP tools, desktop URL discovery registration and optimistic conflicts')
-

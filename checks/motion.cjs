@@ -1,9 +1,9 @@
 // Pass a disposable host, as in checks/scale.cjs. Run with ATLAS_ENGINE=webkit for WebKit.
 const assert=require('node:assert/strict');
-const pw=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 (async()=>{
  const origin=process.argv[2],engine=process.env.ATLAS_ENGINE||'chromium';
- const browser=await pw[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE||(engine==='chromium'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
+ const browser=await pw[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
  try{
  for(const reduced of [false,true]){
    const ctx=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:reduced?'reduce':'no-preference'});

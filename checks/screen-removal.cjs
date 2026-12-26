@@ -1,18 +1,18 @@
 // Use a disposable library and workspace. The original HTML file must survive removal.
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathToFileURL}=require('node:url');
-const engines=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 (async()=>{
  const root=path.resolve(__dirname,'..'),tmp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-remove-check-')),web=path.join(tmp,'app'),work=path.join(web,'workspace');
  await fs.mkdir(web);
- for(const f of ['index.html','examples','library.html','library.css','library.js','catalog.py','bridge.py'])await fs.cp(path.join(root,f),path.join(web,f),{recursive:true});
+ for(const f of ['index.html','examples','library.html','library.css','library.js','ui','catalog.py','bridge.py'])await fs.cp(path.join(root,f),path.join(web,f),{recursive:true});
  await fs.mkdir(path.join(work,'incoming'),{recursive:true});await fs.writeFile(path.join(work,'screens.json'),'{"name":"QA","screens":[]}');
  const html='<title>Черновик</title><h1>Тест</h1><input aria-label="Поле">';
  await fs.writeFile(path.join(work,'incoming','one.html'),html);
- const host=spawn('/usr/bin/python3',['-B',path.join(root,'macOS','host.py'),'--root',web,'--state',tmp,'--port','0'],{stdio:['pipe','pipe','inherit']});let browser;
+ const host=spawn(process.env.ATLAS_PYTHON||'python3',['-B',path.join(root,'macOS','host.py'),'--root',web,'--state',tmp,'--port','0'],{stdio:['pipe','pipe','inherit']});let browser;
  try{
   const [line]=await once(host.stdout,'data'),origin=line.toString().trim(),engine=process.env.ATLAS_ENGINE||'chromium';
-  browser=await engines[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE||(engine==='chromium'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
+  browser=await engines[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
   for(const route of [origin+'/index.html',pathToFileURL(path.join(web,'index.html')).href,origin+'/index.html?workspace=1']){
    const context=await browser.newContext(),p=await context.newPage({viewport:{width:1360,height:850}});p.setDefaultTimeout(7500);
    const errors=[];p.on('pageerror',e=>errors.push(e.message));

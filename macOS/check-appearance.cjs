@@ -1,16 +1,16 @@
-const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathToFileURL}=require('node:url');
 (async()=>{
  const root=path.resolve(process.argv[2]||path.join(__dirname,'..')),tmp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-themes-'));
  // Use an isolated copy because startup refreshes the disk catalog.
  const web=path.join(tmp,'web');await fs.mkdir(web);
- for(const f of ['index.html','examples','library.html','library.css','library.js','workspace','catalog.py','bridge.py'])await fs.cp(path.join(root,f),path.join(web,f),{recursive:true});
- const server=spawn('/usr/bin/python3',['-B',path.join(root,'macOS','host.py'),'--root',web,'--state',tmp,'--port','0'],{stdio:['pipe','pipe','inherit']});
+ for(const f of ['index.html','examples','library.html','library.css','library.js','ui','workspace','catalog.py','bridge.py'])await fs.cp(path.join(root,f),path.join(web,f),{recursive:true});
+ const server=spawn(process.env.ATLAS_PYTHON||'python3',['-B',path.join(root,'macOS','host.py'),'--root',web,'--state',tmp,'--port','0'],{stdio:['pipe','pipe','inherit']});
  let browser;
  try {
    const [line]=await once(server.stdout,'data'),origin=line.toString().trim();
-   browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+   browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
    const context=await browser.newContext({colorScheme:'light',viewport:{width:1440,height:940}});
    const other=await browser.newContext({colorScheme:'dark'});
    const page=await context.newPage(),peer=await other.newPage();
@@ -29,7 +29,7 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
    await control(page).selectOption('dark');await waitColor(page,'dark');
    await page.waitForFunction(async()=>{const r=await fetch('/api/layouts?id=atlas-interface-appearance',{headers:{'X-Atlas-Client':'1'}});return (await r.json()).value?.theme==='dark';});
    const colors=await page.locator('.libcard').first().evaluate(n=>[getComputedStyle(n).backgroundColor,getComputedStyle(document.body).backgroundColor,getComputedStyle(n).color]);
-   assert.deepEqual(colors,['rgb(36, 39, 48)','rgb(25, 27, 33)','rgb(230, 230, 236)']);
+   assert.deepEqual(colors,['rgb(25, 30, 39)','rgb(16, 20, 27)','rgb(243, 246, 251)']);
    await page.screenshot({path:process.env.ATLAS_SHOTS?path.join(process.env.ATLAS_SHOTS,'library-dark.png'):path.join(tmp,'dark.png')});
    await peer.goto(origin+'/library.html');await peer.locator('.libcard').first().waitFor();await peer.waitForFunction(()=>document.querySelector('.libappearance select')?.value==='dark');
    await page.getByRole('link',{name:'Открыть Личная доска',exact:true}).click();

@@ -1,6 +1,6 @@
 // Isolated two-client and archive edge cases, using the public local host and the browser UI.
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
-const {randomUUID,createHash}=require('node:crypto'),{chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const {randomUUID,createHash}=require('node:crypto'),{chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 (async()=>{
  const [origin,peer,out]=process.argv.slice(2);
  async function api(endpoint,body,server=origin,ok=true){
@@ -11,7 +11,7 @@ const {randomUUID,createHash}=require('node:crypto'),{chromium}=require(process.
  const pkg={schema:1,key:id,name:'Ресурсы '+id.slice(0,5),css:[],files:{'a.html':html,'a2.html':html,'style.css':'button{color:#14325a}','logo.svg':'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22/%3E','old.html':'<p>Убранный</p>'},screens:[{id:'one',file:'a.html',title:'Исходный',width:425,height:350},{id:'two',file:'a2.html',title:'Другой размер',width:1200,height:700,variantOf:'one'},{id:'old',file:'old.html',title:'Убранный'}]};
  await api('items?id='+id,{rev:0,value:{id,title:pkg.name,kind:'board',count:3,time:Date.now(),package:pkg}});
  const command=(action,args={})=>api('project',{action,board_id:id,path:route,...args});
- const ver=await command('save',{title:'Первый состав'});const b=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+ const ver=await command('save',{title:'Первый состав'});const b=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  try{
  const pa=await b.newPage({viewport:{width:1400,height:820}}),pb=await b.newPage({viewport:{width:1400,height:820}});
  for(const p of [pa,pb]){p.setDefaultTimeout(7500);await p.goto(origin+route);await p.locator('.card').first().waitFor();}

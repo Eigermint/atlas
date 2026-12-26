@@ -108,6 +108,13 @@ def pack(package,destination):
     template=(HERE/'index.html').read_text(encoding='utf-8')
     start=template.index(MARK)+len(MARK)
     end=template.index('</script>', start)
+    example=destination==HERE/'examples'/'live.html'
+    if example and destination.is_file():
+        from catalog import SEED
+        previous=SEED.search(destination.read_text(encoding='utf-8'))
+        if previous:package={**package,'key':json.loads(previous[1])['key']}
+    # The viewer opens the shared layout without private navigation or live sessions.
+    package={**package,'view':{k:v for k,v in (package.get('view') or {}).items() if k in ('positions','primary','theme','kit','showLinks')}}
     if package.get('removedScreens'):
         package=dict(package)
         visible={s['file'] for s in package['screens']}
@@ -115,7 +122,7 @@ def pack(package,destination):
         package['files']={k:v for k,v in package['files'].items() if k not in excluded}
     seed=json.dumps(package,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
     document=template[:start]+seed+template[end:]
-    if destination.is_relative_to(HERE/'exports'):
+    if example or destination.is_relative_to(HERE/'exports'):
         href=os.path.relpath(HERE/'library.html',destination.parent)
         document=document.replace('id="libraryHome" data-library="library.html"',f'id="libraryHome" data-library="{href}"',1)
     else:
@@ -152,6 +159,8 @@ def execute(args):
             if destination.exists():raise ValueError('Файл назначения уже существует')
             atomic(destination,text)
         entry={'id':sid,'file':rel,'title':args.title or doc.meta.get('title') or doc.title or sid,'flow':args.flow or doc.meta.get('flow') or 'Без сценария','section':args.section or doc.meta.get('section') or ''}
+        page=args.page or doc.meta.get('page')
+        if page:entry['page']=page
         manifest['screens'].append(entry);dump(cfg,manifest);return entry
     if args.cmd=='list':return [{k:v for k,v in s.items() if k!='targets'} for s in rows]
     if args.cmd=='links':return [{'from':s['id'],'to':t} for s in rows for t in s['targets']]
@@ -176,7 +185,7 @@ def main():
     sub.add_parser('browser')
     sub.add_parser('init').add_argument('--name',default='Мои экраны')
     add=sub.add_parser('add');add.add_argument('html',type=Path)
-    for flag in ('id','title','flow','section'):add.add_argument('--'+flag)
+    for flag in ('id','title','flow','section','page'):add.add_argument('--'+flag)
     for name in ('check','list','links','status','fit'):sub.add_parser(name)
     for name in ('focus','play'):sub.add_parser(name).add_argument('id')
     sub.add_parser('pack').add_argument('output',type=Path)

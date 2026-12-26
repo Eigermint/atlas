@@ -2,11 +2,11 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {spawn,execFileSync}=require('node:child_process'),{once}=require('node:events');
-const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 const root=path.resolve(__dirname,'..');
 function context(state,name='get_review_context',args={}){
   const payload={jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}};
-  const line=execFileSync('/usr/bin/python3',['-B',path.join(root,'mcp.py')],{input:JSON.stringify(payload)+'\n',env:state?{...process.env,ATLAS_STATE_DIR:state}:process.env});
+  const line=execFileSync(process.env.ATLAS_PYTHON||'python3',['-B',path.join(root,'mcp.py')],{input:JSON.stringify(payload)+'\n',env:state?{...process.env,ATLAS_STATE_DIR:state}:process.env});
   const result=JSON.parse(line).result;
   assert.ok(!result.isError,JSON.stringify(result));return JSON.parse(result.content[0].text);
 }
@@ -14,13 +14,13 @@ function context(state,name='get_review_context',args={}){
   const [mode,originArg,receipt]=process.argv.slice(2);
   let browser,host,temp,origin=originArg,state;
   async function startHost(){
-    host=spawn('/usr/bin/python3',['-B',path.join(root,'macOS/host.py'),'--root',root,'--state',state,'--port','0'],{stdio:['pipe','pipe','inherit']});
+    host=spawn(process.env.ATLAS_PYTHON||'python3',['-B',path.join(root,'macOS/host.py'),'--root',root,'--state',state,'--port','0'],{stdio:['pipe','pipe','inherit']});
     const [line]=await once(host.stdout,'data');origin=line.toString().trim();
   }
   async function stopHost(){const stopped=once(host,'exit');host.stdin.end();await stopped;host=null;}
   try{
     if(!origin){temp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-comments-'));state=path.join(temp,'state');await startHost();}
-    browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+    browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
     const page=await browser.newPage({viewport:{width:1350,height:850}});
     page.setDefaultTimeout(7500);
     page.on('pageerror',err=>console.error('Page error:',err.message));

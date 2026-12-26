@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -204,8 +205,19 @@ func run(ctx context.Context, args []string) error {
 	}
 }
 
+// В прямом режиме закрытие канала родителя останавливает службу даже при аварии приложения.
+func watchParent(input io.Reader, stop context.CancelFunc) {
+	if _, err := io.Copy(io.Discard, input); err != nil {
+		log.Printf("Канал приложения закрыт с ошибкой: %v", err)
+	}
+	stop()
+}
+
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	if os.Getenv("ATLAS_WATCH_STDIN") == "1" && len(os.Args) == 2 && os.Args[1] == "serve" {
+		go watchParent(os.Stdin, cancel)
+	}
 	err := run(ctx, os.Args[1:])
 	cancel()
 	if err != nil {

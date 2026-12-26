@@ -1,8 +1,8 @@
-const {chromium}=require(process.env.ATLAS_PLAYWRIGHT || '/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const {chromium}=require(process.env.ATLAS_PLAYWRIGHT || 'playwright');
 const assert=require('node:assert/strict'),path=require('node:path');
 const {pathToFileURL}=require('node:url');
 (async()=>{
- const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+ const browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  try {
  const page=await browser.newPage({viewport:{width:1440,height:910}});page.setDefaultTimeout(5000);
  const errors=[],network=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))network.push(r.url());});

@@ -49,6 +49,42 @@ def change(pkg,args):
     pkg['demo']=False
     return {'screen':copy,'id':newid,'sha256':digest(html)}
 
+def update_pages(manifest,rows,args):
+    action=args['action'];old=args.get('from');page=args.get('page')
+    if not isinstance(page,str) or not page.strip() or len(page)>160:
+        raise ValueError('Введите название страницы до 160 символов.')
+    page=page.strip()
+    names=manifest.get('pages') or []
+    if not isinstance(names,list) or not all(isinstance(p,str) and p.strip() for p in names):
+        raise ValueError('Некорректный список страниц.')
+    names=list(dict.fromkeys(p.strip() for p in names))
+    default=names[0] if names else 'Страница 1'
+    def page_of(row):
+        return str(row.get('page') or '').strip() or default
+    names.extend(p for p in map(page_of,rows) if p not in names)
+    if not names:names.append(default)
+    move=action=='move-screen'
+    if old not in names or move and page not in names:
+        raise ValueError('Список страниц изменился. Откройте меню заново.')
+    if not move and page in names:raise ValueError('Страница с таким названием уже есть.')
+    if action=='add-page':
+        names.append(page)
+    else:
+        matches=[(i,r) for i,r in enumerate(rows) if page_of(r)==old and
+                 (not move or (r['id']==args.get('screen_id') and r['file']==args.get('file')))]
+        if move and len(matches)!=1:raise ValueError('Экран перемещён или удалён.')
+        if not move:
+            names[names.index(old)]=page
+            for entry in manifest.get('removedScreens',[]):
+                if page_of(entry['screen'])==old:entry['screen']['page']=page
+        screens=manifest['screens']
+        original_count=len(screens)
+        for index,row in matches:
+            if index<original_count:screens[index]['page']=page
+            else:screens.append({'file':row['file'],'page':page})
+    manifest['pages']=names
+    return {'page':page}
+
 def run(db,root,board,path,args):
     import bridge,catalog
     marker=record(db,'library-meta',board) or {}
@@ -67,6 +103,10 @@ def run(db,root,board,path,args):
                 pkg['key']='atlas-desktop-workspace'
                 key='atlas-v1:/index.html:'+json.loads(seed[1])['key']+':view:'+pkg['key']
                 return pkg,key
+            if args['action'] in ('add-page','rename-page','move-screen'):
+                result=update_pages(manifest,pkg['screens'],args)
+                bridge.dump(work/'screens.json',manifest)
+                return result
             if args['action'] in ('remove-screen','restore-screen'):
                 sid=args['screen_id'];file=args['file'];rows=pkg['screens'];removed=manifest.setdefault('removedScreens',[])
                 if args['action']=='remove-screen':

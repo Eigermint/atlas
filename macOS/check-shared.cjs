@@ -1,12 +1,12 @@
-const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 (async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-app-check-')),state=path.join(root,'state'),work=path.join(root,'web');
  const installed=path.resolve(process.argv[2]||path.join(__dirname,'..'));
- await fs.mkdir(work);for(const file of ['index.html','examples','library.html','library.css','library.js','workspace','catalog.py','bridge.py'])await fs.cp(path.join(installed,file),path.join(work,file),{recursive:true});
+ await fs.mkdir(work);for(const file of ['index.html','examples','library.html','library.css','library.js','ui','workspace','catalog.py','bridge.py'])await fs.cp(path.join(installed,file),path.join(work,file),{recursive:true});
  async function host(){
-   const p=spawn('/usr/bin/python3',['-B',path.join(__dirname,'host.py'),'--root',work,'--state',state,'--port','0'],{stdio:['pipe','pipe','inherit']});
+   const p=spawn(process.env.ATLAS_PYTHON||'python3',['-B',path.join(__dirname,'host.py'),'--root',work,'--state',state,'--port','0'],{stdio:['pipe','pipe','inherit']});
    const [line]=await once(p.stdout,'data');return [p,line.toString().trim()];
  }
  let [proc,origin]=await host();let browser;
@@ -14,7 +14,7 @@ const {spawn}=require('node:child_process'),{once}=require('node:events');
  try{
    assert.equal((await fetch(origin+'/api/items')).status,403);
    assert.equal((await fetch(origin+'/host.py')).status,404);
-   browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+   browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
    const c1=await browser.newContext(),c2=await browser.newContext(),first=await c1.newPage(),second=await c2.newPage();
    const errors=[];for(const p of [first,second])p.on('pageerror',e=>errors.push(e.message));
    await first.goto(origin+'/library.html');await first.locator('.libcard').first().waitFor();

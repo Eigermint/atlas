@@ -1,14 +1,14 @@
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
-const {chromium,webkit}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const {chromium,webkit}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathToFileURL}=require('node:url');
 (async()=>{
  const root=path.resolve(__dirname,'..'),tmp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-home-')),web=path.join(tmp,'app');await fs.mkdir(web);
- for(const name of ['index.html','examples','library.html','library.css','library.js','workspace','catalog.py','bridge.py'])await fs.cp(path.join(root,name),path.join(web,name),{recursive:true});
- const host=spawn('/usr/bin/python3',['-B',path.join(root,'macOS/host.py'),'--root',web,'--state',tmp,'--port','0'],{stdio:['pipe','pipe','inherit']});
+ for(const name of ['index.html','examples','library.html','library.css','library.js','ui','workspace','catalog.py','bridge.py'])await fs.cp(path.join(root,name),path.join(web,name),{recursive:true});
+ const host=spawn(process.env.ATLAS_PYTHON||'python3',['-B',path.join(root,'macOS/host.py'),'--root',web,'--state',tmp,'--port','0'],{stdio:['pipe','pipe','inherit']});
  try{
  const [ln]=await once(host.stdout,'data'),origin=ln.toString().trim();
  const engine=process.env.ATLAS_ENGINE==='webkit'?webkit:chromium;
- const b=await engine.launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE||(engine===chromium?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
+ const b=await engine.launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
  try{
  for(const base of [origin+'/',pathToFileURL(web+'/').href]){
  const ctx=await b.newContext(),p=await ctx.newPage();p.setDefaultTimeout(4500);

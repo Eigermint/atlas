@@ -1,10 +1,10 @@
 // Full acceptance path. Use two empty (disposable) hosts and their app/state roots.
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
 const {execFileSync}=require('node:child_process'),{pathToFileURL}=require('node:url');
-const engines=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 (async()=>{
  const [origin,peerOrigin,stateDir,out]=process.argv.slice(2),root=path.resolve(__dirname,'..'),engine=process.env.ATLAS_ENGINE||'chromium',tag=engine;
- const browser=await engines[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE||(engine==='chromium'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
+ const browser=await engines[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
  const title='Кабинет '+tag+' '+Date.now(),ctx=await browser.newContext({viewport:{width:1420,height:850}}),p=await ctx.newPage(),errors=[];
  p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(e.message));
  const btn=(name,scope=p)=>scope.getByRole('button',{name,exact:true});
@@ -12,7 +12,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modu
  const menu=async selector=>{if(!await p.locator('.menu').evaluate(n=>n.open))await p.locator('.menu summary').click();await p.locator(selector).click();};
  const rpc=(name,args={})=>{
    const msg={jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}};
-   const res=JSON.parse(execFileSync('/usr/bin/python3',['-B',path.join(root,'mcp.py'),path.join(root,'workspace')],{input:JSON.stringify(msg)+'\n',env:{...process.env,ATLAS_STATE_DIR:stateDir}})).result;
+   const res=JSON.parse(execFileSync(process.env.ATLAS_PYTHON||'python3',['-B',path.join(root,'mcp.py'),path.join(root,'workspace')],{input:JSON.stringify(msg)+'\n',env:{...process.env,ATLAS_STATE_DIR:stateDir}})).result;
    assert.ok(!res.isError,res.content[0].text);return JSON.parse(res.content[0].text);
  };
  const gt=()=>rpc('get_review_context');

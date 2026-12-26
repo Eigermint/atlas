@@ -1,0 +1,75 @@
+"""Run browser checks against disposable libraries, never the active desktop profile."""
+from contextlib import contextmanager, ExitStack
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINE = os.environ.get('ATLAS_ENGINE', 'chromium')
+COMMON = ['hub', 'host-hub', 'first-use', 'gestures', 'pages', 'notebook', 'motion',
+          'screen-removal', 'library-home', 'project-flow']
+CHROMIUM = ['library', 'library-actions', 'inline', 'review', 'check-appearance',
+            'check-shared', 'workbench-shell', 'project-edges', 'project-lifecycle', 'scale']
+
+
+@contextmanager
+def host(profile):
+    process = subprocess.Popen([sys.executable, '-B', 'macOS/host.py', '--state', str(profile),
+                                '--root', str(ROOT), '--port', '0'],
+                               cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        origin = process.stdout.readline().strip()
+        if not origin.startswith('http://127.0.0.1:'):
+            raise RuntimeError('Локальный сервер не вернул адрес')
+        yield origin
+    finally:
+        process.stdin.close()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            process.wait()
+        process.stdout.close()
+
+
+def run(case, root):
+    name = 'hub' if case == 'host-hub' else case
+    script = ROOT / ('macOS' if name.startswith('check-') else 'checks') / (name + '.cjs')
+    out = Path(os.environ.get('ATLAS_SHOTS', root)).resolve() / case
+    out.mkdir(exist_ok=True, parents=True)
+    env = dict(os.environ, ATLAS_PYTHON=sys.executable, ATLAS_SHOTS=str(out), ATLAS_STATE_DIR=str(root/'state'))
+    args = []
+    with ExitStack() as stack:
+        if case in ('host-hub', 'motion', 'workbench-shell', 'scale') or case.startswith('project-'):
+            state = root / 'state'
+            origin = stack.enter_context(host(state))
+            if case.startswith('project-'):
+                peer = stack.enter_context(host(root / 'second'))
+                args = [origin, peer, out] if case == 'project-edges' else [origin, peer, state, out]
+            elif case == 'host-hub':
+                args = [origin + '/library.html']
+            elif case == 'motion':
+                args = [origin]
+            else:
+                args = [origin, out, ENGINE]
+        return subprocess.run(['node', script, *args], cwd=ROOT, env=env, timeout=160).returncode
+
+
+if __name__ == '__main__':
+    failed = []
+    cases = sys.argv[1:] or (COMMON + (CHROMIUM if ENGINE == 'chromium' else []))
+    subprocess.run([sys.executable, '-B', ROOT / 'catalog.py'], check=True)
+    for case in cases:
+        print(f'>>> {case} ({ENGINE})', flush=True)
+        if case not in COMMON + CHROMIUM:
+            raise SystemExit('Нет такой проверки')
+        with tempfile.TemporaryDirectory(prefix='atlas-check-') as folder:
+            try:
+                if run(case, Path(folder)):
+                    failed.append(case)
+            except subprocess.TimeoutExpired:
+                failed.append(case)
+    print(f'Пройдено {len(cases)-len(failed)} из {len(cases)}. Ошибки: {failed}', flush=True)
+    sys.exit(bool(failed))

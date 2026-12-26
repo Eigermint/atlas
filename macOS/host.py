@@ -88,6 +88,10 @@ class Handler(BaseHTTPRequestHandler):
             return Path(__file__).with_name(path[1:]).read_bytes(),MIME[Path(path).suffix]
         if path=='/atlas-host.js':
             return Path(__file__).with_name('atlas-host.js').read_bytes(),MIME['.js']
+        if re.fullmatch(r'/ui/[a-z][a-z0-9-]*\.(?:js|css|png)',path):
+            asset=root/path[1:]
+            if not asset.is_file() or asset.resolve()!=asset:raise Problem(404,'Файл интерфейса не найден.')
+            return asset.read_bytes(),'image/png' if asset.suffix=='.png' else MIME[asset.suffix]
         static={'/library.html','/library.js','/library-data.js','/library.css','/index.html','/examples/live.html'}
         file=root/path.lstrip('/')
         if file.resolve()!=file or not file.is_file():raise Problem(404,'Файл не найден.')
@@ -339,4 +343,3 @@ def main():
     try:server.serve_forever(poll_interval=.15)
     finally:server.server_close()
 if __name__=='__main__':main()
-

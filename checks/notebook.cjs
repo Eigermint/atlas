@@ -1,11 +1,11 @@
 // Check notebook persistence through the same controls used in Atlas.
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathToFileURL}=require('node:url');
-const engines=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const engines=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 (async()=>{
   const root=path.resolve(__dirname,'..'),tmp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-notebook-')),web=path.join(tmp,'app');
   await fs.mkdir(web);
-  for(const name of ['index.html','examples','library.html','library.css','library.js','workspace','catalog.py','bridge.py'])
+  for(const name of ['index.html','examples','library.html','library.css','library.js','ui','workspace','catalog.py','bridge.py'])
     await fs.cp(path.join(root,name),path.join(web,name),{recursive:true});
   // A separately stored board with the old, unmarked notebook must use its own note.
   await fs.mkdir(path.join(web,'artifacts'));
@@ -13,7 +13,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modu
   await fs.writeFile(path.join(web,'artifacts','legacy.html'),legacy);
   let server,browser,origin;
   async function start(){
-    server=spawn('/usr/bin/python3',['-B',path.join(root,'macOS/host.py'),'--root',web,'--state',tmp,'--port','0'],{stdio:['pipe','pipe','inherit']});
+    server=spawn(process.env.ATLAS_PYTHON||'python3',['-B',path.join(root,'macOS/host.py'),'--root',web,'--state',tmp,'--port','0'],{stdio:['pipe','pipe','inherit']});
     origin=(await once(server.stdout,'data'))[0].toString().trim();
   }
   async function stop(){if(server){const done=once(server,'exit');server.stdin.end();await done;server=null;}}
@@ -37,7 +37,7 @@ const engines=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modu
   try{
     await start();
     const engine=process.env.ATLAS_ENGINE||'chromium';
-    browser=await engines[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE||(engine==='chromium'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
+    browser=await engines[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE});
     for(const offline of [false,true]){
       const ctx=await browser.newContext(),a=await ctx.newPage();const url=offline?pathToFileURL(path.join(web,'examples/live.html')).href:origin+'/examples/live.html';
       await a.goto(url);await play(a);const text='Встреча в среду 📘';

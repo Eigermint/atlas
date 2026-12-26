@@ -176,6 +176,131 @@ html.atlas-theme-change .libcard{color:var(--ink)}
 @media(prefers-reduced-motion:reduce){
   html.atlas-theme-change :is(body,body>header,aside,#stage,.handle,.libbar,.controls,.dropdown,.libmore-panel,button,summary,select,.libcard){transition-duration:70ms,70ms,35ms}
 }
+/* Controls stay in screen pixels while the prototype follows the camera. */
+:root {
+  --paper:#f6f8fc;--base:var(--paper);--rail:#fff;--surface:#fff;--ink:#172644;--muted:#415573;
+  --quiet:#526780;--accent:#115bb8;--focus:var(--accent);--primary:#115dd8;--primary-hover:#104fb6;
+  --tint:#dcecff;--tint-hover:#cfe4ff;--hover:#edf2f9;--pressed:#dbe5f3;--line:#d6dfea;
+  --edge:#7086a4;--grid:#d7e0ec;--frame-line:#cbd6e5;--badge:#f2f6fb;--selection:#bedaff;
+  --control-h:32px;--control-gap:8px;
+}
+:root[data-atlas-color="dark"] {
+  --paper:#10141b;--base:var(--paper);--rail:#191e27;--surface:#191e27;--field:#252e3d;
+  --ink:#f3f6fb;--muted:#c5cfdf;--quiet:#aab8cf;--accent:#83c5ff;--focus:var(--accent);
+  --tint:#203a56;--tint-hover:#294967;--hover:#273244;--pressed:#344255;--line:#333f50;
+  --edge:#8096b3;--grid:#242e3d;--frame-line:#364458;--badge:#263143;--selection:#335274;
+}
+html,body,#stage{overscroll-behavior:none}
+.primary{background:var(--primary);color:white}
+.primary:hover{background:var(--primary-hover)}
+#stage{container-type:inline-size}
+/* Keep the scrolling navigator out of the camera's repaint region in WebKit. */
+body:not(.presenting) #stage{will-change:transform}
+body.presenting #stage{container-type:normal}
+#nav,#screenMenu,#playerScreens{overscroll-behavior:contain}
+.miniature{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;background:white}
+.viewport::before{content:attr(data-caption);position:absolute;inset:0;display:grid;place-items:center;color:var(--ink);background:var(--surface);
+  font-size:calc(12px * var(--read-scale,1));padding:12px;text-align:center;overflow-wrap:anywhere;line-height:1.2}
+#editPage h2{overflow-wrap:anywhere}
+#nav{padding:2px}
+#flowCount{margin-left:auto}
+#addPage,.rename-page{width:var(--control-h);height:var(--control-h);justify-content:center;flex:none;color:var(--muted)}
+#addPage{margin-left:4px}
+.page-heading{display:flex;align-items:center;margin-top:8px}
+.page-heading .page-link{padding:8px;min-width:0;font-weight:650;font-size:13px}
+.page-link small{margin-left:auto;color:var(--quiet);font-weight:500}
+.page-heading .page-link[aria-current="page"]{color:var(--accent)}
+.page-heading .page-link[aria-current="page"]::before{content:"";flex:none;width:6px;height:6px;background:currentColor;border-radius:50%}
+.page-heading+.flow{margin-top:0}
+.page-group .flow{font-weight:550;font-size:12px;color:var(--quiet);padding-left:12px}
+.navscreen{padding-left:16px}
+.navscreen.current .navtext,.navscreen:focus-visible .navtext,.page-link[aria-current="page"] .navtext{white-space:normal;overflow-wrap:anywhere}
+.navscreen[aria-pressed=true] .ord{font-weight:700}
+.page-group+.page-group{margin-top:16px}
+.nav-hint{margin:8px;color:var(--muted);font-size:12px}
+.flowlabel,.sectionlabel{width:var(--label-width);overflow:hidden;text-overflow:ellipsis;transform-origin:0 100%;transform:scale(var(--read-scale,1))}
+.flowlabel{font-size:18px;line-height:22px;letter-spacing:-.3px;margin-top:calc(-22px - 42px * var(--read-scale,1))}
+.flowlabel.with-section{margin-top:calc(-22px - 63px * var(--read-scale,1))}
+.sectionlabel{display:block;font-size:13px;line-height:16px;margin-top:calc(-16px - 42px * var(--read-scale,1))}
+.compact .sectionlabel,.overview .card .handle{display:none}
+.compact .flowlabel{margin-top:calc(-22px - 42px * var(--read-scale,1))}
+.overview .flowlabel{font-size:14px;line-height:18px;margin-top:calc(-18px - 5px * var(--read-scale,1))}
+.card{background:none;box-shadow:none;outline:0;overflow:visible}
+.card:is(.target,.selected){outline:0}
+.card .viewport{margin-top:38px;border-radius:8px;outline:1px solid var(--frame-line);box-shadow:0 2px 6px var(--shadow)}
+.card:is(.target,.selected) .viewport{outline:calc(2px * var(--read-scale,1)) solid var(--focus);outline-offset:calc(2px * var(--read-scale,1))}
+.card .handle{position:absolute;bottom:calc(100% - 38px);left:0;display:flex;align-items:center;gap:6px;padding:0 0 4px;
+  height:38px;width:calc(100% / var(--read-scale,1));transform:scale(var(--read-scale,1));transform-origin:0 100%;
+  background:none;border:0;container-type:inline-size}
+.handle b{font-size:13px;letter-spacing:0;font-weight:550}
+.handle small{font-size:12px;color:var(--muted);padding:0 3px 0 0;background:none}
+.handle button{height:var(--control-h);min-width:var(--control-h);padding:4px 6px}
+.handle :is(.run-inline,.end-inline,.variant){font-size:12px}
+.handle .run-inline{background:transparent}
+.handle .run-inline:hover{background:var(--tint)}
+.handle :is(.run-inline,.end-inline) .ico{display:none}
+.card.selected .handle :is(b,small){color:var(--accent);font-weight:660}
+.handle .pick-state{font-size:11px;padding:2px 6px;background:var(--tint);border-radius:4px;color:var(--accent);white-space:nowrap;display:none}
+.selected .pick-state{display:inline}
+.card:focus-within .handle{z-index:1}
+.running:not(.engaged) .viewport .live-frame,.inspecting .viewport .live-frame{pointer-events:none}
+.running:not(.engaged) .viewport .shield,.inspecting .viewport .shield{display:block}
+.running .shield::after,.inspecting .shield::after{display:none}
+.shield::after{visibility:hidden}
+@media(hover:hover) and (pointer:fine){.shield:hover::after{visibility:visible}}
+.inspecting .shield{cursor:crosshair;z-index:2}
+.inspected-node{position:absolute;outline:calc(2px * var(--read-scale,1)) solid var(--primary);background:var(--source-glow);pointer-events:none;z-index:3}
+.inspection-copy{position:fixed;left:-20000px;top:0;pointer-events:none;visibility:hidden;border:0}
+.low .card .viewport{display:block}
+.low .shield::after{display:none}
+@container (max-width:510px){.handle .variant{display:none}}
+@container (max-width:385px){
+  .handle .pick-state,.handle .variant-label{display:none}
+  .handle .end-inline{font-size:0}
+  .handle .end-inline .ico{display:inline-block}
+}
+@container (max-width:300px){
+  .handle .run-inline{font-size:0}
+  .handle .run-inline .ico{display:inline-block}
+  .handle .live-status{font-size:0}
+}
+@container (max-width:175px){.handle .expand,.handle .run-inline,.handle .end-inline,.handle .live-status,.handle small{display:none}.handle .more-screen{margin-left:auto}}
+.controls,.selection-tools{z-index:3}
+.selection-tools{display:flex;align-items:center;justify-content:center;gap:var(--control-gap);position:absolute;left:50%;bottom:72px;
+  transform:translateX(-50%);width:max-content;max-width:calc(100% - 16px);padding:8px 12px;border:1px solid var(--line);border-radius:10px;
+  background:var(--surface);box-shadow:0 6px 16px var(--shadow);font-size:13px;cursor:default}
+.selection-tools button{min-height:var(--control-h);padding:6px 12px;font-size:13px;font-weight:550;white-space:nowrap}
+#selectionLabel{margin-right:8px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#askSelection{color:var(--accent)}
+#clearSelection{padding:4px 8px;color:var(--muted)}
+#screenMenu{min-width:235px;max-height:calc(100dvh - 8px);overflow-y:auto}
+#screenMenu strong{white-space:normal;overflow-wrap:anywhere}
+#removeScreen{color:var(--warning);margin-top:4px}
+#editPage label,#manualLink label{display:grid;gap:8px}
+#editPage :is(input,select),#manualLink input{min-width:0;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--field);color:var(--ink);font:inherit}
+#editPage [role=alert]{color:var(--warning)}
+#player header{gap:8px}
+#player button{white-space:nowrap}
+#ptitle,#pid{min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#switchScreen{min-width:0;max-width:50vw;background:var(--tint);color:var(--accent)}
+#playerScreens{max-height:54dvh;overflow-y:auto;padding:3px}
+#playerScreens button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;padding:8px 12px}
+#playerScreens h3{color:var(--muted);font-size:13px;margin:12px;overflow-wrap:anywhere}
+#playerScreens button[aria-current=true]{background:var(--tint);color:var(--accent)}
+body.presenting .presented .viewport{margin:0}
+body.presenting #selectionTools{display:none}
+@container (max-width:660px){
+  .selection-tools{gap:4px;flex-wrap:wrap;padding:6px}
+  .selection-tools button{padding:5px 8px}
+  .count{display:none}
+  .controls{right:50%;transform:translateX(50%);max-width:calc(100% - 8px);padding:3px;gap:1px}
+  .controls button{padding-inline:6px}
+}
+@media(max-width:550px){
+  #player header{gap:4px;padding-inline:5px}
+  #player button{padding:5px;font-size:12px;gap:3px}
+  #player #exit .ico{display:none}
+}
 </style></head>
 <body><!-- Lucide icons 1.89.0
 ISC License
@@ -253,17 +378,40 @@ SOFTWARE.
   <circle cx="4" cy="12" r="2" /></symbol><symbol id="atlas-icon-corner-up-left" viewBox="0 0 24 24"><path d="M20 20v-7a4 4 0 0 0-4-4H4" />
   <path d="M9 14 4 9l5-5" /></symbol><symbol id="atlas-icon-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7" />
   <path d="M19 12H5" /></symbol></defs></svg><header><button id="navtoggle" class="iconbtn" aria-label="Сценарии" title="Сценарии" aria-controls="side" aria-expanded="true"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-panel-left"/></svg></button><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Атлас</div><button id="libraryHome" data-library="library.html" type="button" title="Открыть библиотеку холстов">Библиотека</button><i class="divider"></i><span id="projectname" class="projectname"></span><span class="grow"></span><button id="quickCompare" class="action" hidden>Сравнить варианты</button><button id="add" title="Добавить HTML-файлы на текущий холст" class="action primary" aria-label="Добавить экраны"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-plus"/></svg><span class="widelabel">Добавить экраны</span><span class="compactlabel">Добавить</span></button><details class="menu"><summary><svg class="ico" aria-hidden="true"><use href="#atlas-icon-sliders-horizontal"/></svg>Доска</summary><div class="dropdown">
-<button id="importdir" title="Создать отдельный холст со всеми экранами и ресурсами папки">Открыть папку как новый холст…</button><button id="connect">Подключить папку к Codex…</button><button id="disconnect" hidden>Отключить папку</button><button id="openVersions" hidden>История версий…</button><button id="exportProject" hidden>Скачать проект целиком</button><button id="export">Скачать HTML для показа</button><button id="bridgeMenu" hidden>Связь с Codex</button><button id="compareAction">Сравнить экраны…</button><button id="connections">Переходы экрана…</button><button id="removedScreens" hidden>Удалённые экраны…</button><button id="undoLayout" disabled>Отменить перемещение</button><button id="reflow" title="Сбросить ручные позиции и сгруппировать экраны по сценариям">Расставить экраны автоматически</button><hr><label>Тема интерфейса<select data-atlas-appearance aria-label="Тема интерфейса"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><hr><button id="guide">Как работать с холстом</button></div></details></header>
-<main><aside id="side"><div class="rail-heading"><h2>Сценарии</h2><small id="flowCount"></small></div><label class="search"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-search"/></svg><input id="findScreen" type="search" aria-label="Найти экран" placeholder="Найти экран"></label><nav id="nav" aria-label="Сценарии и экраны"></nav><div class="rail-footer"><button id="bridgeAction"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-plug"/></svg><span id="bridgeText">Подключить Codex</span><svg class="ico" aria-hidden="true"><use href="#atlas-icon-chevron-right"/></svg></button></div></aside><div id="stage" tabindex="0" aria-label="Холст экранов"><div id="world"><svg id="edges" aria-label="Переходы"></svg></div><div class="empty" id="empty" hidden><h2>Добавьте первый экран</h2><p>Нажмите «Добавить экраны», чтобы выбрать HTML из библиотеки или с компьютера.</p></div><div class="controls"><button id="returnView" hidden aria-label="Вернуться к прежнему виду" title="Вернуться к прежнему виду">↶</button><button id="minus" aria-label="Уменьшить масштаб"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-minus"/></svg></button><output id="zoom"></output><button id="plus" aria-label="Увеличить масштаб"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-plus"/></svg></button><i class="divider"></i><button id="fit"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-scan"/></svg>Вписать всё</button><i class="divider"></i><button id="linksToggle" aria-label="Показывать переходы" aria-pressed="true" title="Показывать переходы"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-waypoints"/></svg></button></div><span class="count" id="count"></span></div></main>
-<div id="player" hidden><header><button id="exit"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-arrow-left"/></svg>На холст</button><button id="back" aria-label="Предыдущий экран"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-corner-up-left"/></svg></button><strong id="ptitle"></strong><span class="grow"></span><small id="pid"></small></header></div>
+<button id="importdir" title="Создать отдельный холст со всеми экранами и ресурсами папки">Открыть папку как новый холст…</button><button id="connect">Подключить папку к Codex…</button><button id="disconnect" hidden>Отключить папку</button><button id="openVersions" hidden>История версий…</button><button id="exportProject" hidden>Скачать проект целиком</button><button id="export">Скачать HTML для показа</button><button id="bridgeMenu" hidden>Связь с Codex</button><button id="compareAction">Сравнить экраны…</button><button id="connections">Переходы экрана…</button><button id="removedScreens" hidden>Удалённые экраны…</button><button id="undoLayout" disabled>Отменить перемещение</button><button id="reflow" title="Сбросить ручные позиции и сгруппировать экраны по сценариям">Расставить экраны автоматически</button><hr><label>Тема интерфейса<select data-atlas-appearance aria-label="Тема интерфейса"><option value="system">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><label><input id="wheelZoom" type="checkbox"> Масштабировать колесом</label><hr><button id="guide">Как работать с холстом</button></div></details></header>
+<main><aside id="side"><div class="rail-heading"><h2>Страницы</h2><small id="flowCount"></small><button id="addPage" aria-label="Создать страницу" title="Создать страницу"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-plus"/></svg></button></div><label class="search"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-search"/></svg><input id="findScreen" type="search" aria-label="Найти экран" placeholder="Найти экран"></label><nav id="nav" aria-label="Страницы, сценарии и экраны"></nav><div class="rail-footer"><button id="bridgeAction"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-plug"/></svg><span id="bridgeText">Подключить Codex</span><svg class="ico" aria-hidden="true"><use href="#atlas-icon-chevron-right"/></svg></button></div></aside><div id="stage" tabindex="0" aria-label="Холст экранов"><div id="world"><svg id="edges" aria-label="Переходы"></svg></div><div class="empty" id="empty" hidden><h2>Добавьте первый экран</h2><p>Нажмите «Добавить экраны», чтобы выбрать HTML из библиотеки или с компьютера.</p></div><div class="selection-tools" id="selectionTools" role="group" aria-label="Выбранные экраны" hidden>
+  <span id="selectionLabel" role="status"></span>
+  <button id="comparePair" class="primary">Сравнить</button>
+  <button id="discussSelection" hidden>Обсудить</button>
+  <button id="askSelection" hidden>Спросить ИИ</button>
+  <button id="clearSelection" aria-label="Снять выделение" title="Снять выделение"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div><div class="controls"><button id="returnView" hidden aria-label="Вернуться к прежнему виду" title="Вернуться к прежнему виду">↶</button><button id="minus" aria-label="Уменьшить масштаб"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-minus"/></svg></button><output id="zoom"></output><button id="plus" aria-label="Увеличить масштаб"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-plus"/></svg></button><i class="divider"></i><button id="fit"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-scan"/></svg>Вписать всё</button><i class="divider"></i><button id="linksToggle" aria-label="Показывать переходы" aria-pressed="true" title="Показывать переходы"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-waypoints"/></svg></button></div><span class="count" id="count"></span></div></main>
+<div id="player" hidden><header><button id="exit"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-arrow-left"/></svg>На холст</button><button id="back" aria-label="Предыдущий экран"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-corner-up-left"/></svg></button><button id="switchScreen" aria-label="Сменить экран" title="Сменить экран" aria-haspopup="dialog"><strong id="ptitle"></strong><svg class="ico" aria-hidden="true"><use href="#atlas-icon-chevron-down"/></svg></button><span class="grow"></span><small id="pid"></small><button id="restartPlayer">Начать заново</button><button id="nextScreen" aria-label="Следующий экран" title="Следующий экран"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-chevron-right"/></svg></button></header></div>
+<dialog id="playerList" class="screen-picker" aria-label="Сменить экран"><label class="search"><svg class="ico" aria-hidden="true"><use href="#atlas-icon-search"/></svg><input id="findPlayerScreen" type="search" aria-label="Поиск в просмотре" placeholder="Найти экран"></label><div id="playerScreens"></div><footer><button id="closePlayerList">Закрыть</button></footer></dialog>
+<dialog id="editPage" class="screen-picker" aria-labelledby="pageTitle">
+  <form><h2 id="pageTitle"></h2>
+  <label>Название страницы<input id="pageName" maxlength="160" autocomplete="off" required></label>
+  <label>Куда переместить<select id="moveTarget"></select></label>
+  <p role="alert" hidden></p>
+  <footer><button type="button" id="cancelPage">Отмена</button><button class="primary" id="savePage"></button></footer></form>
+</dialog>
+<dialog id="manualLink" class="screen-picker" aria-label="Ссылка на кадр"><label>Скопируйте ссылку на кадр<input id="linkValue" readonly></label><p>Для открытия нужен доступ к этой доске.</p><footer><button id="closeLink">Закрыть</button></footer></dialog>
 <dialog id="versions" class="screen-picker" aria-labelledby="versionsTitle"><h2 id="versionsTitle">История версий</h2><p>Версия хранит экраны, ресурсы, решения и заметки блокнота. Ввод в других HTML может жить только до закрытия сеанса.</p><form id="saveVersion"><label>Название версии <input id="versionName" required maxlength="160" placeholder="Например, согласовано"></label><button class="action primary">Сохранить версию</button></form><div id="versionList"></div><footer><button id="closeVersions">Закрыть</button></footer></dialog>
 <dialog id="compareView" aria-labelledby="compareTitle"><header><b id="compareTitle">Сравнение экранов</b><span class="grow"></span><button id="closeCompare">На холст</button></header><div id="comparePanes"></div></dialog>
 <dialog id="routes" class="screen-picker" aria-labelledby="routesTitle"><h2 id="routesTitle">Переходы экрана</h2><label>Экран <select id="routeScreen"></select></label><div id="routeLinks"></div><footer><button id="closeRoutes">Закрыть</button></footer></dialog>
-<div id="screenMenu" role="menu" aria-label="Действия с экраном" hidden><strong id="screenMenuTitle"></strong><small id="removalLinks" hidden></small><button id="removeScreen" role="menuitem">Удалить с холста</button></div>
+<div id="screenMenu" role="menu" aria-label="Действия с экраном" hidden><strong id="screenMenuTitle"></strong><button id="copyFrame" role="menuitem">Скопировать ссылку на кадр</button>
+<button id="menuRun" role="menuitem">Запустить в кадре</button>
+<button id="menuExpand" role="menuitem">Развернуть экран</button>
+<button id="menuReset" role="menuitem">Сбросить прототип</button>
+<button id="menuVariant" role="menuitem">Создать вариант</button>
+<button id="moveScreen" role="menuitem">Переместить на страницу…</button>
+<button id="menuHistory" role="menuitem">История версий…</button>
+<button id="menuExport" role="menuitem">Скачать доску для показа</button>
+<small id="removalLinks" hidden></small><button id="removeScreen" role="menuitem">Удалить с холста</button></div>
 <dialog id="removedDialog" class="screen-picker" aria-labelledby="removedTitle"><h2 id="removedTitle">Удалённые экраны</h2><div id="removedList"></div><footer><button id="closeRemoved">Закрыть</button></footer></dialog>
 <dialog id="addScreens" class="screen-picker" aria-labelledby="addTitle"><h2 id="addTitle">Добавить экраны</h2><button id="pickFiles" type="button">Выбрать HTML с компьютера…</button><h3>Из библиотеки</h3><div id="artifactChoices"></div><footer><button id="cancelAdd">Отмена</button><button id="addChosen" class="action primary" disabled>Добавить на холст</button></footer></dialog>
 <dialog id="folderReady" class="screen-picker" aria-labelledby="folderTitle"><h2 id="folderTitle">Новый холст создан</h2><p></p><footer><button id="stayOnBoard">Остаться здесь</button><a id="openFolderBoard" class="action primary" target="_blank" rel="noopener">Открыть холст</a></footer></dialog>
-<dialog id="help"><h2>Холст экранов</h2><p>Перетащите на холст файлы HTML. ID по умолчанию — имя файла без расширения. Атрибут <code>data-proto-goto="details"</code> ведёт на экран с ID <code>details</code>.</p><p>Колесо меняет масштаб, фон можно тянуть. Кадр перемещается за заголовок. Щелчок внутри экрана или кнопка «Запустить» включает HTML. «Развернуть экран» увеличивает тот же работающий кадр. Метка «Активен» показывает, какой кадр получает ввод. Щёлкните по фону или нажмите Esc, чтобы управлять доской. «Завершить» сбрасывает сеанс этого кадра. В развёрнутом экране переходите по кнопкам прототипа. Escape возвращает на холст.</p><p>Для структуры сценариев и локальных CSS или картинок импортируйте папку целиком. В Chrome/Edge «Подключить папку к Codex» включает обмен файлами. Инструкции для агента — в README рядом с холстом.</p><button id="closehelp">Закрыть</button></dialog>
+<dialog id="help"><h2>Холст экранов</h2><p>Перетащите на холст файлы HTML. ID по умолчанию — имя файла без расширения. Атрибут <code>data-proto-goto="details"</code> ведёт на экран с ID <code>details</code>.</p><p>Двигайте холст двумя пальцами по трекпаду или тяните фон мышью. Щипок или Ctrl + колесо меняют масштаб у указателя. Привычный режим колеса можно включить в меню «Доска».</p><p>Перетаскивайте кадр за заголовок. Чтобы выбрать несколько экранов, удерживайте Shift при нажатии на кадр или в списке слева. Для сравнения выберите два экрана.</p><p> Щелчок внутри экрана или кнопка «Запустить» включает HTML. «Развернуть экран» увеличивает тот же работающий кадр. Метка «Активен» показывает, какой кадр получает ввод. Щёлкните по фону или нажмите Esc, чтобы управлять доской. «Завершить» сбрасывает сеанс этого кадра. В развёрнутом экране переходите по кнопкам прототипа. Escape возвращает на холст.</p><p>Для структуры сценариев и локальных CSS или картинок импортируйте папку целиком. В Chrome/Edge «Подключить папку к Codex» включает обмен файлами. Инструкции для агента — в README рядом с холстом.</p><button id="closehelp">Закрыть</button></dialog>
 <div id="toast" class="toast" role="status" hidden></div><input hidden id="files" type="file" accept=".html,.htm" multiple><input hidden id="dir" type="file" webkitdirectory multiple>
 <script id="seed" type="application/json">{"name":"Личная доска","demo":true,"screens":[{"id":"library","file":"screens/library.html","flow":"Просмотр","section":"Каталог","title":"Библиотека","url":"/library"},{"id":"detail","file":"screens/detail.html","flow":"Просмотр","section":"Издание","title":"Карточка издания","url":"/library/color"},{"id":"saved","file":"screens/saved.html","flow":"Коллекция","section":"Личное","title":"Сохранённое","url":"/saved"}],"themes":{"Тёмная":"styles/night.css"},"kits":{"Печатный":"styles/print.css"},"schema":1,"key":"5bbc5dfe-c389-4eff-b63e-bfe885f8853e","files":{"screens/detail.html":"\u003c!doctype html>\u003chtml lang=\"ru\">\u003chead>\u003cmeta charset=\"utf-8\">\u003ctitle>Карточка издания\u003c/title>\u003clink rel=\"stylesheet\" href=\"../styles/app.css\">\u003c/head>\u003cbody>\u003cmain>\u003cnav>\u003cb>Картотека\u003c/b>\u003cbutton class=\"\" data-proto-goto=\"library\">К библиотеке\u003c/button>\u003c/nav>\u003ch1>Графика и цвет\u003c/h1>\u003csection class=\"feature\">\u003cdiv>\u003cspan class=\"tag\">Палитра издания\u003c/span>\u003ch2>Зелёный спектр\u003c/h2>\u003cdiv class=\"strip\">\u003ci>\u003c/i>\u003ci>\u003c/i>\u003ci>\u003c/i>\u003ci>\u003c/i>\u003c/div>\u003cp>Четыре оттенка для печатной обложки.\u003c/p>\u003cbutton class=\"\" data-proto-goto=\"saved\">В сохранённое\u003c/button>\u003c/div>\u003cdiv class=\"cover\">\u003cspan>ЦВЕТ / ФОРМА\u003c/span>\u003c/div>\u003c/section>\u003c/main>\u003c/body>\u003c/html>\n","screens/library.html":"\u003c!doctype html>\u003chtml lang=\"ru\">\u003chead>\u003cmeta charset=\"utf-8\">\u003ctitle>Библиотека\u003c/title>\u003clink rel=\"stylesheet\" href=\"../styles/app.css\">\u003c/head>\u003cbody>\u003cmain>\u003cnav>\u003cb>Картотека\u003c/b>\u003cbutton class=\"\" data-proto-goto=\"saved\">Сохранённое\u003c/button>\u003c/nav>\u003ch1>Библиотека\u003c/h1>\u003csection class=\"feature\">\u003cdiv class=\"cover\">\u003cspan>ЦВЕТ / ФОРМА\u003c/span>\u003c/div>\u003cdiv>\u003cspan class=\"tag\">Дизайн · Справочник\u003c/span>\u003ch2>Графика и цвет\u003c/h2>\u003cp>Коллекция цветовых сочетаний и геометрических композиций.\u003c/p>\u003cbutton class=\"\" data-proto-goto=\"detail\">Открыть карточку\u003c/button>\u003c/div>\u003c/section>\u003c/main>\u003c/body>\u003c/html>\n","screens/saved.html":"\u003c!doctype html>\u003chtml lang=\"ru\">\u003chead>\u003cmeta charset=\"utf-8\">\u003ctitle>Сохранённое\u003c/title>\u003clink rel=\"stylesheet\" href=\"../styles/app.css\">\u003c/head>\u003cbody>\u003cmain>\u003cnav>\u003cb>Картотека\u003c/b>\u003cbutton class=\"\" data-proto-goto=\"library\">К библиотеке\u003c/button>\u003c/nav>\u003ch1>Сохранённое\u003c/h1>\u003csection class=\"feature\">\u003cdiv class=\"cover\">\u003cspan>ЦВЕТ / ФОРМА\u003c/span>\u003c/div>\u003cdiv>\u003cspan class=\"tag\">Моя подборка · 1 издание\u003c/span>\u003ch2>Графика и цвет\u003c/h2>\u003cbutton class=\"\" data-proto-goto=\"detail\">Посмотреть издание\u003c/button>\u003c/div>\u003c/section>\u003c/main>\u003c/body>\u003c/html>\n","styles/app.css":"*{box-sizing:border-box}html{--bg:#f8f6f0;--ink:#1f3130;--muted:#586763;--line:#cbd2c9;--brand:#245444;--on:#fff;--r:15px;--panel:#fffdf9}body{margin:0;background:var(--bg);color:var(--ink);font:32px/1.35 -apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif}main{max-width:1600px;margin:auto;padding:62px 76px}nav{display:flex;align-items:center;gap:26px;padding-bottom:38px;border-bottom:2px solid var(--line);font-size:27px}nav b{margin-right:auto;letter-spacing:-.7px}button,a{font:inherit;color:inherit}button{border:0;border-radius:var(--r);background:var(--brand);color:var(--on);padding:19px 34px;font-size:30px;font-weight:600;cursor:pointer}nav button,.link{background:none;color:var(--ink);padding:3px 0;border-radius:0;border-bottom:2px solid currentColor;font-size:26px}h1{font:normal 92px/1.04 Georgia,serif;letter-spacing:-4px;margin:58px 0 42px}h2{font:normal 54px/1.06 Georgia,serif;letter-spacing:-1.6px;margin:0 0 24px}p{color:var(--muted);max-width:670px;line-height:1.55}.feature{display:flex;gap:62px;align-items:center;background:var(--panel);border:2px solid var(--line);border-radius:var(--r);padding:38px 48px}.cover{position:relative;overflow:hidden;background:#d7de8a;border:2px solid #576d4e;width:310px;height:370px;flex-shrink:0;color:#163f35}.cover:before{content:\"\";position:absolute;left:45px;top:51px;height:435px;width:98px;background:#1f6c55;box-shadow:95px 0 #174e43,190px 0 #103b35;transform:rotate(38deg);border-radius:80px 80px 0 0}.cover span{position:absolute;background:#d7de8a;padding:3px 10px;bottom:15px;left:15px;font:bold 20px/1.2 monospace}.tag{display:block;color:var(--muted);font-size:24px;margin-bottom:16px}.actions{display:flex;gap:38px;align-items:center}.strip{display:flex;gap:10px;margin:32px 0}.strip i{height:80px;width:130px;border-radius:8px}.strip i:nth-child(1){background:#123a31}.strip i:nth-child(2){background:#398068}.strip i:nth-child(3){background:#d7de8a}.strip i:nth-child(4){background:#e5a56e}button:focus-visible{outline:5px solid #308dd7}\n\n","styles/night.css":"html{--bg:#1e2825;--ink:#f3f2ea;--muted:#c7cfc9;--line:#52615a;--brand:#d7de8a;--on:#17332b;--panel:#2a3731;color-scheme:dark}\n","styles/print.css":"html{--r:0px}h1,h2{font-family:Georgia,serif;font-style:italic}.feature{border-width:3px}nav{border-bottom-width:5px}button{letter-spacing:1px}\n"},"view":{}}</script>
 <script id="runtime">'use strict';
@@ -271,7 +419,12 @@ const byId = id => document.getElementById(id);
 let seed = JSON.parse(byId('seed').textContent);
 const world = byId('world'), stage = byId('stage'), edges = byId('edges');
 const svgNS = 'http://www.w3.org/2000/svg';
-const CARD = 600, HEAD = 38, GUTTER = 90, LOD = .21;
+const CARD = 600, HEAD = 38, GUTTER = 64, LOD = .21;
+const DEFAULT_PAGE = 'Страница 1';
+let activePage = '', pages = [], pageScreens = [], pageViews = new Map(), selectionIds = [];
+let inspecting = false, picked = null, inspectionCopy = null;
+const previewQueue = new Set();
+let previewFrame = 0, directFrame = 0, idleTimer = 0, readingScale = 0;
 let localKey = 'atlas-v1:' + location.pathname + ':' + seed.key;
 let data, model = [], records = new Map(), view = {}, camera = {x: 30,y: 60,k: 1};
 let observer, drawPending = false, tipTimer, activeId = '', playerId = '', historyIds = [];
@@ -297,16 +450,19 @@ function setNav(open){
 }
 function filterNav(){
   const q=byId('findScreen').value.trim().toLocaleLowerCase();
-  for(const group of byId('nav').querySelectorAll('section')){
+  for(const group of byId('nav').querySelectorAll('.flow-group')){
     let any=false;
     for(const row of group.querySelectorAll('.navscreen')){
       const s=records.get(row.dataset.id);
-      row.hidden=![s.title,s.id,s.flow,s.section].join(' ').toLocaleLowerCase().includes(q);
+      row.hidden=![s.title,s.id,s.page,s.flow,s.section].join(' ').toLocaleLowerCase().includes(q);
       any=any||!row.hidden;
     }
     group.hidden=!any;
   }
-  byId('noResult').hidden=!q||!!byId('nav').querySelector('section:not([hidden])');
+  for(const group of byId('nav').querySelectorAll('.page-group')){
+    group.hidden=!!q&&!group.querySelector('.flow-group:not([hidden])');
+  }
+  byId('noResult').hidden=!q||!!byId('nav').querySelector('.navscreen:not([hidden])');
 }
 // Motion belongs to the Atlas shell. Imported documents keep their own styles.
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
@@ -390,7 +546,7 @@ const annotationAPI=document.oai?.annotation;
 let annotationLayer,annotationRefresh=0,annotationArtifact,annotationPending=0;
 const annotationFrames=new Set();
 
-function annotationSnapshot(doc){
+function annotationSnapshot(doc,tree=false){
   if(!doc.body)return [];
   const controls='button,a[href],input:not([type=hidden]),select,textarea,label,summary,[role=button],[role=link],[contenteditable]';
   const skip='script,style,template,noscript,svg,iframe,[hidden]';
@@ -433,8 +589,9 @@ function annotationSnapshot(doc){
     const text=node.matches(editing)?'':node.querySelector(editing)?ownText:node.innerText||node.textContent;
     const label=node.getAttribute('aria-label')||node.getAttribute('alt')||node.labels?.[0]?.textContent||text||node.localName;
     result.push({node,selector:path.join(' > '),label:label.trim().replace(/\s+/g,' ').slice(0,120)||node.localName,box:[left,top,right,bottom]});
-    if(result.length>=512)break;
+    if(result.length>=(tree?160:512))break;
   }
+  if(tree)return result.sort((a,b)=>a.node.compareDocumentPosition(b.node)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
   return result.sort((a,b)=>{
     if(a.node.contains(b.node))return -1;
     if(b.node.contains(a.node))return 1;
@@ -795,14 +952,22 @@ function cachePut(key,value) {
 function xmlSafe(text) {return String(text).replace(/</g,'\\u003c');}
 async function exportBoard() {
   await refreshBoardAlias(true);
-  const clean=cleanTemplate.cloneNode(true);clean.querySelector('#libraryHome')?.remove();clean.querySelectorAll('#atlas-host-client,[src="/atlas-review.js"],[href="/atlas-review.css"]').forEach(n=>n.remove());
+  const clean=cleanTemplate.cloneNode(true);clean.querySelector('#libraryHome')?.remove();clean.querySelectorAll('[data-atlas-desktop],#atlas-host-client,[src="/atlas-review.js"],[href="/atlas-review.css"]').forEach(n=>n.remove());
   const {removedScreens=[],...pkg}=data,visibleFiles={...data.files},used=new Set(data.screens.map(s=>s.file));
   for(const {screen} of removedScreens)if(!used.has(screen.file))delete visibleFiles[screen.file];
-  clean.querySelector('#seed').textContent=xmlSafe(JSON.stringify({...pkg,files:visibleFiles,name:displayBoardName(),key:crypto.randomUUID(),view:state()}));
+  clean.querySelector('#seed').textContent=xmlSafe(JSON.stringify({...pkg,files:visibleFiles,name:displayBoardName(),key:crypto.randomUUID(),view:{positions:view,primary,theme:data.view?.theme,kit:data.view?.kit,showLinks:linksVisible}}));
   const blob=new Blob(['<!doctype html>\n',clean.outerHTML],{type:'text/html'});
   const url=URL.createObjectURL(blob), a=el('a');a.href=url;a.download=(displayBoardName() || 'Атлас')+'.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
-function state() {return {positions:view,primary:{...primary},theme:data.view?.theme||'',kit:data.view?.kit||'',showLinks:linksVisible,selected:activeId,flow:activeFlow,player:playerId,inline:inlineId,running:model.filter(s=>s.live).map(s=>s.id),camera:{...camera},updatedAt:new Date().toISOString()};}
+function state() {
+  const personal=routeOrigin||{selected:activeId,camera};
+  const savedCamera={...personal.camera};
+  if(pages.length>1){
+    savedCamera.page=activePage;
+    savedCamera.pages=Object.fromEntries(pageViews);
+  }
+  return {positions:view,primary:{...primary},theme:data.view?.theme||'',kit:data.view?.kit||'',showLinks:linksVisible,selected:personal.selected,flow:activeFlow,player:playerId,inline:inlineId,running:model.filter(s=>s.live).map(s=>s.id),camera:savedCamera,updatedAt:new Date().toISOString()};
+}
 async function writeText(dir,name,value) {
   const f=await dir.getFileHandle(name,{create:true}), writer=await f.createWritable();
   await writer.write(value);await writer.close();
@@ -822,17 +987,19 @@ function readAppliedState(saved) {
   view=Object.fromEntries(Object.entries(saved?.positions || {}).filter(([,p])=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)));
   primary=Object.assign(Object.create(null),saved?.primary||{});
   activeId=saved?.selected || '';activeFlow=saved?.flow || '';
+  activePage=saved?.camera?.page || records.get(activeId)?.page || '';
+  pageViews=new Map(Object.entries(saved?.camera?.pages||{}).filter(([page,c])=>pages.includes(page)&&validCamera(c)));
 }
 const policy="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; object-src 'none'; form-action 'none'; base-uri 'none'";
 function parse(raw) {return new DOMParser().parseFromString(raw,'text/html');}
 function info(doc,name) {return doc.querySelector('meta[name="artifact-'+name+'"]')?.content || '';}
 function inferred(file,html) {
   const doc=parse(html);
-  return {file,id:info(doc,'id') || file.split('/').pop().replace(/\.html?$/i,''),title:info(doc,'title') || doc.title || file.split('/').pop(),flow:info(doc,'flow') || 'Без сценария',section:info(doc,'section') || '',url:info(doc,'url') || ''};
+  return {file,page:info(doc,'page'),id:info(doc,'id') || file.split('/').pop().replace(/\.html?$/i,''),title:info(doc,'title') || doc.title || file.split('/').pop(),flow:info(doc,'flow') || 'Без сценария',section:info(doc,'section') || '',url:info(doc,'url') || ''};
 }
 function normalize(input) {
   if (!input || input.schema!==1 || !Array.isArray(input.screens) || !input.files) throw Error('Ожидается проект Атласа со списком screens и файлами.');
-  const ids=new Set();
+  const ids=new Set(),firstPage=pageNames(input)[0]||DEFAULT_PAGE;
   return input.screens.map((meta,index)=>{
     const file=meta.file;
     if (!canPath(file) || !Object.hasOwn(input.files,file) || typeof input.files[file]!=='string') throw Error('Не найден HTML экрана: '+file);
@@ -840,7 +1007,8 @@ function normalize(input) {
     const id=String(meta.id || info(doc,'id') || file.split('/').pop().replace(/\.html?$/i,'')).trim();
     if (!id || ids.has(id)) throw Error('Повторяющийся или пустой ID: '+id);
     ids.add(id);
-    return {id,file,variantOf:meta.variantOf,title:String(meta.title || doc.title || id),flow:String(meta.flow || info(doc,'flow') || 'Без сценария'),section:String(meta.section ?? info(doc,'section')),url:String(meta.url || info(doc,'url') || ''), index,
+    const page=String(meta.page || info(doc,'page') || '').trim() || firstPage;
+    return {id,file,page,variantOf:meta.variantOf,title:String(meta.title || doc.title || id),flow:String(meta.flow || info(doc,'flow') || 'Без сценария'),section:String(meta.section ?? info(doc,'section')),url:String(meta.url || info(doc,'url') || ''), index,
       width:Math.min(8192,Math.max(100,Number(meta.width||info(doc,'width'))||1920)),height:Math.min(8192,Math.max(100,Number(meta.height||info(doc,'height'))||1080)),
       targets:[...doc.querySelectorAll('[data-proto-goto]')].map(n=>n.getAttribute('data-proto-goto').trim()),anchors:[]};
   });
@@ -1107,6 +1275,10 @@ function syncLiveControls(s){
   s.runButton.hidden=current;
   s.liveStatus.hidden=!current;
   s.runButton.setAttribute('aria-label',s.runButton.textContent+' · '+s.title);
+  s.runButton.title=s.runButton.textContent;
+  const play=svg('svg'),path=svg('path');
+  play.classList.add('ico');play.setAttribute('viewBox','0 0 24 24');play.setAttribute('aria-hidden','true');
+  path.setAttribute('d','M7 4L20 12 7 20Z');path.setAttribute('fill','currentColor');play.append(path);s.runButton.prepend(play);
   s.stopButton.hidden=!s.live;
   if(s.live)s.live.tabIndex=current?0:-1;
 }
@@ -1123,7 +1295,7 @@ function runInline(s){
     f.title='Живой HTML · '+s.title;
     f.setAttribute('sandbox','allow-scripts');
     f.referrerPolicy='no-referrer';
-    f.style.width=s.width+'px';f.style.height=s.height+'px';f.style.transform='scale('+CARD/s.width+')';
+    frameSize(f,s);
     f.srcdoc=source(s,true);
     s.live=f;mount(s);
     s.area.prepend(f);
@@ -1136,17 +1308,23 @@ function stopInline(s){
   if(inlineId===s.id)engage('');
   s.live?.remove();s.live=null;syncLiveControls(s);mount(s);saveView();
 }
+function resetPrototype(s){
+  if(s.notebook&&notebook(s).draft!==null){tell('Сначала сохраните текст блокнота.');return;}
+  s.live?.remove();s.live=null;
+  runInline(s);
+  tell(s.notebook?'Блокнот запущен заново. Сохранённая заметка осталась на месте.':'Прототип запущен заново');
+}
 window.addEventListener('message',e=>{
   if(e.data?.atlasLive==='menu'){
     const owner=model.find(s=>s.live && e.source===s.live.contentWindow),{x,y}=e.data;
-    if(owner && !playerId && Number.isFinite(x) && Number.isFinite(y) && x>=0 && x<=1 && y>=0 && y<=1){
+    if(owner && !owner.card.hidden && !playerId && Number.isFinite(x) && Number.isFinite(y) && x>=0 && x<=1 && y>=0 && y<=1){
       const r=owner.live.getBoundingClientRect();openScreenMenu(owner,r.left+x*r.width,r.top+y*r.height);
     }
     return;
   }
   if(e.data?.atlasLive==='engage'){
     const owner=model.find(screen=>screen.live && e.source===screen.live.contentWindow);
-    if(owner && !playerId){interruptCamera();if(owner.id!==inlineId)engage(owner.id);}
+    if(owner && !playerId && !owner.card.hidden){interruptCamera();if(owner.id!==inlineId)engage(owner.id);}
     return;
   }
   const s=records.get(inlineId);
@@ -1157,46 +1335,223 @@ window.addEventListener('message',e=>{
     else tell('Нет экрана с ID '+e.data.id);
   }
 });
-function relayout() {
-  const groups=new Map();
-  for(const s of model){
-    if(!groups.has(s.flow))groups.set(s.flow,new Map());
-    const sections=groups.get(s.flow);
-    if(!sections.has(s.section))sections.set(s.section,[]);
-    sections.get(s.section).push(s);
+function pageNames(pkg){
+  return Array.isArray(pkg.pages)?pkg.pages.filter(p=>typeof p==='string'&&p.trim()).map(p=>p.trim()):[];
+}
+function boardPages(pkg,rows){
+  const names=[...new Set([...pageNames(pkg),...rows.map(s=>s.page)])];
+  return names.length?names:[DEFAULT_PAGE];
+}
+function validCamera(c){
+  return Number.isFinite(c?.x)&&Number.isFinite(c.y)&&Number.isFinite(c.k)&&c.k>0&&c.k<=5;
+}
+function showPage(name){
+  activePage=pages.includes(name)?name:pages[0];
+  pageScreens=model.filter(s=>s.page===activePage);
+  for(const s of model)s.card.hidden=s.page!==activePage;
+  for(const node of world.querySelectorAll('[data-page]'))node.hidden=node.dataset.page!==activePage;
+  for(const node of byId('nav').querySelectorAll('.page-link')){
+    const current=node.dataset.page===activePage;
+    node.setAttribute('aria-current',current?'page':'false');
+    node.nextElementSibling.hidden=!current;
   }
-  let y=66;
+  byId('empty').hidden=!!pageScreens.length;
+  byId('empty').querySelector('h2').textContent=model.length?'На странице нет экранов':'Добавьте первый экран';
+  byId('empty').querySelector('p').textContent=model.length?'Добавьте экран или переместите его из меню другого кадра.':'Нажмите «Добавить экраны», чтобы выбрать HTML из библиотеки или с компьютера.';
+  clearHover();edgeCoverage=null;schedule();
+}
+function switchPage(name,restore=true){
+  if(name===activePage||!pages.includes(name))return;
+  interruptCamera();
+  pageViews.set(activePage,{...camera});
+  activeFlow='';
+  showPage(name);
+  if(!restore)return;
+  selectCard('',false);
+  const c=pageViews.get(name);
+  if(c){camera={...c};paint();}
+  else if(pageScreens.length)fitOnLoad();
+  else{camera={x:30,y:60,k:1};paint();}
+  saveView();
+}
+function editPage(action,s){
+  const dialog=byId('editPage'),name=byId('pageName'),target=byId('moveTarget'),submit=byId('savePage');
+  const move=action==='move-screen',rename=action==='rename-page',from=s?.page||activePage;
+  const ref={action,from,screen_id:s?.id,file:s?.file,board:data.key};
+  const alert=dialog.querySelector('[role=alert]');alert.hidden=true;
+  byId('pageTitle').textContent=move?'Переместить «'+s.title+'»':rename?'Переименовать страницу':'Создать страницу';
+  submit.textContent=move?'Переместить':rename?'Переименовать':'Создать';
+  name.closest('label').hidden=move;name.disabled=move;name.value=rename?from:'';
+  target.closest('label').hidden=!move;target.disabled=!move;
+  target.replaceChildren(...pages.filter(p=>p!==from).map(p=>new Option(p,p)));
+  if(move&&!target.length){tell('Сначала создайте ещё одну страницу.');return;}
+  dialog.querySelector('form').onsubmit=guarded(async e=>{
+    e.preventDefault();if(submit.disabled)return;
+    const page=move?target.value:name.value.trim();
+    if(rename&&page===from){dialog.close();return;}
+    submit.disabled=true;
+    try{
+      await savePageChange({...ref,page});
+      dialog.close();closeMobileNav();
+      byId('stage').focus({preventScroll:true});
+    }catch(error){alert.textContent=error.message;alert.hidden=false;(move?target:name).focus();}
+    finally{submit.disabled=false;}
+  });
+  dialog.showModal();
+  if(move)target.focus();else name.select();
+}
+byId('cancelPage').onclick=()=>byId('editPage').close();
+byId('addPage').onclick=()=>editPage('add-page');
+function pageChange(pkg,ref){
+  const {action,from,page,screen_id:id,file}=ref;
+  const rows=normalize(pkg),names=boardPages(pkg,rows),move=action==='move-screen',rename=action==='rename-page';
+  if(!page||page.length>160)throw Error('Введите название страницы до 160 символов.');
+  if(!names.includes(from)||move&&!names.includes(page))throw Error('Список страниц изменился. Откройте меню заново.');
+  if(!move&&names.includes(page))throw Error('Страница с таким названием уже есть.');
+  if(move&&!rows.some(s=>s.id===id&&s.file===file&&s.page===from))throw Error('Экран перемещён или удалён.');
+  if(rename)names[names.indexOf(from)]=page;
+  if(!move&&!rename)names.push(page);
+  const screens=pkg.screens.map((meta,index)=>{
+    const row=rows[index];
+    if(rename&&row.page===from||move&&row.id===id)return {...meta,page};
+    return meta;
+  });
+  const result={...pkg,pages:names,screens,demo:false};
+  if(rename&&pkg.removedScreens)result.removedScreens=pkg.removedScreens.map(r=>r.screen.page===from?{...r,screen:{...r.screen,page}}:r);
+  return result;
+}
+async function savePageChange(ref){
+  const {action,from,page,screen_id:id}=ref;
+  if(window.atlasHost)await window.atlasHost.syncBoard(true);
+  if(data.key!==ref.board)throw Error('Открыт другой холст.');
+  const current={...camera};
+  if(window.atlasHost?.workspace){
+    await window.atlasHost.api('variant',{...ref,board_id:currentCatalogKey(),path:location.pathname+location.search});
+    await window.atlasHost.syncBoard(true);
+  }else if(handle){
+    const dir=handle;
+    await withCatalogLock(data.key,async()=>{
+      await readDirectory(dir);
+      if(dir!==handle||data.key!==ref.board)throw Error('Подключена другая папка.');
+      const raw=await jsonFile(dir,'screens.json'),manifest=Array.isArray(raw)?{screens:raw}:raw;
+      if(!manifest)throw Error('Не найден screens.json.');
+      const next=pageChange(packageFrom(data.files,manifest,data.key),ref);
+      await writeText(dir,'screens.json',JSON.stringify({...manifest,pages:next.pages,screens:next.screens,removedScreens:next.removedScreens},null,2));
+      folderStamp='';await readDirectory(dir);
+    });
+  }else{
+    await withCatalogLock('screens:'+ref.board,async()=>{
+      const item=libParams.get('item')||libParams.get('localboard');
+      const stored=window.atlasHost?data:item&&!item.startsWith('disk:')?(await entryIO('get',item))?.package:await cacheGet(':draft');
+      const pkg=stored||data;
+      if(pkg.key!==ref.board)throw Error('Холст изменился в другом окне.');
+      const next=pageChange(pkg,ref);
+      await persistEditedPackage(next);
+      loadBoard(next,normalize(next));
+    });
+  }
+  if(action==='rename-page'){
+    pageViews.delete(from);showPage(page);camera=current;paint();selectCard(activeId,false);
+  }else if(action==='move-screen'){
+    delete view[id];loadBoard(data,normalize(data));focusCard(id);
+  }else switchPage(page);
+  saveView();
+}
+function groupScreens(rows,key){
+  const groups=new Map();
+  for(const s of rows){
+    if(!groups.has(s[key]))groups.set(s[key],[]);
+    groups.get(s[key]).push(s);
+  }
+  return groups;
+}
+function relayout() {
   const labels=[];
-  for(const [flow,sections] of groups){
-    if(groups.size>1||flow!=='Без сценария')labels.push({name:flow,x:0,y:y-65,cls:'flowlabel'});
-    let x=0,rowHeight=0;
-    for(const [section,screens] of sections){
-      if(section)labels.push({name:section,x,y:y-31,cls:'sectionlabel',w:screens.length*(CARD+GUTTER)-GUTTER});
-      for(const s of screens){
-        s.h=HEAD+CARD*s.height/s.width;
-        s.x=view[s.id]?.x ?? x;s.y=view[s.id]?.y ?? y;
-        rowHeight=Math.max(rowHeight,s.h);x+=CARD+GUTTER;
+  for(const [page,rows] of groupScreens(model,'page')){
+    const groups=groupScreens(rows,'flow');
+    const limit=Math.max(4,Math.ceil(Math.sqrt(rows.length*1.6)));
+    const columnsPerGroup=Math.min(limit,Math.max(...Array.from(groups.values(),items=>items.length)));
+    const slots=Math.max(1,Math.round(Math.sqrt(groups.size*1.6/columnsPerGroup)));
+    const slotWidth=columnsPerGroup*(CARD+GUTTER)+GUTTER;
+    let slot=0,top=96,bottom=0;
+    for(const [flow,items] of groups){
+      const sections=groupScreens(items,'section');
+      const start=slot*slotWidth;
+      let x=start,y=top,rowHeight=0,columns=0;
+      const title=groups.size>1||flow!=='Без сценария';
+      if(title)labels.push({page,name:flow,x,y:y+HEAD,cls:items[0].section?'flowlabel with-section':'flowlabel',w:slotWidth-GUTTER});
+      for(const [section,screens] of sections){
+        if(columns&&columns+screens.length>limit){
+          y+=rowHeight+150;x=start;columns=0;rowHeight=0;
+        }
+        let label=null;
+        for(const s of screens){
+          if(columns===limit){
+            y+=rowHeight+150;x=start;columns=0;rowHeight=0;label=null;
+          }
+          if(section&&!label){
+            label={page,name:section,x,y:y+HEAD,cls:'sectionlabel'};labels.push(label);
+          }
+          s.w=Math.min(CARD,Math.max(240,650*s.width/s.height));
+          s.h=HEAD+s.w*s.height/s.width;
+          s.x=view[s.id]?.x ?? x;s.y=view[s.id]?.y ?? y;
+          rowHeight=Math.max(rowHeight,s.h);x+=s.w+GUTTER;columns++;
+          if(label)label.w=x-GUTTER-label.x;
+        }
       }
-      x+=42;
+      bottom=Math.max(bottom,y+rowHeight);
+      if(++slot===slots){slot=0;top=bottom+235;}
     }
-    y+=rowHeight+150;
   }
   for(const copy of model){
     const src=records.get(copy.variantOf);
-    if(!src || view[copy.id])continue;
-    copy.x=src.x+CARD+GUTTER;copy.y=src.y;
+    if(!src || src.page!==copy.page || view[copy.id])continue;
+    copy.x=src.x+src.w+GUTTER;copy.y=src.y;
     view[copy.id]={x:copy.x,y:copy.y};
-    let edge=copy.x+CARD;
-    const neighbors=model.filter(n=>n!==src && n!==copy && n.x+CARD>copy.x && n.y<copy.y+copy.h && n.y+n.h>copy.y).sort((a,b)=>a.x-b.x);
+    let edge=copy.x+copy.w;
+    const neighbors=model.filter(n=>n.page===copy.page && n!==src && n!==copy && n.x+n.w>copy.x && n.y<copy.y+copy.h && n.y+n.h>copy.y).sort((a,b)=>a.x-b.x);
     for(const n of neighbors){
       if(n.x>=edge)break;
-      n.x=edge+GUTTER;view[n.id]={x:n.x,y:n.y};edge=n.x+CARD;
+      n.x=edge+GUTTER;view[n.id]={x:n.x,y:n.y};edge=n.x+n.w;
     }
   }
   return labels;
 }
+function renderNavigation(){
+  const nav=byId('nav'),groups=groupScreens(model,'page');
+  nav.replaceChildren();
+  byId('side').querySelector('h2').textContent=pages.length>1?'Страницы':model.every(s=>s.flow==='Без сценария')?'Экраны':'Сценарии';
+  byId('flowCount').textContent=String(pages.length);
+  for(const page of pages){
+    const rows=groups.get(page)||[],container=el('section','page-group'),heading=el('div','page-heading');
+    const pageButton=el('button','page-link'),rename=el('button','rename-page');
+    pageButton.dataset.page=page;pageButton.title=page;pageButton.setAttribute('aria-label',page);
+    pageButton.append(el('span','navtext',page),el('small','',rows.length));
+    pageButton.onclick=()=>{switchPage(page);closeMobileNav();};
+    rename.title='Переименовать страницу';rename.setAttribute('aria-label',rename.title);rename.textContent='•••';
+    rename.onclick=()=>editPage('rename-page');heading.append(pageButton,rename);container.append(heading);nav.append(container);
+    const flows=groupScreens(rows,'flow');
+    for(const [flow,items] of flows){
+      const group=el('section','flow-group'),b=el('button','flow');
+      b.append(toolIcon('workflow'),el('span','navtext',flow),el('small','',items.length));
+      b.title=flow;
+      b.onclick=()=>{switchPage(page,false);activeFlow=flow;selectCard('',false);closeMobileNav();fit(items);saveView();};
+      if(flows.size>1||flow!=='Без сценария')group.append(b);
+      container.append(group);
+      for(const s of items){
+        const link=el('button','navscreen');link.dataset.id=s.id;link.title=s.title+' · '+s.id;
+        link.append(el('small','ord',String(s.index+1).padStart(2,'0')),el('span','navtext',s.title));
+        link.oncontextmenu=e=>screenActions(e,s);link.setAttribute('aria-label',s.title);
+        link.onclick=e=>{if(e.shiftKey)toggleSelection(s.id);else{closeMobileNav();focusCard(s.id,true,!keyboardAction);}};
+        s.nav=link;group.append(link);
+      }
+    }
+  }
+  const none=el('p','noresult','Экраны не найдены');none.id='noResult';nav.append(none);filterNav();
+}
 function loadBoard(next, parsed, saved) {
-  closeScreenMenu();observer?.disconnect(); closePlayer(false); clearHover();
+  closeScreenMenu();observer?.disconnect();closePlayer(false);clearHover();clearInspection();
+  previewQueue.clear();cancelAnimationFrame(previewFrame);previewFrame=0;
   const previous=records, previousData=data;
   if(previousData?.key!==next.key){visits=[];byId('returnView').hidden=true;moveHistory=[];byId('undoLayout').disabled=true;}
   const sameBoard=previousData?.key===next.key && saved===undefined;
@@ -1213,8 +1568,12 @@ function loadBoard(next, parsed, saved) {
   for(const old of previous.values())old.ro?.disconnect();
   for(const child of [...world.children])if(child!==edges&&!retained.has(child))child.remove();
   data=next;records=new Map(model.map(s=>[s.id,s]));
+  pages=boardPages(data,model);
+  if(!sameBoard){activePage='';pageViews.clear();selectionIds=[];}
+  else for(const page of pageViews.keys())if(!pages.includes(page))pageViews.delete(page);
   if(!records.get(inlineId)?.live)inlineId='';
   if(saved!==undefined)readAppliedState(saved);
+  if(!pages.includes(activePage))activePage=records.get(activeId)?.page||pages[0];
   edges.replaceChildren();byId('nav').replaceChildren();byId('empty').hidden=!!model.length;
   byId('projectname').textContent=displayBoardName();
   const labels=relayout();
@@ -1223,11 +1582,17 @@ function loadBoard(next, parsed, saved) {
     s.ports=s.targets.map(id=>{const index=incoming.get(id)||0;incoming.set(id,index+1);return index;});
   }
   for(const s of model)s.incomingCount=incoming.get(s.id)||0;
-  for(const l of labels){const n=el('div',l.cls,l.name);n.style.left=l.x+'px';n.style.top=l.y+'px';if(l.w)n.style.width=l.w+'px';world.append(n);}
-  const flows=new Map();
+  for(const l of labels){
+    const n=el('div',l.cls,l.name);n.dataset.page=l.page;n.title=l.name;
+    n.style.left=l.x+'px';n.style.top=l.y+'px';
+    if(l.w)n.style.setProperty('--label-width','calc('+l.w+'px / var(--read-scale,1))');
+    world.append(n);
+  }
   observer=new IntersectionObserver(entries=>{
-    for(const e of entries){const s=records.get(e.target.dataset.id);if(!s||e.target!==s.card)continue;s.near=e.isIntersecting;mount(s);}
-    schedule();
+    for(const e of entries){
+      const s=records.get(e.target.dataset.id);if(!s||e.target!==s.card)continue;
+      s.near=e.isIntersecting;queuePreview(s);
+    }
   },{root:stage,rootMargin:'100px'});
   for(const s of model){
     if(s.live){
@@ -1239,15 +1604,19 @@ function loadBoard(next, parsed, saved) {
       s.live.title='Живой HTML · '+s.title;
       syncLiveControls(s);
     }else{
-      const c=el('article','card');c.dataset.id=s.id;s.card=c;c.style.width=CARD+'px';c.style.height=s.h+'px';place(s);
-      const hd=el('div','handle');hd.tabIndex=0;hd.title='Перетащить экран. Enter — открыть';hd.append(el('small','',String(s.index+1).padStart(2,'0')),el('b','',s.title));
+      const c=el('article','card');c.dataset.id=s.id;s.card=c;c.style.width=s.w+'px';c.style.height=s.h+'px';place(s);
+      const hd=el('div','handle');hd.tabIndex=0;hd.title=s.title+' · Перетащить экран. Enter — открыть. Shift + пробел — добавить к выбору';hd.append(el('small','',String(s.index+1).padStart(2,'0')),el('b','',s.title));
       s.runButton=el('button','run-inline','Запустить');
       s.runButton.onclick=e=>{e.stopPropagation();runInline(s);};
       s.liveStatus=el('span','live-status','Активен');
       s.liveStatus.title='Можно работать внутри кадра. Щёлкните по фону или нажмите Esc для управления доской.';
       s.stopButton=el('button','end-inline','Завершить');s.stopButton.title='Завершить сеанс экрана';s.stopButton.hidden=true;
+      const stop=svg('svg'),square=svg('rect');
+      stop.classList.add('ico');stop.setAttribute('viewBox','0 0 24 24');stop.setAttribute('aria-hidden','true');
+      for(const [key,value] of Object.entries({x:5,y:5,width:14,height:14,rx:2}))square.setAttribute(key,value);
+      stop.append(square);s.stopButton.prepend(stop);
       s.stopButton.onclick=e=>{e.stopPropagation();stopInline(s);s.runButton.focus({preventScroll:true});};
-      hd.append(el('span','variant-label'),s.runButton,s.liveStatus,s.stopButton);syncLiveControls(s);
+      hd.append(el('span','pick-state','Выбран'),el('span','variant-label'),s.runButton,s.liveStatus,s.stopButton);syncLiveControls(s);
       const variant=el('button','variant','Создать вариант');
       variant.title='Создать независимый вариант рядом с экраном';
       variant.onclick=guarded(async e=>{
@@ -1259,10 +1628,14 @@ function loadBoard(next, parsed, saved) {
       });
       hd.append(variant);
       const button=el('button','expand');button.append(toolIcon('maximize-2'));button.title='Развернуть экран';button.setAttribute('aria-label','Развернуть экран «'+s.title+'»');button.onclick=e=>{e.stopPropagation();openPlayer(s.id);};hd.append(button);
-      const area=el('div','viewport');area.style.height=(s.h-HEAD)+'px';const shield=el('div','shield');area.append(shield);
-      shield.title='Нажмите, чтобы работать с экраном';
+      const area=el('div','viewport');area.dataset.caption=s.title;area.style.height=(s.h-HEAD)+'px';const shield=el('div','shield');area.append(shield);
+      shield.title=s.title+' · Открыть экран';
       shield.onclick=e=>{
         e.stopPropagation();
+        if(e.shiftKey){toggleSelection(s.id);return;}
+        if(inspecting){pickAtPoint(s,e);return;}
+        if(s.live){runInline(s);return;}
+        if(world.classList.contains('overview')){focusCard(s.id);return;}
         const rect=area.getBoundingClientRect(),x=(e.clientX-rect.left)*s.width/rect.width,y=(e.clientY-rect.top)*s.height/rect.height;
         const index=s.anchors.findIndex(a=>a && x>=a.x && x<=a.x+a.w && y>=a.y && y<=a.y+a.h);
         if(index<0){runInline(s);return;}
@@ -1273,63 +1646,87 @@ function loadBoard(next, parsed, saved) {
       more.onclick=e=>{e.stopPropagation();const r=more.getBoundingClientRect();openScreenMenu(s,r.left,r.bottom,more);};hd.append(more);
       c.oncontextmenu=e=>screenActions(e,s);
       c.append(hd,area);world.append(c);s.area=area;
-      c.ondblclick=e=>{if(!e.target.closest('button'))openPlayer(s.id);};hd.onkeydown=e=>{if(e.target===hd&&e.key==='Enter')openPlayer(s.id);};hd.onpointerdown=e=>{if(!e.target.closest('button'))startDrag(e,s);};
-      c.onclick=()=>selectCard(s.id);
+      c.ondblclick=e=>{if(!e.shiftKey&&!inspecting&&!e.target.closest('button'))openPlayer(s.id);};
+      hd.onkeydown=e=>{
+        if(e.target!==hd)return;
+        if(e.key==='Enter'||e.key===' '){
+          e.preventDefault();
+          if(e.shiftKey)toggleSelection(s.id);else if(e.key==='Enter')openPlayer(s.id);else selectCard(s.id);
+        }
+        if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10')screenActions(e,s);
+      };
+      hd.onpointerdown=e=>{if(!e.shiftKey&&!e.target.closest('button'))startDrag(e,s);};
+      c.onclick=e=>{if(e.shiftKey)toggleSelection(s.id);else if(activeId!==s.id)selectCard(s.id);};
     }
     if(sceneReady && sameBoard && !motionPreference.matches && camera.k>=LOD){
-      const old=oldPositions.get(s.id),onScreen=s.x*camera.k+camera.x<stage.clientWidth && (s.x+CARD)*camera.k+camera.x>0 && s.y*camera.k+camera.y<stage.clientHeight && (s.y+s.h)*camera.k+camera.y>0;
+      const old=oldPositions.get(s.id),onScreen=s.x*camera.k+camera.x<stage.clientWidth && (s.x+s.w)*camera.k+camera.x>0 && s.y*camera.k+camera.y<stage.clientHeight && (s.y+s.h)*camera.k+camera.y>0;
       if(onScreen && !old)animateAtlas(s.card,[{opacity:.55},{opacity:1}],160,'new-screen');
       else if(onScreen && (old.x!==s.x || old.y!==s.y))animateAtlas(s.card,[{translate:(old.x-s.x)+'px '+(old.y-s.y)+'px'},{translate:'0 0'}],240,'arrange');
     }
     observer.observe(s.card);
-    if(!flows.has(s.flow))flows.set(s.flow,[]);flows.get(s.flow).push(s);
   }
-  for(const [flow,items] of flows){
-    const group=el('section');const b=el('button','flow');
-    b.append(toolIcon('workflow'),el('span','navtext',flow),el('small','',items.length));
-    b.onclick=()=>{activeFlow=flow;selectCard('');closeMobileNav();fit(items);saveView();};
-    if(flows.size>1||flow!=='Без сценария')group.append(b);byId('nav').append(group);
-    for(const s of items){
-      const link=el('button','navscreen');link.dataset.id=s.id;link.title=s.title+' · '+s.id;
-      link.append(el('small','ord',String(s.index+1).padStart(2,'0')),el('span','navtext',s.title));
-      link.oncontextmenu=e=>screenActions(e,s);link.setAttribute('aria-label',s.title);link.onclick=()=>{closeMobileNav();focusCard(s.id);};s.nav=link;group.append(link);
-    }
-  }
-  const flat=!flows.size || (flows.size===1 && flows.has('Без сценария'));
-  byId('side').querySelector('h2').textContent=flat?'Экраны':'Сценарии';
-  byId('flowCount').textContent=String(flat?model.length:flows.size);
+  renderNavigation();showPage(activePage);
   byId('removedScreens').hidden=!next.removedScreens?.length;
   if(byId('removedDialog').open)renderRemoved();
   byId('connections').disabled=!model.length;byId('compareAction').disabled=model.length<2;variantLabels();
-  const none=el('p','noresult','Экраны не найдены');none.id='noResult';byId('nav').append(none);filterNav();
+
   const missing=model.flatMap(s=>s.targets.filter(t=>!records.has(t)).map(t=>s.id+' → '+t));
   const plural=new Intl.PluralRules('ru');
   const quantity=(n,one,few,many)=>n+' '+({one,few,many}[plural.select(n)]||many);
   const links=model.reduce((n,s)=>n+s.targets.length,0);
   const count=byId('count');count.textContent=quantity(model.length,'экран','экрана','экранов')+' · '+quantity(links,'переход','перехода','переходов')+(missing.length?' · Нет целей: '+missing.length:'');count.title=missing.join('\n');
-  selectCard(activeId,false);paint();refreshBoardAlias();window.atlasReview?.refresh();if(missing.length)tell('Отсутствуют цели переходов: '+missing.slice(0,4).join(', '));
+  const kept=selectionIds.filter(id=>records.has(id));
+  selectCard(activeId,false,kept.includes(activeId)?kept:undefined);paint();refreshBoardAlias();window.atlasReview?.refresh();if(missing.length)tell('Отсутствуют цели переходов: '+missing.slice(0,4).join(', '));
 }
 function place(s){s.card.style.left=s.x+'px';s.card.style.top=s.y+'px';}
-function selectCard(id,save=true){
+function selectCard(id,save=true,ids){
+  if(picked||inspectionCopy||inspecting)clearInspection();
   if(inlineId&&inlineId!==id){const old=records.get(inlineId);inlineId='';if(old)syncLiveControls(old);}
   activeId=records.has(id)?id:'';
-  for(const s of model){s.card?.classList.toggle('selected',s.id===activeId);s.nav?.classList.toggle('current',s.id===activeId);}
-  for(const s of model){if(s.nav)s.nav.setAttribute('aria-current',s.id===activeId?'true':'false');}
+  selectionIds=ids|| (activeId?[activeId]:[]);
+  for(const s of model){
+    const selected=selectionIds.includes(s.id);
+    s.card.classList.toggle('selected',selected);
+    s.nav.classList.toggle('current',selected);
+    s.nav.setAttribute('aria-current',s.id===activeId?'true':'false');
+    s.nav.setAttribute('aria-pressed',String(selected));
+  }
+  updateSelection();
   schedule();if(save){saveView();window.atlasReview?.selection();}
 }
-function fit(items=model,smooth=true){
+function toggleSelection(id){
+  const next=selectionIds.includes(id)?selectionIds.filter(other=>other!==id):[...selectionIds,id];
+  selectCard(next.at(-1),true,next);
+}
+function updateSelection(){
+  const n=selectionIds.length,canDiscuss=!!window.atlasCollab;
+  byId('selectionTools').hidden=n<2;
+  byId('selectionLabel').textContent='Выбрано '+n+' '+({one:'экран',few:'экрана',many:'экранов'}[new Intl.PluralRules('ru').select(n)]||'экранов');
+  byId('comparePair').hidden=n!==2;
+  byId('discussSelection').hidden=byId('askSelection').hidden=!canDiscuss;
+  window.dispatchEvent(new CustomEvent('atlas-selection',{detail:canvasSelection()}));
+}
+function canvasSelection(){
+  const s=records.get(activeId);
+  return {ids:[...selectionIds],id:activeId||'',title:s?.title||'',file:s?.file||'',page:s?.page||activePage,inspecting,...(picked?{element:picked}:{})};
+}
+byId('clearSelection').onclick=()=>{selectCard('');stage.focus({preventScroll:true});};
+byId('comparePair').onclick=()=>byId('compareAction').click();
+for(const id of ['discussSelection','askSelection'])byId(id).onclick=()=>window.dispatchEvent(new CustomEvent('atlas-discuss',{detail:{ask:id==='askSelection'}}));
+function fit(items=pageScreens,smooth=true){
   if(!items.length)return;
-  const minX=Math.min(...items.map(s=>s.x)), minY=Math.min(...items.map(s=>s.y))-68;
+  const minX=Math.min(...items.map(s=>s.x)),minY=Math.min(...items.map(s=>s.y))-96;
   const marginX=innerWidth<630?36:70;
-  const w=Math.max(...items.map(s=>s.x+CARD))-minX,h=Math.max(...items.map(s=>s.y+s.h))-minY;
+  const w=Math.max(...items.map(s=>s.x+s.w))-minX,h=Math.max(...items.map(s=>s.y+s.h))-minY;
   camera.k=Math.max(.00005,Math.min(1.6,(stage.clientWidth-marginX)/w,(stage.clientHeight-110)/h));
   camera.x=(stage.clientWidth-w*camera.k)/2-minX*camera.k;
   camera.y=(innerWidth<630 && items.length===1 ? 36 : (stage.clientHeight-45-h*camera.k)/2)-minY*camera.k;paint(smooth);
 }
 function resumeView(saved){
   const c=saved?.camera;
-  if(c && Number.isFinite(c.x)&&Number.isFinite(c.y)&&Number.isFinite(c.k)&&c.k>0){Object.assign(camera,c);paint();}
+  if(validCamera(c)){camera={x:c.x,y:c.y,k:c.k};paint();}
   else fitOnLoad();
+  followFrameLink();
 }
 function rememberBoard(){
   const item=currentCatalogKey();if(!item || standaloneArtifact || !data)return;
@@ -1337,7 +1734,10 @@ function rememberBoard(){
   try{localStorage.setItem('atlas-recent-board',JSON.stringify(recent));}catch{}
   if(window.atlasHost)window.atlasHost.remember(recent).catch(report);
 }
-function fitOnLoad(){if(innerWidth<630 && model.length)focusCard(activeId||model[0].id,false,false);else fit(model,false);}
+function fitOnLoad(){
+  if(innerWidth<630&&pageScreens.length)focusCard(pageScreens.find(s=>s.id===activeId)?.id||pageScreens[0].id,false,false);
+  else fit(pageScreens,false);
+}
 let comparePanes=[],expandedPane=null,returnFromCompare=null;
 function family(id){
   const indexed=records,seen=new Set();
@@ -1394,7 +1794,10 @@ function openCompare(left,right,context={}){
   if(!model.length)return;
   if(byId('compareView').open)endCompare(false);
   returnFromCompare=context.back;byId('closeCompare').textContent=context.label||'На холст';
-  const id=activeId||model[0].id,root=family(id);
+  if(!left&&!right&&selectionIds.length===2){
+    left={pkg:data,id:selectionIds[0]};right={pkg:data,id:selectionIds[1]};
+  }
+  const id=activeId||pageScreens[0]?.id||model[0].id,root=family(id);
   left=left||{pkg:data,id:records.has(root)?root:id};
   right=right||{pkg:data,id:(id!==left.id?id:model.find(s=>s.id!==id&&family(s.id)===root)?.id)||model.find(s=>s.id!==left.id)?.id||id};
   const container=byId('comparePanes');container.replaceChildren();comparePanes=[];
@@ -1466,15 +1869,22 @@ function closeScreenMenu(focus=false){
 }
 function openScreenMenu(s,x,y,anchor){
   if(!s || playerId || standaloneArtifact || document.querySelector('dialog[open]'))return;
-  selectCard(s.id);const menu=byId('screenMenu');menuScreen={id:s.id,file:s.file,board:data.key};menuAnchor=anchor||s.card.querySelector('.more-screen');
+  if(s.page!==activePage&&!selectionIds.includes(s.id))focusCard(s.id,true,false);
+  if(!selectionIds.includes(s.id))selectCard(s.id);
+  const menu=byId('screenMenu');menuScreen={id:s.id,file:s.file,board:data.key};menuAnchor=anchor||s.card.querySelector('.more-screen');
   byId('screenMenuTitle').textContent=s.title;
+  byId('menuHistory').hidden=!window.atlasHost;
+  byId('menuRun').textContent=s.live?'Продолжить в кадре':'Запустить в кадре';
+  byId('moveScreen').disabled=pages.length<2;
+  byId('moveScreen').title=pages.length<2?'Сначала создайте ещё одну страницу':'';
+  byId('menuReset').disabled=!s.live;
   const incoming=model.reduce((n,other)=>n+(other.id===s.id?0:other.targets.filter(id=>id===s.id).length),0);
   const links=byId('removalLinks');links.hidden=!incoming;links.textContent='Переходов на этот экран: '+incoming;
   menu.hidden=false;
   const r=menu.getBoundingClientRect();
   menu.style.left=Math.max(4,Math.min(x,innerWidth-r.width-4))+'px';
   menu.style.top=Math.max(4,Math.min(y,innerHeight-r.height-4))+'px';
-  byId('removeScreen').focus({preventScroll:true});
+  byId('copyFrame').focus({preventScroll:true});
 }
 function screenActions(e,s){
   e.preventDefault();e.stopPropagation();
@@ -1485,9 +1895,135 @@ document.addEventListener('pointerdown',e=>{if(!byId('screenMenu').contains(e.ta
 document.addEventListener('focusin',e=>{if(!byId('screenMenu').contains(e.target))closeScreenMenu();});
 byId('screenMenu').onkeydown=e=>{
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeScreenMenu(true);}
+  if(['Home','End','ArrowUp','ArrowDown'].includes(e.key)){
+    const buttons=[...byId('screenMenu').querySelectorAll('button:not([hidden]):enabled')],n=buttons.length;
+    const index=buttons.indexOf(document.activeElement);
+    e.preventDefault();
+    buttons[e.key==='Home'?0:e.key==='End'?n-1:(index+(e.key==='ArrowDown'?1:-1)+n)%n].focus();
+  }
 };
 window.addEventListener('blur',()=>closeScreenMenu());
 window.addEventListener('resize',()=>closeScreenMenu());
+
+function followFrameLink(){
+  const hash=new URLSearchParams(location.hash.slice(1)),id=hash.get('frame');
+  if(!id||!data)return;
+  if(!records.has(id)){tell('Кадр по ссылке недоступен на этой доске.');return;}
+  if(playerId)closePlayer(false);
+  focusSelection(id,hash.get('element'));
+}
+window.addEventListener('hashchange',followFrameLink);
+async function copyFrameLink(s){
+  const local=new URL(location.href);
+  const allowed=['item','workspace','localboard'];
+  for(const key of [...local.searchParams.keys()])if(!allowed.includes(key))local.searchParams.delete(key);
+  const params=new URLSearchParams({frame:s.id});
+  if(s.id===activeId&&picked)params.set('element',picked.selector);
+  local.hash=params.toString();
+  const link=window.atlasCollab?.frameLink?.(s.id)||local.href;
+  try{
+    await navigator.clipboard.writeText(link);
+    tell(link===local.href?'Ссылка скопирована. Для открытия нужен доступ к этой доске.':'Ссылка на кадр скопирована');
+  }catch{
+    byId('linkValue').value=link;byId('manualLink').showModal();byId('linkValue').select();
+  }
+}
+byId('closeLink').onclick=()=>byId('manualLink').close();
+const frameActions={
+  copyFrame:copyFrameLink,
+  menuRun:s=>{if(s.page!==activePage)focusCard(s.id);runInline(s);},
+  menuExpand:s=>openPlayer(s.id),
+  menuReset:s=>{if(s.page!==activePage)focusCard(s.id);resetPrototype(s);},
+  menuVariant:s=>{if(s.page!==activePage)focusCard(s.id);s.card.querySelector('.variant').click();},
+  moveScreen:s=>editPage('move-screen',s),
+  menuHistory:()=>showVersions(),
+  menuExport:exportBoard
+};
+for(const [id,action] of Object.entries(frameActions)){
+  byId(id).onclick=guarded(async()=>{
+    const s=records.get(menuScreen?.id);closeScreenMenu(true);
+    if(s)await action(s);
+  });
+}
+function clearInspection(){
+  inspecting=false;picked=null;world.classList.remove('inspecting');
+  world.querySelector('.inspected-node')?.remove();
+  inspectionCopy?.frame.remove();inspectionCopy=null;
+}
+function inspectionFrame(s){
+  if(s.frame?.contentDocument?.body&&s.frame.atlasPainted)return s.frame;
+  if(inspectionCopy?.id===s.id)return inspectionCopy.frame;
+  inspectionCopy?.frame.remove();
+  const frame=el('iframe','inspection-copy');
+  frame.title='Статическая копия для проверки · '+s.title;frame.inert=true;frame.tabIndex=-1;
+  frame.setAttribute('sandbox','allow-same-origin');frame.referrerPolicy='no-referrer';
+  frameSize(frame,s);
+  frame.onload=()=>{if(inspectionCopy?.frame===frame&&s.id===activeId)updateSelection();};
+  frame.srcdoc=source(s);inspectionCopy={id:s.id,frame};document.body.append(frame);
+  return frame;
+}
+function elementDetails({node,label,selector}){
+  const style=node.ownerDocument.defaultView.getComputedStyle(node),css={};
+  for(const key of ['display','width','height','padding','margin','gap','font-size','font-weight','font-family','line-height','color','background-color','border','border-radius']){
+    css[key]=style.getPropertyValue(key).slice(0,256);
+  }
+  let depth=0;
+  for(let n=node.parentElement;n&&n.localName!=='body';n=n.parentElement)depth++;
+  return {label,selector,depth,css,html:node.outerHTML.slice(0,2048)};
+}
+function inspectTree(id){
+  const s=records.get(id);if(!s||s.id!==activeId)return [];
+  const frame=inspectionFrame(s);
+  if(!frame.atlasPainted||!frame.contentDocument?.body)return [];
+  return annotationSnapshot(frame.contentDocument,true).filter(n=>n.selector.length<=512).map(elementDetails);
+}
+function markElement(s,target){
+  if(!target){tell('Элемент не найден в этой версии экрана.');return false;}
+  const [left,top,right,bottom]=target.box,k=s.w/s.width;
+  world.querySelector('.inspected-node')?.remove();
+  const box=el('div','inspected-node');
+  Object.assign(box.style,{left:left*k+'px',top:top*k+'px',width:(right-left)*k+'px',height:(bottom-top)*k+'px'});
+  s.area.append(box);
+  picked=elementDetails(target);inspecting=false;world.classList.remove('inspecting');updateSelection();
+  return true;
+}
+function inspectTarget(s,test){
+  const frame=inspectionFrame(s);
+  const apply=()=>{
+    if(activeId!==s.id||!frame.isConnected||!frame.contentDocument?.body)return false;
+    return markElement(s,test(annotationSnapshot(frame.contentDocument,true)));
+  };
+  if(frame.atlasPainted)return apply();
+  frame.addEventListener('load',apply,{once:true});return true;
+}
+function pickAtPoint(s,e){
+  const r=s.area.getBoundingClientRect(),x=(e.clientX-r.left)*s.width/r.width,y=(e.clientY-r.top)*s.height/r.height;
+  if(activeId!==s.id)selectCard(s.id);
+  inspectTarget(s,rows=>rows.reverse().find(({box:[l,t,r,b]})=>x>=l&&x<=r&&y>=t&&y<=b));
+}
+function inspectMode(){
+  if(playerId)closePlayer();
+  const enable=!inspecting;
+  clearInspection();
+  if(enable&&inlineId)engage('');
+  inspecting=enable;world.classList.toggle('inspecting',enable);updateSelection();
+  if(enable)tell('Выберите элемент в кадре. Esc — отменить выбор.');
+  return inspecting;
+}
+function focusSelection(id,selector){
+  const s=records.get(id);
+  if(!s)return false;
+  if(playerId)closePlayer(false);
+  if(s.id!==activeId||!selector||s.card.hidden||!s.near)focusCard(id);
+  if(!selector)return true;
+  if(typeof selector!=='string'||selector.length>512)return false;
+  return inspectTarget(s,rows=>rows.find(n=>n.selector===selector));
+}
+function compareSelection(idA,idB){
+  if(!records.has(idA)||!records.has(idB)||idA===idB)return false;
+  openCompare({pkg:data,id:idA},{pkg:data,id:idB});return true;
+}
+window.atlasCanvas={selection:canvasSelection,focus:focusSelection,inspect:inspectMode,inspectTree,compare:compareSelection};
 
 function screenMembership(pkg,entries,id,file,restore){
   const screens=pkg.screens.slice(),removed=(pkg.removedScreens||[]).slice();
@@ -1603,37 +2139,82 @@ function showRoutes(id){
 byId('connections').onclick=()=>showRoutes(activeId);
 byId('closeRoutes').onclick=()=>byId('routes').close();
 function focusCard(id,track=true,smooth=true){
-  const s=records.get(id);if(!s)return;
-  if(track){visits.push({camera:{...camera},id:activeId});if(visits.length>24)visits.shift();byId('returnView').hidden=false;}
-  selectCard(id);fit([s],smooth);
+  const s=records.get(id);if(!s)return false;
+  interruptCamera();
+  if(track){
+    visits.push({camera:{...camera},page:activePage,id:activeId,ids:[...selectionIds]});
+    if(visits.length>24)visits.shift();byId('returnView').hidden=false;
+  }
+  const changed=s.page!==activePage;
+  switchPage(s.page,false);selectCard(id,false);fit([s],smooth&&!changed);
+  saveView();window.atlasReview?.selection();return true;
 }
-byId('returnView').onclick=()=>{const v=visits.pop();if(v){selectCard(v.id);Object.assign(camera,v.camera);paint(true);}byId('returnView').hidden=!visits.length;};
+byId('returnView').onclick=()=>{
+  const v=visits.pop();
+  if(v){
+    switchPage(v.page,false);selectCard(v.id,false,v.ids.filter(id=>records.has(id)));
+    camera=v.camera;paint(!keyboardAction);saveView();
+  }
+  byId('returnView').hidden=!visits.length;
+};
+let keyboardAction=false;
+document.addEventListener('keydown',()=>keyboardAction=true,true);
+document.addEventListener('pointerdown',()=>keyboardAction=false,true);
 let cameraFlight=null,edgeCoverage=null,geometryDirty=false;
 function interruptCamera(){
   if(!cameraFlight)return;
   const current=new DOMMatrix(getComputedStyle(world).transform);
   cameraFlight.cancel();cameraFlight=null;
-  Object.assign(camera,{x:current.e,y:current.f,k:current.a});paint();
+  camera={x:current.e,y:current.f,k:current.a};
+  world.style.transform=current.toString();
+}
+function updateLabels(){
+  const scale=Math.min(10,1/camera.k);
+  world.classList.toggle('compact',camera.k<.42);
+  world.classList.toggle('overview',camera.k<.28);
+  if(readingScale!==scale){world.style.setProperty('--read-scale',scale);readingScale=scale;}
+}
+function drawCamera(){
+  world.style.transform='translate('+camera.x+'px,'+camera.y+'px) scale('+camera.k+')';
+  const value=Math.round(camera.k*100)+'%';
+  if(byId('zoom').textContent!==value)byId('zoom').textContent=value;
+  clearTimeout(cameraTimer);
+  cameraTimer=setTimeout(saveView,350);
+}
+function settleCamera(){
+  idleTimer=0;updateLabels();
+  const low=camera.k<LOD;
+  if(world.classList.contains('low')!==low){
+    world.classList.toggle('low',low);
+    for(const s of pageScreens)if(s.near)queuePreview(s);
+    geometryDirty=true;
+  }
+  processPreviews();schedule(true);
 }
 function paint(smooth=false){
-  const from=smooth && sceneReady && !motionPreference.matches?getComputedStyle(world).transform:null;
+  if(directFrame){cancelAnimationFrame(directFrame);directFrame=0;}
+  clearTimeout(idleTimer);
+  const from=smooth&&sceneReady&&!motionPreference.matches?getComputedStyle(world).transform:null;
   if(cameraFlight){cameraFlight.cancel();cameraFlight=null;}
-  clearTimeout(cameraTimer);cameraTimer=setTimeout(saveView,350);
-  world.style.setProperty('--read-scale',Math.min(1.7,Math.max(1,1/camera.k)));
-  world.style.transform='translate('+camera.x+'px,'+camera.y+'px) scale('+camera.k+')';
+  drawCamera();settleCamera();
   if(from && from!=='none' && !playerId){
-    const flight=animateAtlas(world,[{transform:from},{transform:world.style.transform}],220,'camera');
+    const flight=animateAtlas(world,[{transform:from},{transform:world.style.transform}],210,'camera');
     cameraFlight=flight;
     if(flight)flight.finished.then(()=>{if(cameraFlight===flight)cameraFlight=null;},()=>{});
   }
-  byId('zoom').textContent=Math.round(camera.k*100)+'%';
-  const low=camera.k<LOD;
-  if(world.classList.contains('low')!==low){world.classList.toggle('low',low);for(const s of model)mount(s);}
-  schedule(true);
 }
-function zoomAt(x,y,mult,smooth=true){
-  const k=Math.max(.00005,Math.min(5,camera.k*mult)), ratio=k/camera.k;
-  camera.x=x-(x-camera.x)*ratio;camera.y=y-(y-camera.y)*ratio;camera.k=k;paint(smooth);
+function directPaint(){
+  if(directFrame)return;
+  directFrame=requestAnimationFrame(()=>{
+    directFrame=0;drawCamera();
+    clearTimeout(idleTimer);idleTimer=setTimeout(settleCamera,110);
+    invalidateAnnotations();
+  });
+}
+function zoomAt(x,y,mult,smooth=true,direct=false){
+  const k=Math.max(.00005,Math.min(5,camera.k*mult)),ratio=k/camera.k;
+  camera.x=x-(x-camera.x)*ratio;camera.y=y-(y-camera.y)*ratio;camera.k=k;
+  if(direct)directPaint();else paint(smooth);
 }
 function startDrag(e,s){
   if(e.button!==0&&e.button!==1)return;e.preventDefault();e.stopPropagation();interruptCamera();
@@ -1642,27 +2223,138 @@ function startDrag(e,s){
   dragging={s,id:e.pointerId,x:e.clientX,y:e.clientY,ox:s?s.x:camera.x,oy:s?s.y:camera.y};
   e.currentTarget.setPointerCapture(e.pointerId);
 }
-stage.addEventListener('pointerdown',e=>{if(!playerId && !e.target.closest('.controls'))interruptCamera();},true);
-stage.addEventListener('pointerdown',e=>{if(!playerId&&!e.target.closest('.controls,.card,.hit'))startDrag(e,null);});
+stage.addEventListener('pointerdown',e=>{if(!playerId && !e.target.closest('.controls,.selection-tools'))interruptCamera();},true);
+stage.addEventListener('pointerdown',e=>{if(!playerId&&!e.target.closest('.controls,.selection-tools,.card,.hit'))startDrag(e,null);});
 stage.addEventListener('pointermove',e=>{
   if(!dragging||dragging.id!==e.pointerId)return;const d=dragging,dx=e.clientX-d.x,dy=e.clientY-d.y;
   if(d.s){d.s.x=d.ox+dx/camera.k;d.s.y=d.oy+dy/camera.k;place(d.s);schedule();}
-  else{camera.x=d.ox+dx;camera.y=d.oy+dy;paint();}
+  else{camera.x=d.ox+dx;camera.y=d.oy+dy;directPaint();}
 });
-function endDrag(){if(dragging?.s){const s=dragging.s;if(s.x!==dragging.ox||s.y!==dragging.oy)rememberLayout();s.x=Math.round(s.x);s.y=Math.round(s.y);view[s.id]={x:s.x,y:s.y};place(s);saveView();}dragging=null;}
+function endDrag(){
+  const d=dragging,s=d?.s;dragging=null;
+  if(!s||s.x===d.ox&&s.y===d.oy)return;
+  rememberLayout();s.x=Math.round(s.x);s.y=Math.round(s.y);
+  view[s.id]={x:s.x,y:s.y};place(s);saveView();
+}
 stage.addEventListener('pointerup',endDrag);stage.addEventListener('pointercancel',endDrag);
-stage.addEventListener('wheel',e=>{if(e.target.closest('.controls'))return;e.preventDefault();interruptCamera();const r=stage.getBoundingClientRect();zoomAt(e.clientX-r.left,e.clientY-r.top,Math.exp(-Math.max(-200,Math.min(200,e.deltaY*(e.deltaMode===1?16:1)))*.002),e.deltaMode!==0||Math.abs(e.deltaY)>=64);},{passive:false});
+const wheelChoice=byId('wheelZoom');
+try{wheelChoice.checked=localStorage.getItem('atlas-wheel-zoom')==='1';}catch{}
+window.addEventListener('storage',e=>{if(e.key==='atlas-wheel-zoom')wheelChoice.checked=e.newValue==='1';});
+wheelChoice.onchange=()=>{
+  try{localStorage.setItem('atlas-wheel-zoom',wheelChoice.checked?'1':'0');}
+  catch{tell('Режим колеса доступен до закрытия окна.');}
+};
+let gestureScale=0;
+function acceptsGesture(e){
+  return !playerId&&!e.target.closest('.controls,.selection-tools');
+}
+function zoomPointer(e,factor){
+  const r=stage.getBoundingClientRect();
+  const x=Number.isFinite(e.clientX)?e.clientX-r.left:r.width/2;
+  const y=Number.isFinite(e.clientY)?e.clientY-r.top:r.height/2;
+  zoomAt(x,y,factor,false,true);
+}
+stage.addEventListener('wheel',e=>{
+  if(!acceptsGesture(e))return;
+  e.preventDefault();
+  if(gestureScale||dragging)return;
+  interruptCamera();
+  const mode=e.deltaMode,unit=mode===WheelEvent.DOM_DELTA_LINE?16:1;
+  const dx=e.deltaX*(mode===WheelEvent.DOM_DELTA_PAGE?stage.clientWidth:unit);
+  const dy=e.deltaY*(mode===WheelEvent.DOM_DELTA_PAGE?stage.clientHeight:unit);
+  if(e.ctrlKey||e.metaKey||wheelChoice.checked){
+    zoomPointer(e,Math.exp(-Math.max(-200,Math.min(200,dy))*(e.ctrlKey ? .009 : .002)));
+  }else{
+    camera.x-=dx;camera.y-=dy;directPaint();
+  }
+},{passive:false});
+stage.addEventListener('gesturestart',e=>{
+  if(!acceptsGesture(e))return;
+  e.preventDefault();interruptCamera();gestureScale=e.scale>0?e.scale:1;
+},{passive:false});
+stage.addEventListener('gesturechange',e=>{
+  if(!gestureScale)return;
+  e.preventDefault();if(!Number.isFinite(e.scale)||e.scale<=0)return;
+  zoomPointer(e,e.scale/gestureScale);gestureScale=e.scale;
+},{passive:false});
+window.addEventListener('gestureend',e=>{if(gestureScale)e.preventDefault();gestureScale=0;},{passive:false});
+window.addEventListener('blur',()=>{gestureScale=0;});
 function measure(s) {
   const doc=s.frame?.contentDocument;if(!doc)return;
   s.anchors=[...doc.querySelectorAll('[data-proto-goto]')].map(n=>{const r=n.getBoundingClientRect();return r.width&&r.height?{x:r.x,y:r.y,w:r.width,h:r.height}:null;});schedule();
 }
+function frameSize(frame,s){
+  frame.style.width=s.width+'px';frame.style.height=s.height+'px';frame.style.transform='scale('+s.w/s.width+')';
+}
+function queuePreview(s){
+  if(s.live)return;
+  previewQueue.add(s);
+  if(!previewFrame&&!idleTimer&&!directFrame)previewFrame=requestAnimationFrame(processPreviews);
+}
+function processPreviews(){
+  if(previewFrame)cancelAnimationFrame(previewFrame);
+  previewFrame=0;
+  if(idleTimer||directFrame)return;
+  const started=performance.now();
+  let created=0;
+  for(const s of previewQueue){
+    previewQueue.delete(s);
+    if(records.get(s.id)===s&&mount(s))created++;
+    if(created>=2||performance.now()-started>4)break;
+  }
+  if(previewQueue.size)previewFrame=requestAnimationFrame(processPreviews);
+}
+function removeFrame(s){
+  s.ro?.disconnect();s.frame?.remove();s.frame=null;
+}
+function makeThumbnail(s){
+  if(s.thumbnail){
+    if(s.thumbnail.isConnected)removeFrame(s);
+    return false;
+  }
+  const doc=parse(source(s)),image=el('img','miniature');
+  const scale=Math.min(180/s.width,320/s.height);
+  const width=Math.ceil(s.width*scale),height=Math.ceil(s.height*scale);
+  const xml=new XMLSerializer().serializeToString(doc.documentElement);
+  const content='<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+s.width+' '+s.height+'"><foreignObject width="100%" height="100%">'+xml+'</foreignObject></svg>';
+  image.alt='';image.draggable=false;s.thumbnail=image;
+  image.onload=()=>{
+    if(s.thumbnail!==image||!s.card.isConnected)return;
+    // Rasterize once. Repainting an SVG document per visible card stalls WebKit on pan.
+    const bitmap=el('canvas','miniature');
+    bitmap.width=width;bitmap.height=height;bitmap.setAttribute('aria-hidden','true');
+    const ctx=bitmap.getContext('2d');
+    if(ctx)ctx.drawImage(image,0,0,width,height);
+    s.thumbnail=ctx?bitmap:image;
+    s.area.prepend(s.thumbnail);
+    if(camera.k<LOD)removeFrame(s);
+  };
+  image.onerror=()=>{if(s.thumbnail===image)s.thumbnail=null;};
+  image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(content);
+  return true;
+}
 function mount(s){
-  if(!s.area)return;
-  if(s.live||!s.near||camera.k<LOD){if(s.frame){s.ro?.disconnect();s.frame.remove();s.frame=null;}return;}
-  if(s.frame)return;
-  const f=el('iframe');s.frame=f;f.tabIndex=-1;f.title=s.title;f.setAttribute('sandbox','allow-same-origin');f.style.width=s.width+'px';f.style.height=s.height+'px';f.style.transform='scale('+CARD/s.width+')';
-  f.onload=()=>{if(s.frame!==f)return;if(s.notebook){const n=notebook(s);renderNote(n);refreshNote(n);}measure(s);const doc=f.contentDocument;if(doc?.body){s.ro=new ResizeObserver(()=>measure(s));s.ro.observe(doc.body);doc.fonts?.ready.then(()=>{if(s.frame===f)measure(s);});doc.addEventListener('load',()=>measure(s),true);}};
-  f.srcdoc=source(s);s.area.prepend(f);
+  if(!s.area)return false;
+  if(s.live||s.card.hidden||!s.near){
+    removeFrame(s);s.thumbnail?.remove();s.thumbnail=null;return false;
+  }
+  if(camera.k<LOD)return makeThumbnail(s);
+  if(s.frame)return false;
+  const f=el('iframe');s.frame=f;f.tabIndex=-1;f.title=s.title;f.setAttribute('sandbox','allow-same-origin');frameSize(f,s);
+  if(s.thumbnail)f.style.visibility='hidden';
+  f.onload=()=>{
+    if(s.frame!==f)return;
+    f.style.visibility='';
+    if(s.notebook){const n=notebook(s);renderNote(n);refreshNote(n);}
+    measure(s);
+    const doc=f.contentDocument;
+    if(doc?.body){
+      s.ro=new ResizeObserver(()=>measure(s));s.ro.observe(doc.body);
+      doc.fonts?.ready.then(()=>{if(s.frame===f)measure(s);});doc.addEventListener('load',()=>measure(s),true);
+      if(s.id===activeId)updateSelection();
+    }
+  };
+  f.srcdoc=source(s);s.area.querySelector('.shield').before(f);return true;
 }
 function schedule(cameraOnly=false){
   if(cameraOnly!==true)geometryDirty=true;
@@ -1672,7 +2364,7 @@ function schedule(cameraOnly=false){
 function clearHover(){hovered=null;highlightBox?.remove();highlightBox=null;world.querySelector('.card.target')?.classList.remove('target');edges.querySelector('.active-edge')?.classList.remove('active-edge');}
 function showHover(s,t,a,path){
   clearHover();hovered=path;t.card.classList.add('target');path.classList.add('active-edge');
-  if(a){const k=CARD/s.width;highlightBox=el('div','sourcebox');Object.assign(highlightBox.style,{left:(s.x+a.x*k)+'px',top:(s.y+HEAD+a.y*k)+'px',width:a.w*k+'px',height:a.h*k+'px'});world.append(highlightBox);}
+  if(a){const k=s.w/s.width;highlightBox=el('div','sourcebox');Object.assign(highlightBox.style,{left:(s.x+a.x*k)+'px',top:(s.y+HEAD+a.y*k)+'px',width:a.w*k+'px',height:a.h*k+'px'});world.append(highlightBox);}
 }
 function drawEdges(force){
   if(!linksVisible){edgeCoverage=null;return;}
@@ -1683,18 +2375,18 @@ function drawEdges(force){
   edgeCoverage={left:x-w*.35,top:y-h*.35,right:x+w*1.35,bottom:y+h*1.35};
   const frag=document.createDocumentFragment(),defs=svg('defs'),marker=svg('marker'),head=svg('path');marker.id='arrow';marker.setAttribute('viewBox','0 0 10 10');marker.setAttribute('refX','9');marker.setAttribute('refY','5');marker.setAttribute('markerWidth','6');marker.setAttribute('markerHeight','6');marker.setAttribute('orient','auto');head.setAttribute('d','M0 0 L10 5 L0 10 Z');head.setAttribute('fill','var(--edge)');marker.append(head);defs.append(marker);frag.append(defs);
   const {left,top,right,bottom}=edgeCoverage;
-  for(const s of model)s.targets.forEach((id,i)=>{
-    const t=records.get(id);if(!t)return;const a=s.anchors[i], k=CARD/s.width;
-    const x=s.x+(a?(a.x+a.w)*k:CARD), y=s.y+(a?HEAD+(a.y+a.h/2)*k:s.h/2);
+  for(const s of pageScreens)s.targets.forEach((id,i)=>{
+    const t=records.get(id);if(!t||s.page!==t.page)return;const a=s.anchors[i], k=s.w/s.width;
+    const x=s.x+(a?(a.x+a.w)*k:s.w), y=s.y+(a?HEAD+(a.y+a.h/2)*k:s.h/2);
     const separation=Math.min(18,(t.h*.56)/Math.max(1,t.incomingCount-1));
     const tx=t.x,ty=t.y+t.h/2+(s.ports[i]-(t.incomingCount-1)/2)*separation,bend=Math.max(42,Math.min(170,Math.abs(tx-x)*.42));
-    if(Math.max(s.x+CARD+80,tx)<left||Math.min(s.x,tx-80)>right||Math.max(s.y+s.h+80,t.y+t.h+80)<top||Math.min(s.y-80,t.y-80)>bottom)return;
+    if(Math.max(s.x+s.w+80,tx)<left||Math.min(s.x,tx-80)>right||Math.max(s.y+s.h+80,t.y+t.h+80)<top||Math.min(s.y-80,t.y-80)>bottom)return;
     const path=svg('path');
     let route;
-    if(t.x>s.x+CARD && Math.abs(t.y-s.y)<40){
+    if(t.x>s.x+s.w && Math.abs(t.y-s.y)<40){
       route='M'+x+' '+y+' C'+(x+bend)+' '+y+' '+(tx-bend)+' '+ty+' '+tx+' '+ty;
     }else{
-      const kx=s.x+CARD+22+i*6, ex=t.x-18-Math.min(s.ports[i],6)*6;
+      const kx=s.x+s.w+22+i*6, ex=t.x-18-Math.min(s.ports[i],6)*6;
       const lane=(t.y>=s.y?s.y+s.h+20+i*9:s.y-82-i*9);
       route='M'+x+' '+y+' H'+(kx-8)+' Q'+kx+' '+y+' '+kx+' '+(y+Math.sign(lane-y)*8)+' V'+(lane-Math.sign(lane-y)*8)+' Q'+kx+' '+lane+' '+(kx+Math.sign(ex-kx)*8)+' '+lane+' H'+(ex-Math.sign(ex-kx)*8)+' Q'+ex+' '+lane+' '+ex+' '+(lane+Math.sign(ty-lane)*8)+' V'+(ty-Math.sign(ty-lane)*8)+' Q'+ex+' '+ty+' '+(ex+8)+' '+ty+' H'+tx;
     }
@@ -1708,34 +2400,80 @@ function drawEdges(force){
 function sizePlayer(){
   const s=records.get(playerId);if(!s)return;
   // Keep small tools at least as legible as on the board when the window has room.
-  const scale=Math.max(1,Math.min(camera.k*CARD/s.width,innerWidth/s.width,(innerHeight-byId('player').offsetHeight)/s.height));
+  const scale=Math.max(1,Math.min(camera.k*s.w/s.width,innerWidth/s.width,(innerHeight-byId('player').offsetHeight)/s.height));
   s.area.style.setProperty('--player-scale',String(scale));
 }
 window.addEventListener('resize',sizePlayer);
 function showPlayer(id){
   const s=records.get(id);if(!s){tell('Экран не найден: '+id);return false;}
   const switching=!!playerId && playerId!==id;
-  records.get(playerId)?.card.classList.remove('presented');
+  const previous=records.get(playerId);
+  previous?.card.classList.remove('presented');
+  if(previous)previous.card.hidden=previous.page!==activePage;
   playerId=id;
-  s.card.classList.add('presented');document.body.classList.add('presenting');
+  s.card.hidden=false;s.card.classList.add('presented');document.body.classList.add('presenting');
   byId('player').hidden=false;byId('ptitle').textContent=s.title;byId('pid').textContent=s.url||s.id;byId('back').disabled=!historyIds.length;
+  byId('switchScreen').title=s.page+' · '+s.title;
+  byId('nextScreen').disabled=s.index>=model.length-1;
   sizePlayer();runInline(s);if(switching)surfaceArrival(s.area,'route-step');saveView();return true;
 }
 function openPlayer(id){
   const s=records.get(id);if(!s){tell('Экран не найден: '+id);return;}
   if(playerId){if(playerId!==id)historyIds.push(playerId);showPlayer(id);return;}
-  routeOrigin={camera:{...camera},selected:activeId};presentTransition(s,()=>showPlayer(id));
+  routeOrigin={camera:{...camera},selected:activeId,ids:[...selectionIds],origin:id};
+  presentTransition(s,()=>showPlayer(id));
 }
 function closePlayer(save=true){
   const s=records.get(playerId);
   function close(){
     s?.card.classList.remove('presented');playerId='';historyIds=[];
+    if(s)s.card.hidden=s.page!==activePage;
+    byId('playerList').close();
     byId('player').hidden=true;document.body.classList.remove('presenting');
-    if(save && s){selectCard(routeOrigin?.selected||s.id);if(routeOrigin)Object.assign(camera,routeOrigin.camera);paint();s.card.querySelector('.expand').focus({preventScroll:true});}
+    if(save&&s){
+      inlineId='';syncLiveControls(s);
+      const origin=records.get(routeOrigin?.origin)||s;
+      if(routeOrigin)camera=routeOrigin.camera;
+      selectCard(routeOrigin?.selected||origin.id,false,routeOrigin?.ids.length?routeOrigin.ids:undefined);
+      paint();
+      const button=origin.card.querySelector('.expand');
+      (button.getClientRects().length?button:stage).focus({preventScroll:true});
+    }
     routeOrigin=null;
+    if(save)saveView();
   }
   if(save && s)presentTransition(s,close);else close();
 }
+function listPlayerScreens(){
+  const list=byId('playerScreens'),query=byId('findPlayerScreen').value.trim().toLocaleLowerCase();
+  list.replaceChildren();
+  for(const page of pages){
+    const items=model.filter(s=>s.page===page&&[s.page,s.title,s.id,s.section,s.flow].join(' ').toLocaleLowerCase().includes(query));
+    if(!items.length)continue;
+    list.append(el('h3','',page));
+    for(const s of items){
+      const button=el('button','',String(s.index+1).padStart(2,'0')+'  '+s.title);
+      button.setAttribute('aria-current',String(s.id===playerId));
+      button.onclick=()=>{byId('playerList').close();openPlayer(s.id);};
+      list.append(button);
+    }
+  }
+  if(!list.childElementCount)list.append(el('p','noresult','Экраны не найдены'));
+}
+byId('switchScreen').onclick=()=>{
+  byId('findPlayerScreen').value='';listPlayerScreens();byId('playerList').showModal();
+  byId('findPlayerScreen').focus();byId('playerScreens').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+};
+byId('findPlayerScreen').oninput=listPlayerScreens;
+byId('findPlayerScreen').onkeydown=e=>{
+  if(e.key==='Enter'||e.key==='ArrowDown'){
+    const first=byId('playerScreens').querySelector('button');
+    if(e.key==='Enter')first?.click();else first?.focus();e.preventDefault();
+  }
+};
+byId('closePlayerList').onclick=()=>byId('playerList').close();
+byId('restartPlayer').onclick=()=>resetPrototype(records.get(playerId));
+byId('nextScreen').onclick=()=>{const next=model[records.get(playerId).index+1];if(next)openPlayer(next.id);};
 const allowedFiles=/\.(?:html?|m?js|css|png|jpe?g|gif|webp|svg|avif|ico|woff2?|ttf|otf)$/i;
 const mimeMap={svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',avif:'image/avif',ico:'image/x-icon',woff2:'font/woff2',woff:'font/woff',ttf:'font/ttf',otf:'font/otf'};
 function supported(path){return allowedFiles.test(path)||path==='screens.json';}
@@ -1754,7 +2492,7 @@ function packageFrom(files,manifest={},key=crypto.randomUUID()){
   }
   const kits=manifest.kits || {},themes=manifest.themes || {},css=pathList(manifest.css,'css');
   for(const p of [...Object.values(kits),...Object.values(themes),...css])if(!canPath(p)||!Object.hasOwn(files,p)) throw Error('Не найден CSS: '+p);
-  return {schema:1,key,name:manifest.name || 'Мои экраны',files,screens,css,kits,themes,...(manifest.removedScreens?.length?{removedScreens:manifest.removedScreens}:{})};
+  return {schema:1,key,name:manifest.name || 'Мои экраны',files,screens,css,kits,themes,...(manifest.pages?{pages:pageNames(manifest)}:{}),...(manifest.removedScreens?.length?{removedScreens:manifest.removedScreens}:{})};
 }
 async function fileValue(file,path){
   if(/\.(html?|m?js|css|json)$/i.test(path))return file.text();
@@ -1863,7 +2601,11 @@ async function importFiles(list,folder=false,appendDemo=false){
     if(window.atlasHost)await projectAction('save',{title:'До замены экранов'});else await exportBoard();
   }
   for(const f of additions){const html=await f.text();const existing=next.screens.find(s=>s.file===f.name);
-    next.files[f.name]=html;if(!existing)next.screens.push(inferred(f.name,html));
+    next.files[f.name]=html;if(!existing){
+      const screen=inferred(f.name,html);
+      if(!screen.page && !first)screen.page=activePage;
+      next.screens.push(screen);
+    }
   }
   if(next.removedScreens?.some(r=>next.screens.some(s=>(s.id||inferred(s.file,next.files[s.file]).id)===r.screen.id)))throw Error('Этот экран есть в разделе «Доска → Удалённые экраны». Сначала верните его на холст.');
   const parsed=normalize(next);await persistEditedPackage(next);loadBoard(next,parsed,data.demo&&!appendDemo?{}:undefined);rememberBoard();fitOnLoad();saveView();
@@ -1889,7 +2631,7 @@ async function readDirectory(dir,force=false){
     if(generation!==syncGeneration)return;
     const oldPlayer=playerId,oldHistory=historyIds.slice();
     loadBoard(next,parsed,force?(saved||{}):undefined);
-    if(force)fitOnLoad();else if(records.has(oldPlayer)){historyIds=oldHistory.filter(id=>records.has(id));showPlayer(oldPlayer);}
+    if(force)resumeView(saved);else if(records.has(oldPlayer)){historyIds=oldHistory.filter(id=>records.has(id));showPlayer(oldPlayer);}
     if(window.atlasSaveLibraryDraft || byId('libraryHome'))cachePut(':draft',next);
     folderStamp=stamp;
   }
@@ -1974,7 +2716,7 @@ async function pickScreens(preselect=''){
         while(usedIds.has(id)||data.removedScreens?.some(r=>r.screen.id===id)||usedFiles.has(file)||usedFiles.has('incoming/'+file)){n++;id=base+'-'+n;file=stem+'-'+n+'.html';}
         usedIds.add(id);usedFiles.add(file);
         const doc=parse(Object.keys(pkg.files).length===1?raw:source(screen,true,pkg,true));
-        for(const [key,value] of Object.entries({id,title:row.title,width:screen.width,height:screen.height,flow:screen.flow,section:screen.section,url:screen.url})){
+        for(const [key,value] of Object.entries({id,title:row.title,width:screen.width,height:screen.height,page:activePage,flow:screen.flow,section:screen.section,url:screen.url})){
           let m=doc.querySelector('meta[name="artifact-'+key+'"]');
           if(!m){m=doc.createElement('meta');m.name='artifact-'+key;doc.head.append(m);}m.content=String(value);
         }
@@ -2037,7 +2779,15 @@ byId('reflow').onclick=()=>{rememberLayout();view={};loadBoard(data,normalize(da
 byId('exit').onclick=()=>closePlayer();byId('back').onclick=()=>{const id=historyIds.pop();if(id)showPlayer(id);};
 byId('guide').onclick=()=>byId('help').showModal();byId('closehelp').onclick=()=>byId('help').close();
 document.addEventListener('click',e=>{const menu=document.querySelector('.menu');if(!menu.contains(e.target)||e.target.closest('.dropdown button'))menu.open=false;});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(playerId)closePlayer();else if(inlineId)engage('');document.querySelector('.menu').open=false;}});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.defaultPrevented||document.querySelector('dialog[open]'))return;
+  const menu=document.querySelector('.menu');
+  if(menu.open){menu.open=false;menu.querySelector('summary').focus();return;}
+  if(playerId)closePlayer();
+  else if(inspecting||picked){clearInspection();updateSelection();stage.focus({preventScroll:true});}
+  else if(inlineId)engage('');
+  else if(selectionIds.length>1)byId('clearSelection').click();
+});
 new ResizeObserver(schedule).observe(stage);
 async function projectAction(action,extra={}){
   if(data && ['save','export'].includes(action)){

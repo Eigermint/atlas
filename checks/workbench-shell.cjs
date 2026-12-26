@@ -1,8 +1,8 @@
 // UI coverage for keyboard/search, canvas history, small windows and library states.
 const assert=require('node:assert/strict'),path=require('node:path');
-const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 (async()=>{
- const [origin,out]=process.argv.slice(2),browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+ const [origin,out]=process.argv.slice(2),browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  try{
  const p=await browser.newPage({viewport:{width:1280,height:800}});p.setDefaultTimeout(7500);
  const menu=async sel=>{if(!await p.locator('.menu').evaluate(n=>n.open))await p.locator('.menu summary').click();await p.locator(sel).click();};
@@ -31,7 +31,7 @@ const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_m
    if(!existing.rev)await fetch(origin+'/api/items?id='+id,{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Client':'1'},body:JSON.stringify({rev:0,value:{id,title:pkg.name,count:0,kind:'board',time:i,package:pkg}})});
  }
  await p.reload();await p.locator('#libquery').fill('Проект 35');await p.getByRole('link',{name:'Открыть Проект 35',exact:true}).click();
- await p.locator('#empty').waitFor();await p.locator('#libraryHome').click();await p.locator('.libworkspace').getByText('Продолжить · Проект 35').waitFor();
+ await p.locator('#empty').waitFor();await p.locator('#libraryHome').click();await p.getByRole('link',{name:/Продолжить.*Проект 35/}).waitFor();
  console.log('PASS plain and grouped nav, incoming/outgoing, return camera/route, drag/reflow undo, resume, menu 390, collapsed connection, dozens of projects and empty board');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exit(1)});

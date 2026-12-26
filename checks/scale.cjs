@@ -1,6 +1,6 @@
 // Run against an isolated Atlas host; writes a temporary 100-screen library item.
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
-const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright');
+const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 const {createHash,randomUUID}=require('node:crypto');
 async function api(origin,endpoint,body){
  const res=await fetch(origin+'/api/'+endpoint,{headers:{'X-Atlas-Client':'1','Content-Type':'application/json'},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
@@ -20,7 +20,7 @@ function fixture(){
  const [origin,output,tag]=process.argv.slice(2),pkg=fixture(),id=randomUUID(),url=origin+'/index.html?item='+id;
  await api(origin,'items?id='+id,{rev:0,value:{id,title:pkg.name,kind:'board',count:100,time:Date.now(),package:pkg}});
  for(const s of pkg.screens.filter((_,i)=>i%20===0))await api(origin,'review',{action:'comment',id,title:pkg.name,path:'/index.html?item='+id,screen_id:s.id,screen_title:s.title,file:s.file,selector:'h1',label:s.title,sha256:createHash('sha256').update(pkg.files[s.file]).digest('hex'),x:.2,y:.2,text:'Уточнить заголовок'});
- const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+ const browser=await chromium.launch({executablePath:process.env.ATLAS_EXECUTABLE,headless:true});
  const runs=[];try{
  const ctx=await browser.newContext({viewport:{width:1280,height:800}});
  for(let i=0;i<3;i++){
