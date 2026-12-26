@@ -104,6 +104,19 @@ def doctor():
         print("Исходники. Для установки соберите комплект командой make linux-release.")
 
 
+def caddy_address(domain):
+    return "127.0.0.1" if domain.endswith(".localhost") else ""
+
+
+def check_port(address, port):
+    with socket.socket() as sock:
+        try:
+            sock.bind((address, port))
+        except OSError as exc:
+            hint = " Для существующего прокси используйте PROXY=external." if port != 8417 else ""
+            raise SystemExit(f"Порт {port} недоступен. {exc}.{hint}")
+
+
 def preflight(cfg, fresh):
     for name in ("gpg", "useradd", "runuser"):
         require(shutil.which(name), f"Отсутствует {name}")
@@ -122,16 +135,11 @@ def preflight(cfg, fresh):
         require(Path("/run/systemd/system").is_dir(), "Для MODE=native нужен запущенный systemd")
     if not fresh:
         return
-    ports = [80, 443] if cfg["proxy"] == "caddy" else []
+    if cfg["proxy"] == "caddy":
+        for port in (80, 443):
+            check_port(caddy_address(cfg["domain"]), port)
     if cfg["mode"] == "native" or cfg["proxy"] == "external":
-        ports.append(8417)
-    for port in ports:
-        with socket.socket() as sock:
-            try:
-                sock.bind(("127.0.0.1" if port == 8417 else "", port))
-            except OSError as exc:
-                hint = " Для существующего прокси используйте PROXY=external." if port != 8417 else ""
-                raise SystemExit(f"Порт {port} недоступен. {exc}.{hint}")
+        check_port("127.0.0.1", 8417)
     for unit in units(cfg):
         require(not os.path.lexists(UNITS / unit), f"Уже существует {unit}")
         if cfg["mode"] == "native":
@@ -159,6 +167,12 @@ def configure(cfg):
     STATE.mkdir(mode=0o711)
     runtime = [f"ATLAS_DOMAIN={cfg['domain']}", f"ATLAS_PUBLIC_URL=https://{cfg['domain']}",
                f"ATLAS_CA_FILE={ca_file()}"]
+    address = caddy_address(cfg["domain"])
+    if cfg["proxy"] == "caddy" and address:
+        if cfg["mode"] == "native":
+            runtime.append(f"ATLAS_DEFAULT_BIND=default_bind {address}")
+        else:
+            runtime.append(f"ATLAS_PUBLISH_PREFIX={address}:")
     for service, path, key in [(SERVICE, DATA, "SYNC"), (PROXY, STATE / "caddy", "CADDY")]:
         if service == PROXY and cfg["proxy"] == "external":
             continue

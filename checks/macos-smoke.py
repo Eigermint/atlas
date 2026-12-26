@@ -1,0 +1,143 @@
+"""Exercise a signed Atlas bundle against a disposable library on loopback."""
+import argparse
+from contextlib import closing, contextmanager
+import http.client
+import json
+import os
+from pathlib import Path
+import platform
+import plistlib
+import re
+import selectors
+import shutil
+import socket
+import subprocess
+import tempfile
+import uuid
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ICONS = ("atlas-light.png", "atlas-dark.png")
+BANNERS = ("ridge-light.png", "ridge.png")
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def build_probe(scratch, assets):
+    # Reuse the production window and its script handlers, without launching a second host.
+    source = (ROOT / "macOS/main.swift").read_text().rstrip()
+    entry = "AtlasApp.launch()"
+    require(source.endswith(entry), "Atlas entry point changed. Review the smoke harness.")
+    main = scratch / "main.swift"
+    main.write_text(source[:-len(entry)] + """
+let probeApp = NSApplication.shared
+probeApp.setActivationPolicy(.accessory)
+probeApp.finishLaunching()
+let probeOwner = AtlasApp()
+let probeWindow = AtlasWindow(owner: probeOwner)
+MainActor.assumeIsolated { verifyIcons(probeWindow, start: probeWindow.start) }
+""")
+    bundle = scratch / f"AtlasSmoke-{uuid.uuid4().hex}.app"
+    binary = bundle / "Contents/MacOS/AtlasSmoke"
+    binary.parent.mkdir(parents=True)
+    ui = bundle / "Contents/Resources/ROOT/ui"
+    ui.mkdir(parents=True)
+    for name in ICONS:
+        shutil.copyfile(assets / "ui" / name, ui / name)
+    info = {"CFBundleIdentifier": "local.atlas.smoke." + uuid.uuid4().hex,
+            "CFBundleExecutable": binary.name, "CFBundlePackageType": "APPL",
+            "LSUIElement": True, "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}
+    (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+    subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5",
+                    "-target", platform.machine() + "-apple-macos14.0",
+                    "-module-cache-path", os.environ.get("CLANG_MODULE_CACHE_PATH", scratch / "modules"),
+                    main, Path(__file__).with_suffix(".swift"), "-o", binary],
+                   check=True, timeout=150)
+    subprocess.run(["codesign", "--sign", "-", "--timestamp=none", bundle], check=True, timeout=30)
+    return binary
+
+
+@contextmanager
+def host(contents, scratch, env):
+    state = scratch / "state"
+    args = [contents / "MacOS/atlas-host", "--root", contents / "Resources/ROOT",
+            "--state", state, "--port", "0"]
+    with subprocess.Popen(args, cwd=scratch, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(child.stdout, selectors.EVENT_READ)
+                require(selector.select(30), "Timed out waiting for atlas-host")
+                raw = os.read(child.stdout.fileno(), 512).decode().strip()
+            require(re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", raw), "Invalid host address")
+            require(json.loads((state / "address.json").read_text())["origin"] == raw, "Wrong test library")
+            yield raw
+        finally:
+            child.stdin.close()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+                raise RuntimeError("atlas-host ignored the closed input pipe") from None
+        require(child.returncode == 0, "atlas-host did not exit cleanly")
+    with socket.socket() as sock:
+        sock.settimeout(1)
+        require(sock.connect_ex(("127.0.0.1", int(raw.rsplit(":", 1)[1]))) != 0, "Listener still open")
+
+
+def request(origin, path, body=None):
+    with closing(http.client.HTTPConnection(origin[7:], timeout=8)) as conn:
+        conn.request("GET" if body is None else "POST", path,
+                     None if body is None else json.dumps(body),
+                     {"X-Atlas-Client": "1", "Content-Type": "application/json", "Origin": origin})
+        response = conn.getresponse()
+        require(response.status == 200, f"{path} returned {response.status}")
+        return response.read()
+
+
+def smoke(app, dock):
+    contents = app / "Contents"
+    assets = contents / "Resources/ROOT"
+    verify = ["codesign", "--verify", "--deep", "--strict", app]
+    subprocess.run(verify, check=True, timeout=30)
+    with tempfile.TemporaryDirectory(prefix="atlas-smoke-") as tmp:
+        scratch = Path(tmp).resolve()
+        home, state = scratch / "home", scratch / "state"
+        home.mkdir()
+        env = {"ATLAS_TESTING": "1", "ATLAS_STATE_DIR": str(state),
+               "ATLAS_RELAY_BINARY": str(contents / "MacOS/atlas-sync"),
+               "HOME": str(home), "CFFIXED_USER_HOME": str(home), "TMPDIR": str(scratch) + "/",
+               "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8"}
+        probe = build_probe(scratch, assets) if dock else None
+        with host(contents, scratch, env) as origin:
+            require(b"atlasAppearance" in request(origin, "/index.html?library"), "Missing theme control")
+            dashboard = json.loads(request(origin, "/api/team", {"action": "dashboard"}))
+            require(dashboard["rooms"] == [] and dashboard["jobs"] == [], "Expected an empty test profile")
+            for pair in (ICONS, BANNERS):
+                images = []
+                for name in pair:
+                    data = request(origin, "/ui/" + name)
+                    require(data.startswith(b"\x89PNG\r\n\x1a\n") and data == (assets / "ui" / name).read_bytes(),
+                            "Invalid packaged resource: " + name)
+                    images.append(data)
+                require(images[0] != images[1], "Identical light and dark resources")
+            if probe:
+                subprocess.run([probe, origin], env=env, cwd=scratch, check=True, timeout=50)
+        for filename in ("library.sqlite3", "library-data.js", "Local/workspace/screens.json"):
+            require((state / filename).is_file(), "Missing isolated file: " + filename)
+        for directory in ("ArtifactCanvas", "Library/Application Support/AtlasCanvas"):
+            require(not (home / directory).exists(), "Host used a default profile")
+        require(not (assets / "library-data.js").exists(), "Host modified packaged assets")
+    subprocess.run(verify, check=True, timeout=30)
+    print("PASS signed bundle, isolated library, loopback resources, clean shutdown")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("--dock", action="store_true", help="Run the native icon probe in a Mac GUI session")
+    options = parser.parse_args()
+    smoke(options.app.resolve(strict=True), options.dock)

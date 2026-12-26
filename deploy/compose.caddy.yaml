@@ -22,8 +22,8 @@ services:
       XDG_CONFIG_HOME: /data
       SSL_CERT_FILE: /ca-certificates.crt
     ports:
-      - "80:80"
-      - "443:443"
+      - "${ATLAS_PUBLISH_PREFIX:-}80:80"
+      - "${ATLAS_PUBLISH_PREFIX:-}443:443"
     volumes:
       - certificates:/data
       - "$ATLAS_CA_FILE:/ca-certificates.crt:ro"

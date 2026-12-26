@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import runpy
 import secrets
 import shutil
 import socket
@@ -59,6 +60,27 @@ def request(token, method, data, expected=(200,)):
         conn.close()
 
 
+def check_local_ports(bundle):
+    admin = runpy.run_path(str(bundle / "deploy/admin.py"))
+    local = admin["caddy_address"](DOMAIN)
+    public = admin["caddy_address"]("atlas.example.org")
+    check(local == "127.0.0.1" and public == "", "Неверная область публикации Caddy")
+    # На раннере может работать другая служба на 127.0.0.2:443.
+    for address in ("127.0.0.2", local):
+        with socket.socket() as listener:
+            listener.bind((address, 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            if address != local:
+                admin["check_port"](local, port)
+            try:
+                admin["check_port"](public if address != local else local, port)
+            except SystemExit as error:
+                check(isinstance(error.__context__, OSError), "Неожиданный отказ установки")
+            else:
+                raise SystemExit("Установщик пропустил занятый порт")
+
+
 def smoke(temp):
     name = "atlas-linux-" + {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
     command("sha256sum", "--check", "SHA256SUMS", cwd=DIST)
@@ -68,6 +90,8 @@ def smoke(temp):
     install = ["install", *select, "DOMAIN=" + DOMAIN]
     make(bundle, "doctor")
     make(bundle, "install", *select, "DOMAIN=https://invalid.domain", fail=True)
+    if PROXY == "caddy":
+        check_local_ports(bundle)
     make(bundle, *install)
     try:
         make(bundle, "status")
@@ -79,11 +103,21 @@ def smoke(temp):
             time.sleep(0.5)
         listings = command("ss", "-ltn", "sport = :8417", stdout=subprocess.PIPE).stdout.splitlines()[1:]
         check(all(row.split()[3] == "127.0.0.1:8417" for row in listings), "Открыт порт службы")
+        if PROXY == "caddy" and MODE == "native":
+            listeners = command("ss", "-Hltn", "( sport = :80 or sport = :443 )",
+                                stdout=subprocess.PIPE).stdout.splitlines()
+            check({"127.0.0.1:80", "127.0.0.1:443"} <= {row.split()[3] for row in listeners},
+                  "Локальный Caddy должен слушать только обратную петлю")
         if MODE == "docker":
             port = command("sudo", "docker", "ps", "--filter", "label=com.docker.compose.service=sync",
                            "--format", "{{.Ports}}", stdout=subprocess.PIPE).stdout.strip()
             check(port == ("127.0.0.1:8417->8417/tcp" if PROXY == "external" else ""),
                   "Публикация порта не совпала с режимом прокси")
+            if PROXY == "caddy":
+                ports = command("sudo", "docker", "ps", "--filter", "label=com.docker.compose.service=caddy",
+                                "--format", "{{.Ports}}", stdout=subprocess.PIPE).stdout.strip()
+                check(set(ports.split(", ")) == {"127.0.0.1:80->80/tcp", "127.0.0.1:443->443/tcp"},
+                      "Локальный Caddy опубликован за пределами обратной петли")
         user, guest, device, member = [secrets.token_hex(32) for _ in range(4)]
         project = {"project": secrets.token_hex(16)}
         pair = json.loads(make(bundle, "pair", capture=True))
