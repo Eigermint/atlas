@@ -40,6 +40,12 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(len(details["pin"]), 64)
         return server, details
 
+    def test_personal_workspace_defers_certificate_library(self):
+        subprocess.run([sys.executable, "-B", "-I", "-c",
+                        "import sys; sys.path[:0]=['macOS','.']; import collaboration; "
+                        "assert 'cryptography.x509' not in sys.modules"],
+                       cwd=Path(__file__).resolve().parents[1], check=True, timeout=15)
+
     def test_two_profiles_with_pinned_tls(self):
         server, details = self.serve()
         code = server.pair()

@@ -225,6 +225,11 @@ body:not(.presenting) #stage{will-change:transform}
 body.presenting #stage{container-type:normal}
 html[data-atlas-reduce="always"] body :is(button,summary,.card,dialog,.menu,.controls,.handle,#edges,#side,#stage){transition:none!important;animation:none!important}
 #world[data-labels="selected"] .card:not(.selected):not(:focus-within):not(:hover) .handle{opacity:0}
+#world.asleep .card:not(.running){visibility:hidden}
+/* Keep the live iframe's CSS viewport and camera coordinates while rasterizing a smaller overview in WebKit. */
+@supports (zoom:.5) and (scale:2){
+  body:not(.presenting) #world.low:has(.running){zoom:.5;scale:2}
+}
 #world[data-labels="all"].overview .card .handle{display:flex;height:16px;justify-content:flex-start;padding:0}
 #world[data-labels="all"].overview .handle :is(button,.live-status,.variant-label,.pick-state,small){display:none}
 #world[data-labels="all"].overview .handle b{font-size:11px}
@@ -2714,7 +2719,7 @@ function frameSize(frame,s){
   frame.style.width=s.width+'px';frame.style.height=s.height+'px';frame.style.transform='scale('+s.w/s.width+')';
 }
 function queuePreview(s){
-  if(s.live)return;
+  if(s.live||stage.inert||world.classList.contains('asleep'))return;
   previewQueue.add(s);
   if(!previewFrame&&!idleTimer&&!directFrame)previewFrame=requestAnimationFrame(processPreviews);
 }
@@ -2735,14 +2740,36 @@ function removeFrame(s){
   s.ro?.disconnect();s.ro=null;
   if(s.frame){s.frame.onload=null;s.frame.remove();s.frame=null;}
 }
-// Inactive modes share the live prototype. Recreate only disposable preview documents.
+// Reuse at most 4 MiB of finished RGBA thumbnails. Rebuilding every SVG on return spikes WebKit memory.
 function canvasPreviews(visible){
   if(!visible){previewQueue.clear();cancelAnimationFrame(previewFrame);previewFrame=0;}
+  let remaining=1024*1024;
   for(const s of pageScreens){
     if(visible){if(s.near&&!s.live)queuePreview(s);continue;}
     removeFrame(s);
-    s.thumbnail?.remove();s.thumbnail=null;
+    const image=s.thumbnail;
+    if(!image)continue;
+    image.remove();
+    const pixels=image.width*image.height;
+    if(image instanceof HTMLCanvasElement&&s.near&&pixels<=remaining)remaining-=pixels;
+    else s.thumbnail=null;
   }
+}
+if(window.atlasHost){
+  let suspend;
+  function windowVisibility(){
+    clearTimeout(suspend);
+    if(document.hidden){
+      suspend=setTimeout(()=>{
+        if(!document.hidden)return;
+        world.classList.add('asleep');canvasPreviews(false);
+      },900);
+    }else if(world.classList.contains('asleep')){
+      world.classList.remove('asleep');canvasPreviews(!stage.inert);
+    }
+  }
+  document.addEventListener('visibilitychange',windowVisibility);
+  windowVisibility();
 }
 function makeThumbnail(s){
   if(s.thumbnail){
@@ -2775,6 +2802,7 @@ function mount(s){
   if(s.live||s.card.hidden||!s.near||stage.inert){
     removeFrame(s);s.thumbnail?.remove();s.thumbnail=null;return false;
   }
+  if(s.thumbnail instanceof HTMLCanvasElement&&!s.thumbnail.isConnected)s.area.prepend(s.thumbnail);
   if(camera.k<LOD)return makeThumbnail(s);
   if(s.frame)return false;
   const f=rawNode('iframe');s.frame=f;f.tabIndex=-1;f.title=s.title;f.setAttribute('sandbox','allow-same-origin');frameSize(f,s);

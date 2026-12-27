@@ -75,10 +75,51 @@ async function run(){
     await page.waitForFunction(()=>document.querySelectorAll('#world .viewport iframe,#world .miniature').length===36);
     const overview=await sample(page);
     console.log('Visible overview',overview);
+    const raster=page.locator('#world canvas.miniature');
+    if(await raster.count()){
+      await raster.first().evaluate(el=>el.dataset.sample='kept');
+      await visit(page,'chat');
+      assert.equal((await sample(page)).thumbnails,0);
+      await visit(page,'canvas');
+      await page.locator('#world canvas.miniature[data-sample="kept"]').waitFor();
+    }
     await page.locator('.navscreen[data-id="s01"]').click();
     await card.locator('.run-inline').click();
     const address=card.frameLocator('iframe.live-frame').getByLabel('Адрес');
     await address.fill('Рабочий адрес');
+    const viewport=()=>address.evaluate(n=>n.ownerDocument.documentElement.clientWidth);
+    const logicalWidth=await viewport();
+    await page.locator('#fit').click();
+    await page.locator('#world.low').waitFor({state:'attached'});
+    const frame=card.locator('iframe.live-frame');
+    const before=await frame.boundingBox();
+    assert.equal(await viewport(),logicalWidth);
+    await page.locator('#stage').evaluate(async n=>{
+      n.dispatchEvent(new WheelEvent('wheel',{deltaX:20,deltaY:10,bubbles:true,cancelable:true}));
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+    });
+    const after=await frame.boundingBox();
+    assert.ok(Math.abs(after.x-before.x+20)<1&&Math.abs(after.y-before.y+10)<1,JSON.stringify({before,after}));
+    await page.locator('.navscreen[data-id="s01"]').click();
+    await page.locator('#world:not(.low)').waitFor({state:'attached'});
+    assert.equal(await viewport(),logicalWidth);
+    await card.locator('.expand').click();
+    await page.locator('.presented iframe.live-frame').waitFor();
+    assert.equal(await address.inputValue(),'Рабочий адрес');
+    await page.locator('#exit').click();
+    await page.locator('body:not(.presenting)').waitFor();
+    await page.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.locator('#world.asleep').waitFor({state:'attached'});
+    const background=await sample(page);
+    assert.equal(background.canvas+background.thumbnails,0);
+    assert.equal(background.live,1);
+    await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
+    await page.locator('#world:not(.asleep)').waitFor({state:'attached'});
+    assert.equal(await address.inputValue(),'Рабочий адрес');
+    await page.waitForFunction(()=>document.querySelector('#world .card:not(.running) iframe'));
     const dialog=page.locator('#atlasPreferences');
     const samples=[];
     for(const width of [1440,1280,1180,980,700,560]){

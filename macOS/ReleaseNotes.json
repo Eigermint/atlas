@@ -6,7 +6,7 @@
     "Tell personal and shared copies apart before inviting someone or changing access. Search Settings and review permissions before saving.",
     "Detach a screen from a draft to leave its HTML out of the request. Viewing a version, attaching it and voting now have separate controls.",
     "Track questions, individual assistant approvals and new messages separately. Older requests that still need your approval stay in the queue.",
-    "Atlas loads project covers as they come into view and releases unused previews. Live prototypes keep their input when you switch project views.",
+    "Atlas loads project covers as they come into view and uses less graphics memory when you zoom out with a live prototype. Switching views preserves live input.",
     "Choose a model from a list during setup or in Settings. Refresh it without sending a question.",
     "Remove and restore variants of a built-in example even after deleting an older copy. Select for MCP now names the review target and leaves library access unchanged."
   ],
@@ -15,7 +15,7 @@
     "Личные и общие копии различимы до приглашения и изменения прав. В настройках есть поиск и пояснение, какой доступ получит помощник.",
     "После отвязки экрана его HTML больше не подставляется в запрос из черновика. Просмотр версии, вложение и голос разделены.",
     "Вопросы, разрешения на запуск помощников и новые сообщения считаются отдельно. Старые запросы, которые ещё ждут разрешения, остаются в очереди.",
-    "Обложки проектов загружаются по мере появления на экране. Атлас освобождает ненужные превью и сохраняет ввод в живом макете при переключении разделов проекта.",
+    "Обложки загружаются по мере появления на экране. Общий вид доски с запущенным макетом расходует меньше графической памяти. Введённый текст сохраняется при переключении разделов проекта.",
     "Выбирайте модель из списка при первом запуске и в настройках. Обновить список можно без отправки вопроса.",
     "Варианты во встроенном примере можно удалить и восстановить, даже если раньше вы удалили старую копию. «Выбрать для MCP» указывает помощнику текущий холст и не меняет доступ к библиотеке."
   ]

@@ -19,7 +19,6 @@ import time
 from urllib.parse import urlsplit
 
 import certifi
-from cryptography import x509
 from nacl.bindings import crypto_sign_BYTES
 from nacl.exceptions import CryptoError
 from nacl.public import Box
@@ -337,6 +336,8 @@ class _PinnedTLS(ssl.SSLContext):
     """Проверяем сертификат на том же сокете до отправки заголовков HTTP и WebSocket."""
 
     def wrap_socket(self, *args, **kwargs):
+        from cryptography import x509
+
         secured = super().wrap_socket(*args, **kwargs)
         try:
             raw = secured.getpeercert(binary_form=True)

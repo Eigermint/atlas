@@ -14,11 +14,6 @@ import tempfile
 import threading
 import time
 
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
-
 PRIVATE = tuple(map(ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
 START_TIMEOUT = 8
 STOP_TIMEOUT = 12
@@ -56,6 +51,11 @@ def addresses() -> list[str]:
 
 
 def _identity(ip):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
     now = datetime.now(timezone.utc)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Atlas")])
     key = ec.generate_private_key(ec.SECP256R1())
@@ -71,6 +71,9 @@ def _identity(ip):
 
 
 def _certificate(root, ip):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+
     path = root / f"tls-{ip.packed.hex()}.pem"
     if not path.exists():
         with tempfile.NamedTemporaryFile(dir=root) as tmp:
