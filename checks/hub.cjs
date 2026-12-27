@@ -138,14 +138,19 @@ const browserType = require(process.env.ATLAS_PLAYWRIGHT || 'playwright')[proces
       await button('Развернуть меню').click();
       await page.locator('#hub-recent .hub-screen').filter({hasText:'Регистрация инвестора'}).waitFor();
       await nav.getByRole('button',{name:'Входящие',exact:true}).click();
-      await page.locator('#hub-stream .hub-feed').waitFor();
+      await page.locator('#hub-stream .feed-rows').waitFor();
       await nav.getByRole('button',{name:'Проекты',exact:true}).click();
-      for(const [caption,mode] of [['Диалоги','chat'],['Задачи','jobs']]){
-        await nav.getByRole('button',{name:caption,exact:true}).click();
-        await page.locator('body[data-mode="'+mode+'"]').waitFor();
-        assert.equal(await page.locator('#mode-'+mode).getAttribute('aria-pressed'),'true');
-        await page.locator('#libraryHome').click();
-        await page.locator('#hub-profile').waitFor();
+      for(const caption of ['Диалоги','Задачи']){
+        const section=nav.getByRole('button',{name:caption,exact:true});
+        await section.click();
+        await page.getByRole('heading',{name:caption,exact:true}).waitFor();
+        assert.equal(await section.getAttribute('aria-current'),'page');
+        assert.equal(new URL(page.url()).searchParams.has('item'),false);
+        assert.equal(await page.locator('#atlasBar').count(),0);
+        const feed=page.locator('#hub-stream');
+        assert.equal(await feed.getByRole('combobox',{name:'Проект',exact:true}).inputValue(),'');
+        await feed.getByRole('button',{name:'К проектам',exact:true}).click();
+        await page.getByRole('heading',{name:'Проекты',exact:true}).waitFor();
       }
     }
     await page.emulateMedia({reducedMotion:'reduce'});

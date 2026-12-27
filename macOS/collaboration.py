@@ -11,10 +11,20 @@ import transport
 import variants
 from team_changes import (action_anchor, apply_resolution, conflict_status, path_for, resolve,
                           select_primary, snapshot)
-from team_store import (PREFIX, SETTINGS, Store, board_id, board_url, by_event, check_event, feed,
+from team_store import (PREFIX, SETTINGS, Store, board_id, board_url, by_event, check_event,
                         get_version, local, may_edit, now, packed, pins, remember_version, require,
                         room, save_local, store_event, text, uid)
 from team_sync import Sync
+
+ACTIVITY_LIMIT=500
+FEED_PAGE=200
+REPLIES=('message','clarification')
+NOTICES=('conflict','decision','vote','answer','consensus','proposal')
+
+
+def activity_cutoff(db):
+    row=db.execute('SELECT seq FROM team_feed ORDER BY seq DESC LIMIT 1 OFFSET ?',(ACTIVITY_LIMIT,)).fetchone()
+    return row[0] if row else 0
 
 
 def title_of(db,board):
@@ -70,71 +80,101 @@ class Team:
         for name in ('team_parts','team_rejected','team_outbox','team_seen','team_feed','team_reads','team_snapshots',
                      'team_auto','team_jobs','team_keys','team_rooms'):
             db.execute(f'DELETE FROM {name} WHERE board=?',(board,))
-        for key in ('permit:','repo:','rules:','remote-models:','source:'):
+        for key in ('permit:','repo:','rules:','remote-models:','source:','thread-reads:'):
             db.execute('DELETE FROM team_local WHERE k=?',(key+board,))
         team_settings.invalidate_votes(db,board)
         prefix='edit:'+board+':'
         db.execute('DELETE FROM team_local WHERE substr(k,1,length(?))=?',(prefix,prefix))
 
-    def room_info(self,db,board):
-        info=room(db,board)
+    def room_info(self,db,board,info=None):
+        if info is None:info=room(db,board)
         if not info:return None
         result={k:info[k] for k in ('server','role','peer_role','owner','peer','peer_name','state','pending','cursor')}
         if info['invite'] and (info['pending'] or info['state']=='pending'):
             member=info['pending'] if info['role']=='owner' else self.store.actor(db,board)
             result['words']=transport.words(info['project'],self.store.vault.open(info['invite']),info['owner'],member)
-        result['queued']=db.execute('SELECT count(*) FROM team_outbox WHERE board=?',(board,)).fetchone()[0]
+        result['queued']=info['queued'] if 'queued' in info else db.execute(
+            'SELECT count(*) FROM team_outbox WHERE board=?',(board,)).fetchone()[0]
         result['connection'],result['error']=self.sync.status.get(board,('waiting',''))
         present=self.store.points.get(board)
         if present and time.monotonic()-present[0]<10:result['presence']=present[1]
         return result
 
     def projects(self,db):
-        rows=db.execute("""SELECT r.k,json_extract(cast(r.body as text),'$.title') title,x.role
+        rows=db.execute("""SELECT r.k,json_extract(cast(r.body as text),'$.title') title,
+            x.role,x.peer_name,x.state,m.body,s.body,r.rev
             FROM records r LEFT JOIN team_rooms x ON x.board=r.k
+            LEFT JOIN records m ON m.space='library-meta' AND m.k=r.k
+            LEFT JOIN team_local s ON s.k='source:'||r.k
             WHERE r.space IN ('items','team-items') AND json_extract(cast(r.body as text),'$.kind')='board'""")
         result=[]
-        for bid,title,role in rows:
-            meta=variants.record(db,'library-meta',bid) or {}
+        for bid,title,role,peer,state,metadata,source,revision in rows:
+            meta=json.loads(metadata) if metadata else {}
             if meta.get('trashed') or meta.get('purged'):continue
-            item={'board':bid,'source':local(db,'source:'+bid,''),'title':meta.get('title') or title,'path':board_url(bid),'role':role}
-            result.append(item)
+            result.append(dict(board=bid,source=json.loads(source) if source else '',title=meta.get('title') or title,
+                               path=board_url(bid),role=role,peer_name=peer or '',state=state,rev=revision))
         return result
+
+    def activity(self,db,label,actor,inbox):
+        rows=db.execute("""SELECT f.board,f.seq,f.id,f.kind,f.at,f.actor,coalesce(r.seq,0),t.body,
+                json_extract(CAST(f.body AS TEXT),'$.text','$.title','$.name','$.thread',
+                             '$.anchor.id','$.anchor.title','$.anchor.label','$.anchor.selector')
+            FROM team_feed f LEFT JOIN team_reads r ON r.board=f.board
+            LEFT JOIN team_local t ON t.k='thread-reads:'||f.board
+            ORDER BY f.seq DESC LIMIT ?""",(ACTIVITY_LIMIT,))
+        activity=[]
+        reads={}
+        cutoff=None
+        for bid,seq,mid,kind,at,author,read,markers,fields in rows:
+            project=label(bid)
+            if not project:continue
+            message,title,name,thread,screen,screen_title,element,selector=json.loads(fields)
+            title=message or title
+            if not title:continue
+            if not isinstance(thread,str) or len(thread)>64:thread=''
+            if markers and kind in REPLIES:
+                if cutoff is None:cutoff=activity_cutoff(db)
+                if bid not in reads:reads[bid]={k:v for k,v in json.loads(markers).items() if v>cutoff}
+                read=max(read,reads[bid].get(thread or mid,0))
+            fresh=seq>read and (kind in REPLIES or kind in NOTICES) and author!=actor(bid)
+            card=dict(board=bid,title=title[:175],source=project+' · '+name,id=mid,seq=seq,
+                      thread=thread,screen=screen or '',screen_title=screen_title or '',
+                      element=element or '',selector=selector or '',action='message',kind=kind,at=at,
+                      unread=fresh and kind in REPLIES)
+            activity.append(card)
+            if fresh:inbox.append(card)
+        return activity
 
     def dashboard(self,db):
         who=team_settings.profile(db)
-        job_list,requests=self.jobs.dashboard(db)
         cards=self.projects(db)
-        labels={r['board']:r['title'] for r in cards}
-        for job in job_list:
-            job['project']=labels.get(job['board']) or title_of(db,job['board']) or ''
-            job['remote']=job['executor']!=self.store.actor(db,job['board'])
+        labels={r['board']:r['title'] for r in cards if r['state'] not in ('revoked','denied')}
         inbox=[]
         rooms=[]
-        for (board,) in db.execute('SELECT board FROM team_rooms'):
-            info=self.room_info(db,board)
-            if info['state'] in ('revoked','denied'):continue
+        shared=set()
+        for row in db.execute("""SELECT r.*,(SELECT count(*) FROM team_outbox o WHERE o.board=r.board) queued
+                                 FROM team_rooms r"""):
+            board=row['board']
+            shared.add(board)
+            if row['state'] in ('revoked','denied'):continue
+            info=self.room_info(db,board,dict(row))
             rooms.append(dict(info,board=board))
             if info['pending'] or info['state'] in ('pending','receiving'):
                 inbox.append(dict(board=board,title='Подтвердите новый Mac' if info['pending'] else 'Ждём подтверждения',
-                                  source=labels.get(board,info['server']),action='devices'))
-        activity=[]
-        for bid,seq,read,body in db.execute("""SELECT f.board,f.seq,coalesce(r.seq,0),f.body
-               FROM team_feed f LEFT JOIN team_reads r ON r.board=f.board ORDER BY f.seq DESC LIMIT 500"""):
-            e=json.loads(body)
-            if bid.startswith(PREFIX) and bid not in labels:continue
-            label=labels.get(bid) or title_of(db,bid)
-            if not label:continue
-            title=e.get('text') or e.get('title') or ''
-            if not title:continue
-            anchor=e.get('anchor') or {}
-            card=dict(board=bid,title=title[:175],source=label+' · '+e['name'],id=e['id'],
-                      element=anchor.get('label',''),selector=anchor.get('selector',''),
-                      action='message',kind=e['kind'],at=e['at'])
-            activity.append(card)
-            if e['kind'] in ('message','clarification','conflict','decision','vote','answer','consensus','proposal') and (
-                seq>read and e['actor']!=self.store.actor(db,bid)):
-                inbox.append(card)
+                                  source=labels.get(board,info['server']),action='devices',thread='',unread=False))
+        actors={}
+        def actor(board):
+            # The device has one shared identity and a separate personal library identity.
+            key=board in shared
+            if key not in actors:actors[key]=self.store.actor(db,board)
+            return actors[key]
+        def label(board):
+            if board not in labels and not board.startswith(PREFIX):labels[board]=title_of(db,board)
+            return labels.get(board)
+        job_list,requests=self.jobs.dashboard(db,actor)
+        for request in requests:request['unread']=False
+        for job in job_list:job['project']=label(job['board']) or ''
+        activity=self.activity(db,label,actor,inbox)
         waiting=sum(r['queued'] for r in rooms)
         online=sum(r['connection']=='online' for r in rooms)
         status='Личная библиотека'
@@ -148,22 +188,61 @@ class Team:
         info=self.room_info(db,board)
         if board.startswith(PREFIX):require(info,'Проект не найден.')
         actor=self.store.actor(db,board)
-        entries=feed(db,board,200,args.get('before',0))
+        before=args.get('before') or 2**63-1
+        limit=FEED_PAGE
+        # A task or a pin may point far beyond the current page. Seek instead of replaying every page.
+        if args.get('event'):
+            row=db.execute('SELECT seq FROM team_feed WHERE board=? AND id=?',(board,text(args['event'],64))).fetchone()
+            before=row[0]+1 if row else 0
+            limit=1
+        # A page can contain hundreds of large requests. Drop their HTML before materializing the list.
+        rows=db.execute("""SELECT seq,CASE WHEN kind='ask' THEN json_remove(CAST(body AS TEXT),'$.context')
+                                           ELSE body END FROM team_feed
+                           WHERE board=? AND seq<? ORDER BY seq DESC LIMIT ?""",
+                        (board,before,limit+1))
+        entries=[dict(json.loads(body),seq=seq) for seq,body in rows]
+        more=len(entries)>limit
+        if more:entries.pop()
+        entries.reverse()
         conflict_status(db,board,entries)
-        for e in entries:
-            if e['kind']=='ask':e.pop('context',None)
+        if args.get('event'):return dict(board=board,feed=entries)
         repo=local(db,'repo:'+board,{})
         return dict(board=board,room=info,profile=team_settings.profile(db),actor=actor,feed=entries,
                     pins=[] if args.get('before') else pins(db,board),
                     repository=dict(configured=bool(repo.get('root')),files=len(repo.get('paths',[]))),
                     rules=local(db,'rules:'+board,SETTINGS),jobs=self.jobs.list(db,board),
-                    models=self.jobs.choices(db,board),rev=self.store.serial,
-                    more=bool(entries and db.execute('SELECT 1 FROM team_feed WHERE board=? AND seq<?',
-                                                  (board,entries[0]['seq'])).fetchone()))
+                    models=self.jobs.choices(db,board),rev=self.store.serial,more=more)
+
+    def read(self,db,board,args):
+        thread=text(args.get('thread') or '',64,True)
+        seen,latest=db.execute("""SELECT coalesce((SELECT seq FROM team_reads WHERE board=?),0),
+                                  coalesce(max(seq),0) FROM team_feed WHERE board=?""",(board,board)).fetchone()
+        upto=min(latest,int(args['seq']))
+        if upto<=seen:return {'ok':True}
+        key='thread-reads:'+board
+        markers=local(db,key,{})
+        cutoff=max(seen,activity_cutoff(db)) if thread or markers else seen
+        if thread:
+            row=db.execute("""SELECT seq FROM team_feed WHERE board=? AND seq<=? AND seq>?
+                AND kind IN ('message','clarification') AND (id=? OR json_extract(CAST(body AS TEXT),'$.thread')=?)
+                ORDER BY seq DESC LIMIT 1""",(board,upto,max(cutoff,markers.get(thread,0)),thread,thread)).fetchone()
+            if not row:return {'ok':True}
+            markers[thread]=row[0]
+        else:
+            cutoff=max(cutoff,upto)
+            db.execute('INSERT OR REPLACE INTO team_reads VALUES(?,?)',(board,upto))
+        if markers:
+            # Only the recent activity window can be unread. A board read covers all earlier replies.
+            markers={tid:seq for tid,seq in markers.items() if seq>cutoff}
+            if markers:save_local(db,key,markers)
+            else:db.execute('DELETE FROM team_local WHERE k=?',(key,))
+        self.store.notify()
+        return {'ok':True}
 
     def message(self,db,board,args):
-        anchor=action_anchor(db,self.root,board,args.get('anchor'))
-        source=args.get('anchor') or {}
+        detached=args.get('detached') is True
+        source={} if detached else args.get('anchor') or {}
+        anchor=action_anchor(db,self.root,board,source)
         if 'point' in source:
             require(anchor['version']==source.get('version'),'Экран изменился, укажите элемент на актуальной версии.')
             anchor['point']=validate_point(source['point'])
@@ -171,7 +250,7 @@ class Team:
         if thread:
             question=by_event(db,board,thread)
             require(question['kind']=='message','Неверное обсуждение.')
-            if not anchor:anchor=question['anchor']
+            if not anchor and not detached:anchor=question['anchor']
         item=self.store.event(db,board,'message',text=text(args['text'],16000),anchor=anchor,thread=thread)
         self.jobs.schedule(db,board,item)
         return {'id':item['id']}
@@ -422,11 +501,7 @@ class Team:
         if action in self.jobs.ACTIONS:return self.jobs.command(action,args)
         board=board_id(args)
         with self.store.db() as db:
-            if action=='read':
-                seq=db.execute('SELECT COALESCE(MAX(seq),0) FROM team_feed WHERE board=?',(board,)).fetchone()[0]
-                self.store.notify()
-                db.execute('INSERT OR REPLACE INTO team_reads VALUES(?,?)',(board,min(seq,int(args['seq']))))
-                return {'ok':True}
+            if action=='read':return self.read(db,board,args)
             if action=='presence':
                 info=room(db,board)
                 if info and info['state']=='active' and team_settings.profile(db)['show_cursor']:

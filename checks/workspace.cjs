@@ -93,6 +93,7 @@ async function share(relay,a,b,peer){
 const shot=async(p,id)=>{
   if(!process.env.ATLAS_SHOTS)return;
   await p.evaluate(()=>document.fonts.ready);
+  await p.waitForFunction(()=>!document.querySelector('.atlas-preview-wait'));
   await p.screenshot({path:path.join(process.env.ATLAS_SHOTS,engine+'-'+id+'.png'),animations:'disabled'});
 };
 const change=async(p,key)=>{
@@ -198,10 +199,14 @@ const camera=p=>p.evaluate(()=>[getComputedStyle(document.getElementById('world'
     await modal.getByRole('button',{name:'Review request'}).click();
     const context=modal.locator('pre').first();
     await modal.getByRole('button',{name:'Send request'}).waitFor();
+    await modal.getByText('Full context',{exact:true}).click();
+    await context.filter({hasText:'"screens"'}).waitFor();
     assert.deepEqual(JSON.parse(await context.textContent()).screens.map(s=>s.id),['gap']);
     await include.check();
     await modal.getByRole('button',{name:'Review request'}).click();
     await modal.getByRole('button',{name:'Send request'}).waitFor();
+    await modal.getByText('Full context',{exact:true}).click();
+    await context.filter({hasText:'"screens"'}).waitFor();
     assert.deepEqual(JSON.parse(await context.textContent()).screens.map(s=>s.id).sort(),['gap','line']);
     assert.equal(calls.length,0);
     await modal.getByRole('button',{name:'Send request'}).click();
@@ -246,14 +251,14 @@ const camera=p=>p.evaluate(()=>[getComputedStyle(document.getElementById('world'
     await peer.locator('#hub-catalog .libcard').filter({hasText:'Pulse'}).first().waitFor();
     await peer.locator('#hub-recent .hub-screen').first().waitFor();
     const group=peer.locator('#hub-summary .hub-line').filter({hasText:'Compare both versions'});
-    await group.filter({hasText:'Both approved'}).waitFor();
+    await group.filter({hasText:'Joint answer'}).waitFor();
     assert.equal(await group.count(),2);
     for(const theme of ['light','dark']){
       await peer.locator('.libappearance select').selectOption(theme);
       await peer.locator('html[data-atlas-color='+theme+']:not(.atlas-theme-change)').waitFor();
       await shot(peer,'home-'+theme);
     }
-    await group.filter({hasText:'Both approved'}).click();
+    await group.filter({hasText:'Joint answer'}).click();
     await peer.locator('#atlasTasks').getByText(/Mark the six-minute gap/).waitFor();
     await peer.locator('#atlasTasks').getByText('B approved',{exact:true}).first().waitFor();
     await page.setViewportSize({width:390,height:764});await fits(page);
@@ -265,7 +270,9 @@ const camera=p=>p.evaluate(()=>[getComputedStyle(document.getElementById('world'
     await page.locator('#mode-chat').focus();await page.keyboard.press('2');
     await page.locator('body[data-mode=canvas]').waitFor();
     await fits(page);await shot(page,'phone-canvas');
-    await page.locator('#libraryHome').click();await page.locator('#hub-home').waitFor();
+    await page.getByLabel('Меню рабочего пространства',{exact:true}).click();
+    await page.getByRole('navigation',{name:'Рабочее пространство'}).getByRole('button',{name:'Проекты',exact:true}).click();
+    await page.locator('#hub-home').waitFor();
     const recent=await page.evaluate(()=>JSON.parse(localStorage.getItem('atlas-recent-screens'))[0]);
     assert.equal(recent.board,board);assert.equal(recent.screen,'gap');
     assert.deepEqual(errors,[]);

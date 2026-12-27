@@ -52,7 +52,12 @@ window.createAtlasHub = function (hub) {
   const room=r=>team.rooms?.find(p=>p.board===key(r));
   const isExample=r=>!r.metaId&&r.id.startsWith('disk:examples/');
   const isOwn=r=>!!r.metaId||(!isExample(r)&&r.id!=='disk:index.html'&&(r.id!=='board:atlas-desktop-workspace'||r.count>0));
-  const isUnread=r=>team.inbox.some(i=>i.board===key(r));
+  const isUnread=r=>team.inbox.some(i=>i.unread&&i.board===key(r));
+  const project=r=>team.projects.find(p=>p.board===key(r))||{title:r.title,board:key(r)};
+  const repeated=new Set();
+  const identity=r=>desktop&&r.kind==='board'&&(shared(r)||repeated.has(r.title))?
+    window.atlasScope.kind(project(r)):'';
+  let feed,scope='',pendingRestore;
   const style=el('link');style.rel='stylesheet';style.href=new URL('ui/hub.css',libraryURL);document.head.append(style);
   hub.innerHTML=`
     <nav class="hub-rail" aria-label="Рабочее пространство">
@@ -115,7 +120,7 @@ window.createAtlasHub = function (hub) {
   const narrow=matchMedia('(max-width:799px)'),medium=matchMedia('(max-width:1039px)');
   const tabs=new Set();
   try{for(const id of JSON.parse(sessionStorage.getItem('atlas-hub-tabs')||'[]'))tabs.add(id);}catch{}
-  const sections=[['folder','Проекты'],['inbox','Входящие'],['chat','Диалоги'],['work','Задачи'],['screens','Все экраны']];
+  const sections=window.atlasScope?.sections||[['folder','Проекты'],['inbox','Входящие'],['chat','Диалоги'],['work','Задачи'],['screens','Все экраны']];
   function matches(row,q){
     return row.title.toLocaleLowerCase().includes(q.trim().toLocaleLowerCase());
   }
@@ -206,18 +211,43 @@ window.createAtlasHub = function (hub) {
     }
     const searching=!!api.query.value.trim(),custom=['inbox','work','chat','screens'].includes(page)&&!searching;
     stream.hidden=!custom;catalog.hidden=custom;
+    home.querySelector('.hub-actions').hidden=custom;
+    if(!custom||page==='screens')feed?.hide();
     home.querySelector('h1').textContent=searching?'Результаты поиска':custom?sections.find(([id])=>id===page)[1]:
       ({trash:'Корзина',board:'Холсты',artifact:'Артефакты'})[kind]||'Проекты';
     hub.classList.toggle('catalog-only',kind==='trash'||searching);
     setSummary(!medium.matches&&prefs.summary!==false);
     renderHome();
   }
-  function navigate(page) {
-    api.query.value='';hits.hidden=true;
-    hub.querySelector('[data-filter="all"]').click();
-    switchTo(page==='folder'?'home':page);
-    document.scrollingElement.scrollTop=0;
-    document.body.scrollTop=0;
+  function routeData(){
+    const hash=new URLSearchParams(location.hash.slice(1));
+    const page=hash.get('section');
+    return {section:page==='library'||sections.some(([id])=>id===page)?page:'home',
+      kind:hash.get('kind')||'all',scope:hash.get('scope')||''};
+  }
+  function capture(){
+    const focus=document.activeElement?.closest('[data-key]')?.dataset.key;
+    return {section,scope,q:api.query.value,kind,top:document.body.scrollTop||scrollY,focus,feed:feed?.capture()};
+  }
+  function restoreRoute(data){
+    const saved=data?.section?data:routeData();
+    scope=saved.scope||'';pendingRestore=saved;
+    api.query.value=saved.q||'';
+    api.setFilter(saved.kind||'all');
+    section=saved.section||'home';
+    api.render();
+  }
+  function navigate(id,board='') {
+    const page=id==='folder'?'home':id;
+    if(page!==section||scope!==board||api.query.value||!['all','personal','shared'].includes(kind)){
+      window.atlasScope?.push(board?{section:page,scope:board}:{section:page});
+    }
+    api.query.value='';hits.hidden=true;pendingRestore=null;
+    scope=board;api.setFilter('all');
+    section=page;api.render();
+    document.scrollingElement.scrollTop=0;document.body.scrollTop=0;
+    const heading=home.querySelector('h1');
+    heading.tabIndex=-1;heading.focus({preventScroll:true});
   }
   function menuButton(label,action) {
     const actionButton=button(label,()=>{files.open=false;return action();});
@@ -225,14 +255,9 @@ window.createAtlasHub = function (hub) {
     byId('hub-imports').append(actionButton);
   }
   function openMode(row,mode){
-    return goToScene(new URL(api.href(row)+'#mode='+mode,location.href).href,layoutWrites);
+    navigate(mode==='jobs'?'work':'chat',key(row));
   }
-  function openSection(id){
-    if(!['chat','work'].includes(id))return navigate(id);
-    const row=last?.kind==='board'?last:active.find(r=>r.kind==='board'&&isOwn(r));
-    if(row)return openMode(row,id==='chat'?'chat':'jobs');
-    navigate(id);
-  }
+  function openSection(id){navigate(id);}
 
   function start(controller) {
     api=controller;
@@ -257,7 +282,7 @@ window.createAtlasHub = function (hub) {
     byId('hub-pane-toggle').onclick=()=>{
       if(prefs.inbox===false&&prefs.work===false)return openSettings();
       if(!medium.matches)applyPrefs({summary:summary.hidden});
-      setSummary(summary.hidden);
+      setSummary(summary.hidden);renderHome();
     };
     files.querySelector('summary').prepend(toolIcon('folder-open'));
     if(prefs.sort)sort.value=prefs.sort;
@@ -313,10 +338,25 @@ window.createAtlasHub = function (hub) {
       if(medium.matches&&!summary.contains(e.target)&&!byId('hub-pane-toggle').contains(e.target))setSummary(false);
       if(!rail.contains(e.target)&&!drawer.contains(e.target))closeRail();
     });
-    try {
+    if(desktop){
+      feed=window.createAtlasFeed(stream,{
+        button,icon,eventTitle,open:teamPage,home:()=>api.openForm(null),navigate,
+        boards:used=>active.filter(r=>r.kind==='board'&&(isOwn(r)||used.has(key(r)))).map(project),
+        tone:board=>tone({id:board})
+      });
+      const resume=window.atlasScope.bind({capture,restore:restoreRoute,section:navigate,
+        source:()=>api.query.value.trim()?'search':feed.source()||(['home','library'].includes(section)?'home':section)});
+      team=collab().overview()||team;
+      if(resume||new URLSearchParams(location.hash.slice(1)).has('section')){
+        pendingRestore=resume?.section?resume:routeData();
+        section=pendingRestore.section;scope=pendingRestore.scope||'';
+        api.query.value=pendingRestore.q||'';
+        api.setFilter(pendingRestore.kind||'all');
+      }
+    }else{
       const saved=sessionStorage.getItem('atlas-hub-section');
-      if(['home','library','work','inbox','screens','chat'].includes(saved))section=saved;
-    } catch {}
+      if(['home','library','screens'].includes(saved))section=saved;
+    }
     window.addEventListener('atlas-dashboard',e=>{
       const before=team;team=e.detail;updateProfile();
       if(api.query.value.trim()||sort.value==='unread'||before.profile?.name!==team.profile?.name||
@@ -339,7 +379,7 @@ window.createAtlasHub = function (hub) {
       }
     });
     if(collab())collab().dashboard().catch(report);
-    window.addEventListener('pagehide',()=>{
+    if(!desktop)window.addEventListener('pagehide',()=>{
       try{sessionStorage.setItem('atlas-hub-position',JSON.stringify({top:document.body.scrollTop||scrollY,q:api.query.value,focus:document.activeElement?.closest('[data-key]')?.dataset.key}));}catch{}
     });
   }
@@ -352,11 +392,15 @@ window.createAtlasHub = function (hub) {
     avatar.setAttribute('aria-hidden','true');
     profile.title=custom?name:'';
     profile.replaceChildren(avatar,info,icon('next'));
-    for(const id of ['work','inbox']) {
+    for(const id of ['work','inbox','chat']) {
       const nav=hub.querySelector('[data-nav="'+id+'"]');
-      const count=id==='work'?team.jobs.filter(j=>!j.finished).length:team.inbox.length;
+      const count=id==='work'?window.atlasScope.count(team.jobs):id==='chat'?team.inbox.filter(i=>i.unread).length:team.inbox.length;
       nav.querySelector('small')?.remove();
-      if(count)nav.append(el('small','hub-count',String(count)));
+      if(count){
+        const badge=el('small','hub-count',String(count));
+        badge.setAttribute('aria-hidden','true');nav.append(badge);
+        nav.setAttribute('aria-description',String(count));
+      }else nav.removeAttribute('aria-description');
     }
   }
   function pin(row) {
@@ -436,14 +480,25 @@ window.createAtlasHub = function (hub) {
   }
   function jobScope(item){
     const row=api.byKey().find(r=>key(r)===item.board);
-    const target=(row?.index||pkg(row)?.screens||[]).find(s=>s.id===item.screen);
+    const target=row&&screens(row).find(s=>s.id===item.screen);
     const owner=window.atlasLanguage.t(item.remote?'На Mac коллеги':'Этот Mac');
     return [row?.title||item.project,target?.title||item.screen,owner].filter(Boolean).join(' · ');
   }
-  let scanTimer;
+  const searchBatch=8;
+  let scanTimer,scanRequest;
+  function stopScan(){
+    clearTimeout(scanTimer);scanRequest?.abort();
+  }
+  if(desktop)document.addEventListener('visibilitychange',()=>{if(document.hidden)stopScan();});
   function filter(q,filterKind,rows) {
-    clearTimeout(scanTimer);
+    stopScan();
     kind=filterKind;const term=q.trim().toLocaleLowerCase();
+    repeated.clear();
+    const seen=new Set();
+    for(const row of rows)if(!row.trashed&&row.kind==='board'){
+      if(seen.has(row.title))repeated.add(row.title);
+      seen.add(row.title);
+    }
     hits.replaceChildren();hits.hidden=true;
     switchTo(section);
     if(!term||kind==='trash')return;
@@ -473,7 +528,7 @@ window.createAtlasHub = function (hub) {
         }else if(!number&&!term.startsWith('/')&&term.length>=2&&row.kind==='board'){
           const src=row.index&&!row.metaId?pack?.screens.find(s=>s.id===id):screen;
           const html=pack?.files?.[src?.file];
-          if(html)pending.push({src,html,url,label,scope});
+          if(html||desktop&&!pack?.files&&src)pending.push({row,src,html,url,label,scope});
         }
       }
     }
@@ -497,11 +552,30 @@ window.createAtlasHub = function (hub) {
       }
     }
     hits.hidden=!hits.children.length;
+    if(!pending.length||hits.children.length>=15||desktop&&document.hidden)return;
+    const request=scanRequest=new AbortController();
     let cursor=0;
-    function scan(){
+    async function scan(){
       const until=performance.now()+6;
       while(cursor<pending.length&&hits.children.length<15){
+        const item=pending[cursor];
+        if(item.html===undefined&&!controlCache.has(item.src)){
+          const batch=[];
+          for(let i=cursor;i<pending.length&&pending[i].row===item.row&&batch.length<searchBatch;i++){
+            if(!controlCache.has(pending[i].src))batch.push(pending[i]);
+          }
+          try{
+            const files=await api.readScreens(item.row,batch.map(e=>e.src),request.signal,term);
+            if(request.signal.aborted)return;
+            for(const e of batch)e.html=files[e.src.file]||'';
+          }catch(error){
+            if(request.signal.aborted)return;
+            for(const e of batch)e.html='';
+            report(error);
+          }
+        }
         const {src,html,url,label,scope}=pending[cursor++];
+        pending[cursor-1]=null;
         if(!controlCache.has(src)&&!html.toLocaleLowerCase().includes(term.replace(/^#/,''))){
           if(performance.now()>=until)break;
           continue;
@@ -514,9 +588,10 @@ window.createAtlasHub = function (hub) {
         if(performance.now()>=until)break;
       }
       hits.hidden=!hits.children.length;
-      if(cursor<pending.length&&hits.children.length<15)scanTimer=setTimeout(scan,0);
+      if(cursor<pending.length&&hits.children.length<15)scanTimer=setTimeout(run,0);
     }
-    if(pending.length)scanTimer=setTimeout(scan,75);
+    const run=()=>scan().catch(report);
+    scanTimer=setTimeout(run,75);
   }
 
   function letter(row){
@@ -538,6 +613,15 @@ window.createAtlasHub = function (hub) {
     card.title=row.title;
     if(row.trashed)return;
     const label=shared(row)?'Общий проект':'На этом Mac';
+    if(desktop&&row.kind==='board'&&isOwn(row)){
+      const detail=window.atlasScope.kind(project(row));
+      const tag=rawNode('span','hub-access',detail);
+      card.querySelector('.libmeta small').prepend(tag,' · ');
+      if(identity(row)){
+        card.title=row.title+' · '+detail;
+        card.setAttribute('aria-label',window.atlasLanguage.t('Открыть')+' '+card.title);
+      }
+    }
     const status=el('span','hub-kind');
     status.title=label;status.setAttribute('aria-label',label);
     const names=members(row);
@@ -590,7 +674,7 @@ window.createAtlasHub = function (hub) {
     for(const jobs of groups.values()){
       const pending=jobs.find(j=>j.state==='permission'&&!j.remote);
       const item=pending||jobs.find(j=>!j.finished)||jobs[0];
-      const result=jobs.some(j=>j.consensus)?'Итог согласован':
+      const result=jobs.some(j=>j.consensus)?'Общий ответ ИИ':
         !item.finished?item.step:jobs.find(j=>j.state!=='completed')?.step||
         (jobs.some(j=>j.phase!=='initial')?'Нет согласия':jobs.length>1?'Два ответа':item.step);
       const owners=[...new Set(jobs.map(j=>j.label))].join(' + ');
@@ -600,7 +684,7 @@ window.createAtlasHub = function (hub) {
   }
   function activity(which,full=false) {
     const work=which==='work',result=el('section','hub-feed');
-    const items=work?requests():team.inbox;
+    const items=work?requests():[...team.inbox].sort((a,b)=>Number(!!b.unread)-Number(!!a.unread));
     const shown=full?items:items.slice(0,3);
     if(!full){
       const more=button('',()=>openSection(which));
@@ -680,10 +764,17 @@ window.createAtlasHub = function (hub) {
     if(!recent||!api)return;
     if(!stream.hidden){
       if(section==='screens')stream.replaceChildren(allScreens());
-      else if(section==='chat')stream.replaceChildren(el('p','hub-quiet','Создайте проект для обсуждения или войдите по приглашению.'),button('Войти по приглашению',()=>teamPage('join')));
-      else stream.replaceChildren(activity(section,true));
+      else feed?.show(section,team,scope,pendingRestore?.feed);
     }
-    if(desktop){
+    if(pendingRestore&&(stream.hidden||section==='screens'||team.profile)){
+      const back=pendingRestore;pendingRestore=null;
+      requestAnimationFrame(()=>{
+        const target=back.focus&&[...hub.querySelectorAll('[data-key]')].find(el=>el.dataset.key===back.focus);
+        if(target)target.querySelector('a')?.focus({preventScroll:true});
+        document.body.scrollTop=Math.max(0,Number(back.top)||0);
+      });
+    }
+    if(desktop&&!summary.hidden){
       summary.replaceChildren();
       if(prefs.inbox!==false)summary.append(activity('inbox'));
       if(prefs.work!==false)summary.append(activity('work'));
@@ -736,6 +827,7 @@ window.createAtlasHub = function (hub) {
       }
     }
     renderTabs();renderPins();updateProfile();switchTo(section);
+    if(desktop)return;
     const saved=sessionStorage.getItem('atlas-hub-position');
     if(saved){
       sessionStorage.removeItem('atlas-hub-position');
@@ -752,7 +844,7 @@ window.createAtlasHub = function (hub) {
   }
   return {
     start,populate,switchTo,actions,filter,matches,inScope,ordered,restore,displayMode,decorate,isUnread,
-    members,pinned:r=>pinned.has(key(r)),cover:r=>covers[key(r)],
+    members,identity,pinned:r=>pinned.has(key(r)),cover:r=>covers[key(r)],
     get privateView(){return !!prefs.privacy;},
     get mode(){return prefs.mode;},
     get pending(){return layoutWrites;},

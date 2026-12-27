@@ -71,7 +71,11 @@ async function run(){
     await prefs.getByRole('button',{name:/Внешний API/}).click();
     await prefs.getByLabel('Имя в обсуждениях',{exact:true}).fill('Проверка');
     await prefs.getByLabel('Адрес сервиса',{exact:true}).fill('http://127.0.0.1:'+provider.address().port+'/v1');
-    await prefs.getByLabel('Модель',{exact:true}).fill('local-test');
+    const model=prefs.getByRole('combobox',{name:'Модель',exact:true});
+    await model.selectOption('local-test');
+    assert.equal(await model.inputValue(),'local-test');
+    assert.equal(await prefs.getByRole('textbox',{name:'Модель',exact:true}).count(),0);
+    await shot('model-list');
     await prefs.getByRole('button',{name:'Добавить помощника',exact:true}).click();
     await prefs.getByText('Подключение сохранено').waitFor();
     await prefs.getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -97,7 +101,15 @@ async function run(){
     await page.reload();await heading('Добавить помощника?');
     assert.equal(await step('helper:local').getAttribute('aria-pressed'),'true');
     await click('add');await prefs.getByLabel('Адрес локального сервиса').waitFor();
+    await prefs.getByRole('button',{name:/Внешний API/}).click();
+    await prefs.getByLabel('Имя в обсуждениях',{exact:true}).fill('Другой помощник');
+    await prefs.getByLabel('Адрес сервиса',{exact:true}).fill('http://127.0.0.1:'+provider.address().port+'/v1');
+    await prefs.getByRole('combobox',{name:'Модель',exact:true}).selectOption('local-test');
+    await prefs.getByRole('button',{name:'Добавить помощника',exact:true}).click();
+    await prefs.getByText('Подключение сохранено').waitFor();
     await prefs.getByRole('button',{name:'Закрыть',exact:true}).click();await prefs.waitFor({state:'hidden'});
+    await panel.locator('[data-step="helper:api"][aria-pressed=true]').waitFor();
+    await step('next').waitFor();
     await click('helper:later');await click('next');await heading('Всё верно?');
     await click('begin');await heading('Помогите Лене выбрать кнопку');
     await panel.locator('[data-lesson="setup"]').click();

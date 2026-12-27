@@ -89,6 +89,17 @@ class HTTPTests(unittest.TestCase):
     def tearDown(self):
         self.server.wait.set()
 
+    def test_discovery_validates_provider_catalogs_without_prompts(self):
+        def read(kind, **response):
+            with patch.object(providers, "_http", return_value=response) as http:
+                catalog = providers.check(dict(self.cfg, kind=kind), "secret")
+                self.assertIsNone(http.call_args.args[2])
+                return catalog["models"]
+        self.assertEqual(read("ollama", models=[{"name":"a:cloud"},{"name":"a-cloud"},
+                      {"name":"ok:1"},{"name":"ok:1"},{"name":"bad","remote_host":"https://example.test"}]), ["ok:1"])
+        self.assertEqual(read("openai", data=[{"id":"a"},{"id":"a"},{"id":"<img>"},{"id":"secret-v2"}]), ["a"])
+        self.assertEqual(read("anthropic", data=[{"id":"name-2"},{"id":"name-1"}]), ["name-2","name-1"])
+
     def test_api_adapters(self):
         for kind, route in (("openai", "/v1/chat/completions"), ("anthropic", "/v1/messages"),
                             ("ollama", "/api/chat")):
@@ -203,6 +214,20 @@ class CLITests(unittest.TestCase):
                 answer = ask(cfg, "ответ с кавычками '$HOME' && exit 5")
                 self.assertEqual(answer, {"text": "ответ с кавычками '$HOME' && exit 5",
                                           "usage": {"input_tokens": 2}})
+
+    def test_picker_reads_only_public_model_names_from_local_catalog(self):
+        folder = self.temp / ".codex"
+        folder.mkdir()
+        (folder / "models_cache.json").write_text(json.dumps({
+            "identity":"not for the UI","models":[
+                {"slug":"atlas-a","visibility":"list","base_instructions":"private"},
+                {"slug":"internal","visibility":"hide"},{"slug":"unlisted"},
+                {"slug":"atlas-b","visibility":"list"},{"slug":"<tag>","visibility":"list"}]}))
+        with patch.object(providers, "_sandbox", self.synthetic), patch.object(Path, "home", return_value=self.temp):
+            listing=providers.check(dict(self.cfg, model=""), "")
+        self.assertEqual(listing['models'], ["atlas-a","atlas-b"])
+        self.assertNotIn("private",json.dumps(listing))
+        self.assertNotIn("identity",json.dumps(listing))
 
     def test_cli_fails_closed(self):
         with patch.object(providers.sys, "platform", "unsupported"), patch.object(providers.subprocess, "Popen") as popen:

@@ -9,8 +9,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = os.environ.get('ATLAS_ENGINE', 'chromium')
-COMMON = ['setup', 'lesson', 'updates', 'tasks', 'workspace', 'locale', 'hub', 'host-hub', 'preferences', 'invite', 'team', 'conflicts', 'first-use', 'gestures', 'pages', 'notebook', 'motion',
-          'screen-removal', 'library-home', 'project-flow']
+COMMON = ['setup', 'lesson', 'updates', 'tasks', 'journey', 'retention', 'library-memory', 'model-picker', 'workspace', 'locale', 'hub', 'host-hub', 'preferences', 'invite', 'team', 'conflicts', 'first-use', 'gestures', 'pages', 'notebook', 'motion',
+          'screen-removal', 'sample-variant', 'library-home', 'project-flow']
 if os.environ.get('ATLAS_INTERNET_BINARY'):
     COMMON.append('internet')
 CHROMIUM = ['library', 'library-actions', 'inline', 'review', 'check-appearance',

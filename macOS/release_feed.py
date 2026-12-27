@@ -88,7 +88,7 @@ def github_notes(data):
 |---|---|
 {files}
 
-Requires macOS 14 or later. This is the first version with the in-app updater. For earlier builds, quit Atlas, back up your library, and replace the existing application with the copy from the disk image. Eject the image before launching the installed app.
+Requires macOS 14 or later. In Atlas 0.2.0 or later, choose **Atlas → Check for Updates…** to review and install this version. For a manual update, quit Atlas, back up your library, replace your existing app with the copy from the disk image and eject the image before launching.
 
 Atlas verifies the signed update feed and disk image with Sparkle. These Mac builds are ad hoc signed and have no Apple notarization. Gatekeeper may block the first launch. Keep system security enabled. [Installation and backup]({main}/docs/macos.md)
 

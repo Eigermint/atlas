@@ -150,6 +150,8 @@ async function shot(page,id) {
     await button(modal,'Проверить запрос').click();
     await button(modal,'Отправить запрос').waitFor();
     await modal.locator('.at-brief').getByText('review.md').waitFor();
+    await modal.getByText('Полный контекст',{exact:true}).click();
+    await modal.locator('pre').filter({hasText:'"screens"'}).waitFor();
     const context=JSON.parse(await modal.locator('.at-source pre').textContent());
     assert.equal(context.attachment.text,'Check both options.');
     assert.ok(context.neighbors.length>0);

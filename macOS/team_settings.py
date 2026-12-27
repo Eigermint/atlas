@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import direct
 import providers
 import sandbox_changes
-from team_store import (SETTINGS, board_id, by_event, local, may_edit, require, room,
+from team_store import (SETTINGS, board_id, by_event, digest, local, may_edit, require, room,
                         save_local, text, uid)
 
 DEFAULT_PROFILE = dict(name='Этот Mac', show_cursor=True, hide_notifications=True,
@@ -125,9 +125,18 @@ def model_action(team,action,args):
     return {'ok':True,'id':identifier}
 
 
+def permission_version(board,info,config,grant):
+    participants=[info[k] for k in ('role','state','owner','peer','peer_role')] if info else []
+    return digest([board,participants,config,grant])
+
+
 def change_permissions(store,db,board,args):
     model=text(args['model'],64)
-    require(model in local(db,'models',{}),'Подключение удалено.')
+    config=local(db,'models',{}).get(model)
+    require(config,'Подключение удалено.')
+    if 'expected' in args:
+        version=permission_version(board,room(db,board),config,policy(db,board,model))
+        require(args['expected']==version,'Права изменились в другом окне. Откройте настройки заново и проверьте их.')
     current=local(db,'permit:'+board,{})
     raw={**LIMITS,**args['policy']}
     require(raw['initiator'] in ('team','self'),'Выберите инициатора.')
@@ -168,6 +177,7 @@ def remote_models(db,board):
 def settings(team,db,board,thread):
     info=team.room_info(db,board)
     models=local(db,'models',{})
+    permissions={m:policy(db,board,m) for m in models}
     servers=[dict(url=r['url'],owner=bool(r['owner']),internet=r['url'].startswith('iroh://'),
                   direct=bool(r['pin']) and not r['url'].startswith('iroh://')) for r in
              db.execute('SELECT url,owner,pin FROM team_servers')]
@@ -175,7 +185,8 @@ def settings(team,db,board,thread):
                 internet=team.sync.internet.settings(),
                 direct={**local(db,'direct',{}),'running':team.sync.direct is not None,'addresses':['127.0.0.1'] if os.environ.get('ATLAS_TESTING')=='1' else direct.addresses()},
                 models=[{**{k:v for k,v in m.items() if k!='encrypted'},'has_secret':bool(m.get('encrypted'))}
-                        for m in models.values()],permissions={m:policy(db,board,m) for m in models},
+                        for m in models.values()],permissions=permissions,
+                permissionVersions={m:permission_version(board,info,c,permissions[m]) for m,c in models.items()},
                 repo=local(db,'repo:'+board,{'root':'','paths':[],'mcp':False,'cli':False}),
                 rules=local(db,'rules:'+board,SETTINGS),
                 auto=local(db,'auto:'+board+':'+thread,dict(enabled=False,mode='single',models=[],delay=10,limit=3)),

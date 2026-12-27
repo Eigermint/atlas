@@ -5,7 +5,7 @@ const {once} = require('node:events');
 const {randomUUID} = require('node:crypto');
 const path = require('node:path');
 const os = require('node:os');
-const {client} = require('./clients.cjs');
+const {client,configuredLibrary} = require('./clients.cjs');
 const pw = require(process.env.ATLAS_PLAYWRIGHT || 'playwright');
 const engine = process.env.ATLAS_ENGINE || 'chromium';
 
@@ -34,6 +34,7 @@ const button=(node,name)=>node.getByRole('button',{name,exact:true});
 async function shot(page,id) {
   if(process.env.ATLAS_SHOTS) {
     await page.evaluate(()=>document.fonts.ready);
+    await page.waitForFunction(()=>!document.querySelector('.atlas-preview-wait'));
     await page.screenshot({path:path.join(process.env.ATLAS_SHOTS,engine+'-'+id+'.png'),animations:'disabled'});
   }
 }
@@ -70,6 +71,7 @@ async function startBatch(p,root,question) {
   try {
     models.listen(0,'127.0.0.1');await once(models,'listening');
     home=await client(path.join(directory,'owner'));
+    await configuredLibrary(home.origin);
     const a=await seed(home,'Пульс'),b=await seed(home,'Шлюз');
     const ids=[];
     for(const model of ['one','two']){
@@ -103,7 +105,7 @@ async function startBatch(p,root,question) {
     const approval=batch.getByRole('checkbox',{name:/Разрешаю отправку.+Шлюз/});
     assert.ok(!await approval.isChecked());
     assert.ok(await button(batch,'Отправить запросы').isDisabled());
-    await tasks.getByText('Итог согласован',{exact:true}).first().waitFor();
+    await tasks.getByText('Общий ответ ИИ',{exact:true}).first().waitFor();
     await tasks.getByText(conclusion,{exact:true}).waitFor();
     assert.equal((await home.team('state',{board:b})).jobs.length,0);
     assert.equal(calls.length,5);
@@ -113,6 +115,9 @@ async function startBatch(p,root,question) {
     await button(batch,'Отправить запросы').click();
     await batch.getByText('Запрос отправлен',{exact:true}).waitFor();
     await button(batch,'Закрыть').click();
+    await button(tasks,'Все проекты').click();
+    await p.getByRole('heading',{name:'Задачи',exact:true}).waitFor();
+    await button(tasks,'Все').click();
     await tasks.getByText('Нет согласия',{exact:true}).first().waitFor();
     assert.equal(calls.length,10);
     assert.ok(prompts.slice(5).every(content=>content.includes('Проверить роль')&&!content.includes('Сравним обе версии')));
@@ -120,25 +125,30 @@ async function startBatch(p,root,question) {
     await rejected.click();
     await tasks.getByText('Не хватает причины',{exact:true}).waitFor();
     await tasks.getByText('Черновик без подтверждения',{exact:true}).waitFor();
-    await tasks.getByRole('button',{name:/Пульс.*Итог согласован/}).click();
+    await tasks.getByRole('button',{name:/Пульс.*Общий ответ ИИ/}).click();
     await tasks.getByText(firstOpinion,{exact:true}).waitFor();
     await tasks.getByText(secondOpinion,{exact:true}).waitFor();
     assert.equal(await tasks.locator('iframe[sandbox=""]').count(),2);
     const other=await home.team('ask',{board:b,text:'Нужен ли доступ',mode:'single',models:[ids[0]],anchor:{id:'b'}});
     const otherRequest=tasks.getByRole('button',{name:/Нужен ли доступ/});
     await otherRequest.waitFor();
+    await button(tasks,'Открыть в проекте').click();
+    await tasks.getByRole('heading',{name:'Задачи проекта'}).waitFor();
+    assert.equal(await otherRequest.count(),0);
     const preview=tasks.frameLocator('iframe').first();
     await preview.getByRole('heading',{name:'Пульс'}).waitFor();
     assert.equal(await preview.locator('body').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(22, 34, 35)');
     const chooseA=tasks.locator('[data-choice="a"]');
     await chooseA.waitFor();
-    const reviewed=tasks.getByRole('button',{name:/Пульс.*Итог согласован/});
+    const reviewed=tasks.getByRole('button',{name:/Пульс.*Общий ответ ИИ/});
     await reviewed.getByText('Нужно решение',{exact:true}).waitFor();
     await button(tasks,'Нет решения').click();
     await reviewed.waitFor();
     await button(tasks,'Все').click();
     await chooseA.waitFor();
     await shot(p,'overview');
+    await button(tasks,'Все проекты').click();
+    await p.getByRole('heading',{name:'Задачи',exact:true}).waitFor();
     await button(tasks,'Нужно разрешение').click();
     await otherRequest.waitFor();
     assert.equal(await reviewed.count(),0);
@@ -146,6 +156,8 @@ async function startBatch(p,root,question) {
     await reviewed.waitFor();
     assert.equal(await otherRequest.count(),0);
     await button(tasks,'Все').click();
+    await reviewed.click();
+    await button(tasks,'Открыть в проекте').click();
     await chooseA.click();
     await tasks.getByText('Вариант утверждён',{exact:true}).waitFor();
     const [approved]=await home.team('ballots',{board:a,ids:['a']});
@@ -167,15 +179,16 @@ async function startBatch(p,root,question) {
     await p.locator('body[data-mode=canvas]').waitFor();
     await p.keyboard.press('Escape');
     await p.locator('#mode-jobs').click();
+    await button(tasks,'Все проекты').click();
+    await p.getByRole('heading',{name:'Задачи',exact:true}).waitFor();
     await button(tasks,'В работе').click();
     await otherRequest.click();
-    await tasks.getByText('Нужно разрешение владельца.',{exact:true}).first().waitFor();
-    const sourceURL=p.url();
-    await button(tasks,'На холст').click();
+    await tasks.getByRole('heading',{name:'Нужен ли доступ',exact:true}).waitFor();
+    await tasks.getByRole('button',{name:/Открыть на холсте/}).click();
     await p.waitForFunction(id=>new URLSearchParams(location.search).get('item')===id&&window.atlasCanvas?.selection().id==='b',b);
-    await p.goto(sourceURL);await p.locator('#mode-jobs').click();
-    await button(tasks,'В работе').click();
-    await otherRequest.click();
+    await button(p,'К задаче').click();
+    await tasks.getByRole('heading',{name:'Нужен ли доступ'}).waitFor();
+    assert.equal(await otherRequest.getAttribute('aria-pressed'),'true');
     await button(tasks,'История').click();
     const history=p.getByRole('dialog',{name:'История заданий'});
     await history.getByRole('button',{name:/Нужен ли доступ/}).click();
@@ -193,12 +206,13 @@ async function startBatch(p,root,question) {
     await en.goto(home.origin+'/index.html?item='+a);
     await en.locator('#mode-jobs').click();
     const english=en.locator('#atlasTasks');
-    await english.getByRole('heading',{name:'Team tasks'}).waitFor();
-    await english.getByText('Both approved',{exact:true}).first().waitFor();
+    await english.getByRole('heading',{name:'Project tasks'}).waitFor();
+    await english.getByText('Joint answer',{exact:true}).first().waitFor();
     await english.getByText(firstOpinion,{exact:true}).waitFor();
     await english.frameLocator('iframe').first().getByRole('heading',{name:'Пульс'}).waitFor();
     await en.locator('html[data-atlas-color=dark]').waitFor();
-    await english.getByText('Decision needed',{exact:true}).nth(2).waitFor();
+    await english.getByText('Decision needed',{exact:true}).waitFor();
+    assert.equal(await english.locator('.aq-request').count(),1);
     await shot(en,'dark');
     await button(english,'Decided').click();
     await english.getByText('No tasks match this filter.',{exact:true}).waitFor();
@@ -231,8 +245,12 @@ async function startBatch(p,root,question) {
     await button(batch,'Отправить запросы').click();
     await batch.getByText('Запрос отправлен',{exact:true}).nth(1).waitFor();
     await button(batch,'Закрыть').click();
+    await button(tasks,'Все проекты').click();
+    await p.getByRole('heading',{name:'Задачи',exact:true}).waitFor();
+    await button(tasks,'Все').click();
     await tasks.getByRole('button',{name:/Проверить оба проекта.*Пульс.*Два ответа/}).waitFor();
     await tasks.getByRole('button',{name:/Проверить оба проекта.*Шлюз.*Два ответа/}).click();
+    await button(tasks,'Открыть в проекте').click();
     await button(tasks,'Собрать общий ответ').click();
     const joint=p.getByRole('dialog',{name:'Спросить ИИ'});
     assert.equal(await joint.getByLabel('Формат').inputValue(),'consensus');

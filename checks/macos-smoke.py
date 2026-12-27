@@ -180,8 +180,8 @@ def smoke(app, dock, check_upgrade):
             library = request(origin, "/index.html?library")
             viewer = request(origin, "/index.html?item=test-task")
             require(b"atlasAppearance" in library, "Missing theme control")
-            for page, files in ((library, ("setup.js","setup-lesson.js","setup-art.js","setup.css")),
-                                (viewer, ("workspace.js","workspace.css","tasks.js","tasks.css","chat.js"))):
+            for page, files in ((library, ("setup.js","setup-lesson.js","setup-art.js","setup.css","library-feed.js","navigation.js","model-picker.js")),
+                                (viewer, ("workspace.js","workspace.css","tasks.js","tasks.css","chat.js","navigation.js","model-picker.js"))):
                 for name in files:
                     route = "/ui/" + name
                     require(route.encode() in page and request(origin,route) == (ROOT/"ui"/name).read_bytes(),
@@ -212,6 +212,11 @@ def smoke(app, dock, check_upgrade):
                            screens=[dict(id="a",file="a.html",title="Review")])
             request(origin, "/api/items?id="+board, dict(rev=0,value=dict(
                 id=board, title="Sample", kind="board", count=1, time=1, package=package)))
+            index = json.loads(request(origin, "/api/items?view=index"))
+            require(len(index) == 1 and index[0]["id"] == board and "files" not in index[0]["preview"],
+                    "Expected the project index without documents")
+            cover = json.loads(request(origin, "/api/items?view=preview&id="+board+"&screen=a"))
+            require(cover["files"] == package["files"], "Missing packaged project preview")
             post("repo_save",board=board,root="",paths=[],cli=True,mcp=True)
             task = post("tool_issue",board=board,anchor={"id":"a"},channel="cli",text="Inspect preview")
             tool = task["launcher"]

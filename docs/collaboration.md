@@ -59,13 +59,13 @@ In **Invitations and devices**, the owner can reject a pending device or revoke 
 
 On **Canvas**, click **Place a pin** in the bottom toolbar. Select the element in the live screen, type your comment and choose **Send to chat**. The numbered marker opens that message. A pin stays attached to the revision you reviewed. If the screen changes, the old marker stays off the new version. Follow the earlier message to compare its snapshot with the current screen when both are available.
 
-Use **Chat** for a side panel, or switch to **Discussions** for a full conversation with A/B previews. Enter sends a message. Shift-Enter adds a line. **Discuss** opens a thread. Drafts remain separate per project and thread in the current window. For a tracked change with a return reason and a code handoff, use [element comments](boards.md) on the canvas.
+Use **Chat** for a side panel, or switch to **Discussions** for a full conversation with A/B previews. Enter sends a message. Shift-Enter adds a line. **Discuss** opens a thread. Drafts remain separate per project and thread in the current window. Choose **Attach A** or **Attach B** even before typing. You can inspect another version without changing this choice. Detaching a screen leaves its HTML out of the next request. The preview shows what the selected assistants will receive. For a tracked change with a return reason and a code handoff, use [element comments](boards.md) on the canvas.
 
-![A pinned comment, two independent opinions and two version previews](images/discussion.png)
+![A pinned comment about missing measurements beside two chart previews](images/discussion.png)
 
 Regular messages do not start a model call by default. Choose **Ask assistant** or enter `@` followed by a configured assistant's name to prepare a request. Review its scope before sending. See [model setup and costs](providers.md).
 
-**Tasks** groups work by question. Compare the assistants' answers and the separate **Team decision** column. **Finished** describes execution. **Undecided** and **Decided** use human votes on the reviewed screen revisions. A task without a screen has no screen vote. **Needs approval** shows requests waiting for you on this Mac.
+**Tasks** groups work by question. Both assistants and the stages of a joint answer stay in the same row. Starting a new review from two finished answers creates a second request. Choose **Discuss** to jump to the question, even in a long conversation. Compare the assistants' answers and the separate **Team decision** column. **Finished** describes execution. **Undecided** and **Decided** use human votes on the reviewed screen revisions. A task without a screen has no screen vote. **Needs approval** shows requests waiting for you on this Mac.
 
 Open an assistant's name to inspect its work, permissions and step history. Add a note to clarify something without cancelling the current request. A note is visible to the team and leaves the in-flight prompt intact. Start another reviewed request if an assistant needs the new information.
 

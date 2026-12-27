@@ -9,6 +9,25 @@ window.atlasPreferences = (() => {
     internet: 'Через интернет', servers: 'Служба обмена', direct: 'Напрямую между Mac', devices: 'Приглашение и устройства',
     decisions: 'Правила решений', auto: 'Автоучастие в ветке', repository: 'Репозиторий и инструменты'
   };
+  const sections = [
+    ['Этот Mac',['profile','appearance','notifications','updates']],
+    ['Помощники',['helpers','access','limits']],
+    ['Связь',['internet','servers','direct']],
+    ['Проект',['devices','decisions','auto','repository']]
+  ];
+  const keywords = {
+    profile:'Имя в обсуждениях, курсор',
+    appearance:'Тема, язык, движение, подписи кадров, колесо мыши, масштаб',
+    notifications:'Тихие часы, экспорт, история версий',
+    helpers:'Добавить помощника, модель, подключение, ключ API, Codex, Claude, Ollama',
+    access:'Права помощника, доступ, ответы, файлы, внешняя модель, варианты, правки',
+    limits:'Вложения, экраны, срок ожидания, запуски',
+    internet:'iroh', servers:'Свой сервер, Linux, Docker, код владельца',
+    direct:'Частная сеть, порт', devices:'Пригласить коллегу, отозвать доступ',
+    decisions:'Утверждение, согласование, разработка', auto:'Автоответы в обсуждении, диалоги',
+    repository:'Папка проекта, исходники, MCP, CLI'
+  };
+  const t=value=>window.atlasLanguage?.t(value)??value;
   const projectTabs = new Set(['access', 'limits', 'devices', 'decisions', 'auto', 'repository']);
   const modelKinds = {codex:'Codex CLI', claude:'Claude Code', openai:'OpenAI и совместимые API', anthropic:'Anthropic', ollama:'Ollama'};
   const roles = {owner:'Владелец', editor:'Редактор', viewer:'Наблюдатель'};
@@ -72,9 +91,14 @@ window.atlasPreferences = (() => {
   dialog.setAttribute('aria-labelledby','ap-heading');
   const rail = node('nav','ap-rail');
   rail.setAttribute('aria-label','Разделы настроек');
+  const search=input('','search',{placeholder:'Поиск настроек'});
+  search.setAttribute('aria-label','Поиск настроек');
+  const results=group('ap-results'), empty=note('Ничего не найдено');
+  empty.setAttribute('role','status');
+  rail.append(search,results);
   const heading = node('h2','', 'Настройки');
   heading.id='ap-heading';heading.tabIndex=-1;
-  const compact = choice(tabs);
+  const compact = choice({});
   compact.setAttribute('aria-label','Раздел настроек');
   const form = node('form','ap-content'), actions=group('ap-actions'), status=node('p','ap-status');
   const feedback=group('ap-question'), footer=group('ap-footer',status,actions,feedback);
@@ -83,7 +107,7 @@ window.atlasPreferences = (() => {
   const top=group('ap-top',heading,compact,close);
   const body=group('ap-pane',top,form,footer);
   const railButtons=new Map();
-  let tab, board, context, data, modelId, editing, busy=false, dirty=false, errorField;
+  let tab, board, context, data, modelId, editing, busy=false, dirty=false, focusTarget;
   let cancelQuestion=null;
   const show = (message='', error=false) => {
     if(error)for(const field of form.querySelectorAll('input[type=password]')){
@@ -96,13 +120,14 @@ window.atlasPreferences = (() => {
   const api=(action,fields={})=>window.atlasHost.api('team',{action,board,...fields});
   const settings=()=>api('settings',context.thread ? {thread:context.thread} : {});
   const project=()=>data.projects?.find(p=>p.board===board);
-  const boardName=()=>project()?.title||'Текущий проект';
+  const boardName=()=>project()?window.atlasScope.label(project()):t('Текущий проект');
   const refresh=()=>window.dispatchEvent(new Event('atlas-dashboard-refresh'));
   async function execute(job) {
     if(busy)return;
     try {
       const result=job();
       if(!result?.then)return;
+      if(!dialog.open){await result;return;}
       busy=true;dialog.setAttribute('aria-busy','true');
       const focus=document.activeElement;
       if(focus?.matches('button'))focus.disabled=true;
@@ -113,24 +138,24 @@ window.atlasPreferences = (() => {
         form.inert=false;rail.inert=false;actions.inert=false;compact.disabled=false;
         if(focus?.matches('button'))focus.disabled=false;
         if(dialog.open){
-          if(errorField?.isConnected)errorField.focus();
+          if(focusTarget?.isConnected)focusTarget.focus();
           else if(focus?.isConnected&&dialog.contains(focus))focus.focus({preventScroll:true});
           else heading.focus({preventScroll:true});
         }
-        errorField=null;
+        focusTarget=null;
       }
     }catch(error){show(error.message||'Не удалось выполнить действие. Повторите попытку.',true);}
   }
-  function question(message, label, job) {
+  function question(message, label, job, cls='ap-danger') {
     const previous=document.activeElement;
     const dismiss=()=>{
       cancelQuestion=null;feedback.hidden=true;feedback.replaceChildren();
       form.inert=false;rail.inert=false;actions.hidden=false;compact.disabled=false;
       if(previous?.isConnected)previous.focus();
     };
-    const cancel=button('Отмена',dismiss),copy=node('p','',message);
+    const cancel=button('Отмена',dismiss),copy=message instanceof Node?message:node('p','',message);
     copy.id='ap-confirmation';cancel.setAttribute('aria-describedby',copy.id);
-    feedback.replaceChildren(copy,cancel,button(label,()=>{dismiss();return job();},'ap-danger'));
+    feedback.replaceChildren(copy,cancel,button(label,()=>{dismiss();return job();},cls));
     cancelQuestion=dismiss;feedback.hidden=false;
     form.inert=true;rail.inert=true;actions.hidden=true;compact.disabled=true;cancel.focus();
   }
@@ -144,12 +169,25 @@ window.atlasPreferences = (() => {
   }
   function toTeam(action){
     if(!window.atlasCollab)throw Error('Совместная работа сейчас недоступна.');
+    if(action==='share'&&!window.atlasScope.available(project()))return navigate('devices');
     let server;
     if(tab==='internet')server=data.internet?.url;
     if(tab==='direct')server=data.direct.url;
     if(tab==='servers')server=context.server||data.servers.find(s=>s.owner&&!s.direct&&!s.internet)?.url;
     const item={id:board,path:project()?.path||context.path,server};
     return leave(()=>{dialog.close();window.atlasCollab.open(action,action==='join'?undefined:item);});
+  }
+  function invite(primaryAction=false){
+    if(project()){
+      const target=literal(node('span','',boardName()));
+      const label=group('ap-invite-target',node('small','','Проект'),target);
+      window.addEventListener('atlas-language',()=>{target.textContent=boardName();},{signal:pageEvents.signal});
+      actions.append(label);
+    }
+    if(data.room&&(data.room.role!=='owner'||!['inviting','invited'].includes(data.room.state))){
+      return button('Участники и доступ',()=>navigate('devices'));
+    }
+    return button('Пригласить коллегу',()=>toTeam('share'),primaryAction?'ap-primary':'');
   }
   function submit(label, job, ...extra) {
     const save=node('button','ap-primary',label);save.type='submit';save.setAttribute('form',form.id);
@@ -165,7 +203,7 @@ window.atlasPreferences = (() => {
   }
   function valid(control,message){
     control.setCustomValidity(message);
-    if(message){errorField=control;control.reportValidity();return false;}
+    if(message){focusTarget=control;control.reportValidity();return false;}
     return true;
   }
   let pageEvents=new AbortController();
@@ -176,24 +214,72 @@ window.atlasPreferences = (() => {
   });
   form.addEventListener('submit',e=>e.preventDefault());
   compact.onchange=()=>{
-    const next=compact.value;compact.value=tab;execute(()=>navigate(next));
+    const next=compact.value;compact.value=activeTab();execute(()=>navigate(next));
   };
-  for (const [key,label] of Object.entries(tabs)){
-    if(key==='profile'||key==='internet')rail.append(node('h3','',key==='profile'?'Этот Mac':'Совместная работа'));
-    const control=button(label,()=>navigate(key));
-    railButtons.set(key,control);rail.append(control);
+  const activeTab=()=>tab==='model'?'helpers':tab;
+  for (const [label,keys] of sections){
+    const section=node('section'), options=node('optgroup');
+    section.append(node('h3','',label));
+    for(const key of keys){
+      if(!tabs[key])continue;
+      const control=button(tabs[key],()=>navigate(key));
+      railButtons.set(key,control);
+      section.append(control);
+      options.append(new Option(tabs[key],key));
+    }
+    results.append(section);compact.append(options);
   }
+  results.append(empty);
+  const normalize=value=>value.toLowerCase().replaceAll('ё','е');
+  function filterSections(){
+    const query=normalize(search.value.trim()), words=query.split(/\s+/);
+    rail.classList.toggle('ap-searching',!!query);
+    let found=false;
+    sections.forEach(([label,keys],index)=>{
+      let visible=false;
+      compact.children[index].label=t(label);
+      for(const key of keys){
+        const control=railButtons.get(key);
+        if(!control)continue;
+        const text=normalize([label,tabs[key],keywords[key],key==='helpers'&&tabs.model].filter(Boolean).map(t).join(' '));
+        control.hidden=!words.every(word=>text.includes(word));
+        if(!control.hidden)visible=found=true;
+      }
+      results.children[index].hidden=!visible;
+    });
+    empty.hidden=found;
+  }
+  search.oninput=filterSections;
+  search.onkeydown=event=>{
+    if(event.isComposing||!search.value)return;
+    if(event.key==='Escape'){
+      event.preventDefault();event.stopPropagation();search.value='';filterSections();
+    }else if(event.key==='Enter'){
+      event.preventDefault();results.querySelector('button:not([hidden])')?.click();
+    }
+  };
   dialog.append(rail,body);
   dialog.oncancel=e=>{e.preventDefault();execute(()=>leave(()=>dialog.close()));};
   dialog.onclose=()=>{
     if(dialog.open)return;
     pageEvents.abort();form.onsubmit=null;form.replaceChildren();actions.replaceChildren();feedback.replaceChildren();
-    data=null;editing=null;cancelQuestion=null;dirty=false;
+    data=context=editing=cancelQuestion=focusTarget=null;
+    search.value=board=modelId='';dirty=false;show();
+    feedback.hidden=true;actions.hidden=false;form.inert=rail.inert=compact.disabled=false;
   };
   async function load(message='') {
     show('Загружаем настройки…');
-    try{data=await settings();}
+    try{
+      const state=await settings();
+      if(!dialog.open)return;
+      data=state;
+      if(board&&!project()&&(board.startsWith('disk:')||board.startsWith('board:'))){
+        const name=window.currentCatalogKey?.()===board&&window.displayBoardName?.();
+        data.projects.push({board,title:name||board.slice(board.indexOf(':')+1),path:context.path,role:null});
+      }
+    }
     catch(error){
+      pageEvents.abort();form.onsubmit=null;
       data=null;
       form.replaceChildren(note('Не удалось получить настройки этого Mac.'));
       actions.replaceChildren(primary('Повторить',()=>load()));
@@ -212,33 +298,68 @@ window.atlasPreferences = (() => {
     refresh();
     await load(message);
   }
+  function targetPicker(label,picker,cls,hint=''){
+    const line=row(label,picker,hint);
+    line.classList.add(cls);
+    const selected=literal(node('span','',picker.selectedOptions[0]?.text));
+    selected.setAttribute('aria-hidden','true');
+    line.append(group('ap-selected',picker,selected));
+    window.addEventListener('atlas-language',()=>{selected.textContent=picker.selectedOptions[0]?.text;},{signal:pageEvents.signal});
+    form.append(line);
+  }
   function selectProject(){
     const projects=data.projects||[];
     if(!projects.length&&!board){
-      form.append(note('Откройте или создайте проект в библиотеке. Его настройки появятся здесь.'));
+      form.append(note('Откройте или создайте проект в библиотеке. Его настройки появятся здесь.'),
+        primary('К проектам',()=>leave(()=>{dialog.close();return window.atlasScope.section('home');})));
       return false;
     }
-    const picker=choice(Object.fromEntries([['','Выберите проект'],...projects.map(p=>[p.board,p.title])]),board);
-    if(board&&!project())picker.add(new Option(boardName(),board,true,true));
-    for(const option of picker.options)if(option.value)literal(option);
+    const picker=choice({'':'Выберите проект'}),groups=new Map();
+    const choices=projects.map(p=>{
+      const kind=!window.atlasScope.available(p)?'Доступ отозван':p.role?'Общие':'Личные';
+      if(!groups.has(kind)){
+        const category=node('optgroup');
+        groups.set(kind,category);picker.append(category);
+      }
+      const option=literal(new Option('',p.board));
+      groups.get(kind).append(option);
+      return {p,option};
+    });
+    const labelProjects=()=>{
+      picker.options[0].text=t('Выберите проект');
+      for(const [name,category] of groups)category.label=t(name);
+      for(const {p,option} of choices)option.text=window.atlasScope.label(p);
+      picker.value=project()?board:'';
+    };
+    labelProjects();
+    window.addEventListener('atlas-language',labelProjects,{signal:pageEvents.signal});
     picker.setAttribute('data-instant','');
     picker.onchange=()=>{
-      const next=picker.value;picker.value=board;
-      execute(()=>leave(()=>{
-        board=next;context={path:project()?.path};return load();
+      const next=picker.value;picker.value=project()?board:'';
+      execute(()=>leave(async()=>{
+        board=next;context={path:project()?.path};await load();
+        focusTarget=form.querySelector('.ap-project select');
       }));
     };
-    form.append(row('Проект',picker,project()?.role ? roles[project().role] : ''));
-    return !!board;
+    targetPicker('Проект',picker,'ap-project',roles[project()?.role]||'');
+    if(tab==='devices'&&data.room)return true;
+    if(board&&!project())form.append(note('Проект недоступен. Выберите другой проект.'));
+    return !!project();
   }
   function render(){
     pageEvents.abort();pageEvents=new AbortController();
-    compact.value=tab;
-    for(const [key,control] of railButtons)control.setAttribute('aria-current',tab===key?'page':'false');
+    search.value='';filterSections();
+    window.addEventListener('atlas-language',filterSections,{signal:pageEvents.signal});
+    compact.value=activeTab();
+    for(const [key,control] of railButtons)control.setAttribute('aria-current',activeTab()===key?'page':'false');
+    railButtons.get(activeTab())?.scrollIntoView({block:'nearest'});
     heading.textContent=tab==='model'&&editing?'Настроить помощника':tabs[tab];
     form.replaceChildren();actions.replaceChildren();form.onsubmit=null;form.scrollTop=0;show();dirty=false;
     if(!data){actions.append(primary('Повторить',()=>load()));return;}
-    if(projectTabs.has(tab)&&!selectProject())return;
+    if(projectTabs.has(tab)&&!selectProject()){
+      if(tab==='auto'&&!board&&data.projects?.length)auto();
+      return;
+    }
     if(projectTabs.has(tab)&&tab!=='devices'&&data.room&&
        (data.room.role==='viewer'||!['active','invited','inviting'].includes(data.room.state))){
       form.append(note(data.room.role==='viewer'?'Для изменения настроек нужен доступ редактора. Обратитесь к владельцу проекта.':'Сначала проверьте доступ к проекту в разделе «Приглашение и устройства».'));
@@ -270,38 +391,51 @@ window.atlasPreferences = (() => {
   }
   function appearance(){
     const theme=choice({system:'Авто',light:'Светлая',dark:'Тёмная'});
-    theme.setAttribute('data-instant','');theme.setAttribute('data-atlas-appearance','');
     window.atlasAppearance.bind(theme);
     const options=group('ap-tiles');
+    options.setAttribute('role','group');options.setAttribute('aria-label','Тема интерфейса');
     for(const mode of theme.options){
-      const tile=button('',()=>{theme.value=mode.value;theme.dispatchEvent(new Event('change'));},'ap-tile');
+      const tile=button('',()=>{
+        theme.value=mode.value;theme.dispatchEvent(new Event('change'));show('Тема применена');
+      },'ap-tile');
       const sample=group('ap-sample',node('i'),node('i'),node('i'));
       sample.dataset.mode=mode.value;sample.setAttribute('aria-hidden','true');
       tile.append(sample,node('span','',mode.text));options.append(tile);
     }
-    const mark=()=>Array.from(options.children).forEach((tile,i)=>tile.setAttribute('aria-pressed',String(theme.selectedIndex===i)));
-    mark();theme.addEventListener('change',mark);
+    const mark=mode=>Array.from(options.children).forEach(tile=>tile.setAttribute('aria-pressed',String(tile.firstElementChild.dataset.mode===mode)));
+    mark(theme.value);
+    window.addEventListener('atlas-appearance',event=>mark(event.detail),{signal:pageEvents.signal});
     const language=choice({system:'Как в системе',ru:'Русский',en:'English'},window.atlasLanguage?.mode||'system');
-    language.setAttribute('data-instant','');language.setAttribute('data-atlas-language','');language.disabled=!window.atlasLanguage;
-    language.onchange=()=>execute(async()=>{
-      const next=language.value;
-      window.atlasLanguage.set(next);
-      await api('profile',{language:next});
-      data.profile.language=next;
-    });
+    language.setAttribute('data-atlas-language','');language.disabled=!window.atlasLanguage;
     const reduce=choice({system:'Как в macOS',always:'Всегда',never:'Никогда'},data.profile.reduce||'system');
     const labels=choice({auto:'По масштабу',all:'Все',selected:'Только выбранные'},data.profile.labels||'auto');
+    for(const [key,control] of Object.entries({language,reduce,labels})){
+      control.setAttribute('data-instant','');
+      const apply=value=>{
+        control.value=value;
+        if(key==='language')window.atlasLanguage.set(value);
+        data.profile[key]=value;
+        window.dispatchEvent(new CustomEvent('atlas-preferences',{detail:data.profile}));
+      };
+      control.onchange=()=>execute(async()=>{
+        const previous=key==='language'?window.atlasLanguage.mode:data.profile[key];
+        const next=control.value;
+        apply(next);show('Сохраняем…');
+        try{await api('profile',{[key]:next});}
+        catch(error){apply(previous);throw error;}
+        show('Изменения сохранены');
+      });
+    }
     const wheel=document.getElementById('wheelZoom');
     const mode=choice({pan:'Сдвиг холста',zoom:'Масштабирование'},wheel.checked?'zoom':'pan');
     mode.setAttribute('data-instant','');
-    mode.onchange=()=>{wheel.checked=mode.value==='zoom';wheel.dispatchEvent(new Event('change'));};
-    form.append(note('Тема, язык и режим колеса меняются сразу. Оформление импортированных экранов сохраняется.'),
-      options,row('Тема интерфейса',theme,'В режиме «Авто» оформление следует за macOS.'),row('Язык интерфейса',language,language.disabled?'Переключение языка недоступно в этой версии.':''),
+    mode.onchange=()=>{wheel.checked=mode.value==='zoom';wheel.dispatchEvent(new Event('change'));show('Режим колеса изменён');};
+    form.append(note('Изменения применяются сразу. Тема «Авто» следует за macOS. Оформление импортированных экранов сохраняется.'),
+      options,row('Язык интерфейса',language,language.disabled?'Переключение языка недоступно в этой версии.':''),
       row('Уменьшить движение',reduce,'При включении переход к найденному кадру происходит сразу.'),
       row('Подписи кадров',labels),title('Навигация по холсту'),
       row('Колесо мыши',mode,'В режиме сдвига Ctrl + колесо меняет масштаб.'),
       note('Два пальца двигают холст. Щипок меняет масштаб у указателя. Esc возвращает управление из прототипа.'));
-    submit('Сохранить вид',()=>save('profile',{reduce:reduce.value,labels:labels.value},'Вид и управление сохранены'));
   }
   function notifications(){
     const p=data.profile,hide=toggle(p.hide_notifications);
@@ -326,22 +460,30 @@ window.atlasPreferences = (() => {
         row('Предыдущие версии',button('История проекта',()=>openBoardControl('openVersions'))));
     }
   }
+  function modelLabel(item){
+    const same=data.models.filter(m=>m.name===item.name);
+    if(same.length===1)return item.name;
+    const matches=same.filter(m=>m.model===item.model&&m.kind===item.kind);
+    const suffix=matches.length>1?' #'+(matches.indexOf(item)+1):'';
+    return [item.name,t(modelKinds[item.kind]),item.model].join(' · ')+suffix;
+  }
   function helpers(){
-    form.append(note('Подключения и ключи остаются на вашем Mac. Права помощника задаются отдельно для каждого проекта.'),title('На этом Mac'));
+    form.append(note('Подключения и ключи остаются на вашем Mac. Права помощника задаются отдельно для каждого проекта.'),
+      group('ap-list-heading',title('На этом Mac'),primary('Добавить помощника',()=>navigate('model'))));
     if(!data.models.length)form.append(note('Добавьте локальную программу, внешний API или модель Ollama.'));
     for(const m of data.models){
       const edit=button('Настроить',()=>navigate('model',m));
-      edit.setAttribute('aria-label','Настроить помощника «'+m.name+'»');
+      edit.setAttribute('aria-label','Настроить помощника «'+modelLabel(m)+'»');
       const hint=node('small','',modelKinds[m.kind]);
       if(m.model)hint.append(' · ',literal(node('span','',m.model)));
-      form.append(row(m.name,edit,hint,true));
+      const access=button('Права',()=>{modelId=m.id;navigate('access');});
+      access.setAttribute('aria-label','Права помощника «'+modelLabel(m)+'»');
+      form.append(row(m.name,group('ap-helper-actions',access,edit),hint,true));
     }
     if(data.remoteModels?.length){
       form.append(title('Участники проекта'));
       for(const m of data.remoteModels)form.append(row(m.name,node('small','','Права задаёт владелец'),literal(node('small','',m.model)),true));
     }
-    if(data.models.length)actions.append(button('Права на этом Mac',()=>navigate('access')));
-    actions.append(primary('Добавить помощника',()=>navigate('model')));
   }
   function modelForm(){
     const m=editing||{},kind=m.kind||context.setupKind||'codex';
@@ -350,27 +492,26 @@ window.atlasPreferences = (() => {
     const defaults={openai:'https://api.openai.com/v1',anthropic:'https://api.anthropic.com/v1',ollama:'http://127.0.0.1:11434'};
     const tiles=group('ap-tiles'),details=group('ap-grid'),provider=choice({});
     const name=input(m.name||'','text',{maxLength:80,required:true});
-    const model=input(m.model||'','text',{maxLength:160,required:true});
     const url=input(m.url||'','url',{maxLength:1024}),path=input(m.path||'');
     const secret=literal(input('','password',{autocomplete:'new-password'}));
     const timeout=input(m.timeout||120,'number',{required:true,min:1,max:300});
-    const models=literal(node('datalist'));models.id='ap-models';model.setAttribute('list',models.id);
-    const explanation=note(''),result=note('');
+    const models=window.createAtlasModelPicker({saved:m,provider,address:url,secret,path,signal:pageEvents.signal});
+    const explanation=note('');
     function showProvider(reset){
       const k=provider.value,cli=types.program.includes(k),local=k==='ollama';
-      if(reset){model.value='';secret.value='';url.value='';path.value='';result.textContent='';models.replaceChildren();dirty=true;}
+      if(reset){secret.value='';url.value='';path.value='';dirty=true;}
       if(!url.value&&!cli)url.value=defaults[k];
-      secret.placeholder=m.has_secret&&m.kind===k?'Ключ сохранён. Оставьте поле пустым':'Секретный ключ';
       details.replaceChildren(field('Имя в обсуждениях',name),field(cli?'Программа на этом Mac':'Поставщик',provider));
       if(cli){
         details.append(field('Путь к программе',path,'Оставьте пустым для автоматического поиска.'));
-        explanation.textContent='Войдите в программу на этом Mac. Проверка сверит параметры запуска. Доступ к модели подтвердится при первом запросе.';
+        explanation.textContent='Войдите в программу на этом Mac. Список обновляется без отправки вопросов.';
       }else{
         details.append(field(local?'Адрес локального сервиса':'Адрес сервиса',url));
         if(!local)details.append(field('Секретный ключ на этом Mac',secret));
-        explanation.textContent=local?'Проверка запросит список установленных моделей на этом Mac.':'Проверка запросит список моделей по выбранному адресу. Перед отправкой ключа проверьте домен.';
+        explanation.textContent=local?'Атлас показывает только локальные модели Ollama.':'Проверьте адрес перед вводом ключа. Атлас запросит у сервиса только список моделей.';
       }
-      details.append(field('Модель',model,'Введите идентификатор или выберите после проверки.'),field('Время ожидания, с',timeout));
+      details.append(models.box,field('Время ожидания, с',timeout));
+      models.update();
     }
     function selectType(type,reset){
       Array.from(tiles.children).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.type===type)));
@@ -387,29 +528,20 @@ window.atlasPreferences = (() => {
     provider.onchange=()=>showProvider(true);
     function request(){
       const k=provider.value,cli=types.program.includes(k),cloud=types.api.includes(k);
-      const config={name:name.value.trim(),kind:k,model:model.value.trim(),url:cli?'':url.value.trim(),path:cli?path.value.trim():'',timeout:timeout.valueAsNumber};
+      const config={name:name.value.trim(),kind:k,model:models.value(),url:cli?'':url.value.trim(),path:cli?path.value.trim():'',timeout:timeout.valueAsNumber};
       if(m.id)config.id=m.id;
       const changed=cloud&&m.has_secret&&(m.kind!==k||m.url!==config.url);
       if(!valid(secret,changed&&!secret.value?'Для другого адреса введите новый ключ.':''))return null;
       if(!cli&&!url.reportValidity()||!timeout.reportValidity())return null;
       return cloud&&secret.value?{config,secret:secret.value}:{config};
     }
-    const check=button('Проверить подключение',async()=>{
-      const payload=request();if(!payload)return;
-      show('Проверяем подключение…');
-      const response=await api('model_check',payload);
-      if(!response.ok)throw Error('Проверка подключения не пройдена.');
-      const names=response.models||[];
-      models.replaceChildren(...names.map(value=>new Option(value,value)));
-      result.textContent=types.program.includes(provider.value)?'Программа поддерживает нужные параметры запуска.':'Сервис ответил. Доступно моделей — '+names.length+'.';
-      show('Проверка завершена');
-    });
-    for(const c of [url,secret,path])c.oninput=()=>{secret.setCustomValidity('');result.textContent='';models.replaceChildren();};
-    form.append(tiles,details,models,explanation,result);
+    const check=button('Проверить подключение',()=>models.check());
+    form.append(tiles,details,explanation);
     if(m.id)form.append(note('При смене модели или адреса ранее выданные права этого подключения сбрасываются во всех проектах.'));
     if(m.id)form.append(button('Удалить помощника',()=>question('Удалить «'+m.name+'» с этого Mac? Для новых запросов потребуется другое подключение.','Удалить помощника',()=>save('model_remove',{model:m.id},'Помощник удалён','helpers')),'ap-danger'));
     submit(m.id?'Сохранить помощника':'Добавить помощника',()=>{
       if(!valid(name,name.value.trim()?'':'Введите имя помощника.'))return;
+      if(!models.value()){models.focus();throw Error('Выберите модель из списка.');}
       const payload=request();
       if(payload)return save('model_save',payload,'Подключение сохранено','helpers');
     },button('К помощникам',()=>navigate('helpers')),check);
@@ -421,29 +553,64 @@ window.atlasPreferences = (() => {
     }
     const m=data.models.find(item=>item.id===modelId)||data.models[0];
     modelId=m.id;
-    const picker=literal(choice(Object.fromEntries(data.models.map(item=>[item.id,item.name])),m.id));
+    const picker=choice(Object.fromEntries(data.models.map(item=>[item.id,modelLabel(item)])),m.id);
+    for(const option of picker.options)literal(option);
     picker.setAttribute('data-instant','');
     picker.onchange=()=>{
       const next=picker.value;picker.value=m.id;
-      execute(()=>leave(()=>{modelId=next;render();}));
+      execute(()=>leave(()=>{modelId=next;render();form.querySelector('.ap-assistant select').focus();}));
     };
-    form.append(row('Помощник',picker,'Только владелец этого Mac может изменять локальные разрешения.'));
-    const grant=data.permissions?.[m.id]||{};
-    const pending=tab==='access'?permissionFields(grant):limitFields(grant);
-    submit(tab==='access'?'Сохранить права':'Сохранить лимиты',async()=>{
-      const changes=pending();
+    targetPicker('Помощник',picker,'ap-assistant');
+    const grant=data.permissions?.[m.id]||{},expected=data.permissionVersions[m.id];
+    const access=tab==='access';
+    const pending=access?permissionFields(grant):limitFields(grant);
+    async function apply(changes){
       const latest=await settings();
+      const missing=!board.startsWith('disk:')&&!board.startsWith('board:')&&!latest.projects.some(p=>p.board===board);
+      if(missing||latest.room?.role!==data.room?.role||latest.room?.state!==data.room?.state||
+          latest.room?.peer!==data.room?.peer){
+        data=latest;render();
+        throw Error('Доступ к проекту изменился. Откройте настройки заново.');
+      }
       const connection=latest.models.find(item=>item.id===m.id);
-      if(!connection||['model','kind','url','path'].some(k=>m[k]!==connection[k]))throw Error('Подключение изменилось в другом окне. Откройте настройки заново.');
+      if(!connection||['name','model','kind','url','path'].some(k=>m[k]!==connection[k]))throw Error('Подключение изменилось в другом окне. Откройте настройки заново.');
       const before=latest.permissions?.[m.id]||{};
       if(Object.keys(changes).some(k=>before[k]!==grant[k]))throw Error('Права изменились в другом окне. Откройте настройки заново и проверьте их.');
-      return save('permission',{model:m.id,policy:{...before,...changes}},'Сохранено для «'+m.name+'»');
-    },button(tab==='access'?'Контекст и лимиты':'Права на этом Mac',()=>navigate(tab==='access'?'limits':'access')));
+      return save('permission',{model:m.id,expected,policy:{...before,...changes}},'Сохранено для «'+modelLabel(m)+'»');
+    }
+    submit(access?'Сохранить права':'Сохранить лимиты',()=>{
+      const changes=pending();
+      if(!access)return apply(changes);
+      const details=group('ap-confirm-grant',literal(node('strong','',boardName()+' · '+modelLabel(m))),permissionSummary(changes));
+      question(details,'Подтвердить права',()=>apply(changes),'ap-primary');
+    },button(access?'Контекст и лимиты':'Права на этом Mac',()=>navigate(access?'limits':'access')));
+  }
+  function permissionSummary(policy){
+    const names={reply:'Ответы',variant:'Варианты',external:'Передача внешней модели',read:'Чтение файлов',write:'Правки в копии'};
+    const levels={ask:'С подтверждением',allow:'Без подтверждения',deny:'Запрещено'};
+    const who=policy.reply==='deny'?'Ответы запрещены. Помощник не сможет выполнять запросы.':
+      !data.room?'В личном проекте помощника можете запускать только вы.':
+      policy.initiator==='team'?'Запросить помощь сможете вы и редактор проекта.':'Запросить помощь сможете только вы.';
+    const summary=group('ap-summary',node('strong','',who));
+    for(const [level,label] of Object.entries(levels)){
+      const keys=Object.keys(names).filter(key=>policy[key]===level);
+      if(!keys.length)continue;
+      const line=node('p');
+      line.append(node('span','',label),' · ');
+      for(const [i,key] of keys.entries()){
+        if(i)line.append(' · ');
+        line.append(node('span','',names[key]));
+      }
+      summary.append(line);
+    }
+    return summary;
   }
   function permissionFields(grant){
+    const output=group('ap-preview ap-rights');
+    output.setAttribute('role','status');
     const initiator=choice({self:'Только я',team:'Я и редактор проекта'},grant.initiator||'self');
-    form.append(row('Кто может запросить этого помощника',initiator,
-      'Коллега увидит помощника в проекте, только если вы выберете «Я и редактор проекта» и не запретите ответы.'));
+    form.append(output);
+    if(data.room)form.append(row('Кто может запросить этого помощника',initiator));
     const labels={reply:'Отвечать по материалам проекта',variant:'Создавать вариант на доске',external:'Передавать контекст внешней модели',read:'Читать выбранные файлы',write:'Подготовить правки в отдельной копии'};
     const levels={deny:'Запретить',ask:'Спросить меня',allow:'Разрешить'};
     const box=group('ap-matrix',group('ap-matrix-row',node('small','','Действие'),...Object.values(levels).map(x=>node('small','',x))));
@@ -461,13 +628,11 @@ window.atlasPreferences = (() => {
     }
     form.append(box);
     const current=()=>({initiator:initiator.value,...Object.fromEntries(Object.entries(inputs).map(([k,list])=>[k,list.find(n=>n.checked)?.value||'deny']))});
-    preview(()=>{
-      const p=current();
-      const reply={deny:'По вопросу о кадре ответ запрещён.',ask:'Перед ответом на вопрос о кадре потребуется ваше подтверждение.',allow:'Для ответа по кадру отдельное подтверждение не требуется.'};
-      const external={deny:'Передача внешней модели запрещена.',ask:'Передача материалов внешней модели потребует подтверждения.',allow:'Выбранный контекст можно передать внешней модели без повторного запроса.'};
-      const request=p.initiator==='team'&&p.reply!=='deny'?'Редактор проекта сможет запросить помощь.':'Коллеге помощник недоступен.';
-      return request+' '+reply[p.reply]+' '+external[p.external]+' Лимиты и ограничения папки продолжают действовать.';
-    });
+    const update=()=>output.replaceChildren(
+      node('small','',dirty?'После подтверждения':'Сейчас'),permissionSummary(current()));
+    form.addEventListener('input',update,{signal:pageEvents.signal});
+    update();
+    form.append(note('Лимиты и ограничения папки продолжают действовать.'));
     return current;
   }
   function limitFields(grant){
@@ -516,8 +681,14 @@ window.atlasPreferences = (() => {
       button('Права помощника',()=>navigate('access')));
   }
   function auto(){
-    if(!context.thread){form.append(note('Откройте настройки из нужной ветки обсуждения. Автоучастие действует только в выбранной ветке.'));return;}
+    if(!context.thread||!board){
+      form.append(note('Откройте диалог и выберите «Автоучастие». Помощники будут отвечать только в выбранном обсуждении.'),
+        primary('Открыть диалоги',()=>leave(()=>{dialog.close();return window.atlasScope.discuss(board);})));
+      return;
+    }
     const stored=data.auto||{},models=[...data.models,...(data.remoteModels||[])];
+    if(context.threadTitle)form.append(group('ap-thread',node('small','','Обсуждение проекта'),
+      literal(node('p','',context.threadTitle))));
     if(!models.length&&!stored.enabled){
       form.append(note('Для автоучастия нужен подключённый помощник.'));
       actions.append(primary('Добавить помощника',()=>navigate('model')));return;
@@ -588,7 +759,7 @@ window.atlasPreferences = (() => {
       actions.append(button('Войти по приглашению',()=>toTeam('join')));
     }
     if(state.running&&state.enabled){
-      actions.append(primary('Пригласить коллегу',()=>toTeam('share')));
+      actions.append(invite(true));
     }else if(state.enabled&&!state.hosting){
       actions.append(primary('Создать свой канал',()=>start(true)));
     }else if(!guests.length||state.enabled||state.hosting){
@@ -636,7 +807,7 @@ window.atlasPreferences = (() => {
       form.append(title('На этом Mac'),row('Служба запущена',literal(node('span','',d.host+(d.port?' · '+d.port:'')))),
         note('Остановка приостановит прямую связь по всем проектам, использующим эту службу.'));
       actions.append(button('Остановить',()=>question('Остановить прямую связь на этом Mac? Обмен продолжится после повторного запуска.','Остановить связь',()=>save('direct_stop',{},'Прямая связь остановлена')),'ap-danger'),
-        primary('Пригласить коллегу',()=>board?toTeam('share'):navigate('devices')));
+        invite(true));
     }else if(!addresses.length){
       form.append(title('Нет доступного сетевого адреса'),note('Подключите Mac к частной сети и обновите список адресов.'));
       actions.append(button('Служба обмена',()=>navigate('servers')),primary('Обновить адреса',()=>load()));
@@ -728,7 +899,7 @@ window.atlasPreferences = (() => {
       const url=origin(address.value);
       if(!valid(secret,secret.value.trim()?'':'Введите код владельца.'))return;
       return save('pair',{url,code:secret.value.trim()},'Сервер привязан к этому Mac');
-    },button('Войти по приглашению',()=>toTeam('join')),button('Пригласить коллегу',()=>board?toTeam('share'):navigate('devices')));
+    },button('Войти по приглашению',()=>toTeam('join')),invite());
   }
   return {open,internet:{label:internetLabel,isInternet,ownerId,name:internetName,notice:internetNotice}};
 })();

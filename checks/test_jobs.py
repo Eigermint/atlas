@@ -75,6 +75,28 @@ class Jobs(unittest.TestCase):
     def wait(self,condition):
         return eventually(self.state,condition)
 
+    def test_stale_limits_cannot_restore_revoked_grants_or_follow_another_model(self):
+        model=self.models[0]
+        def snapshot():
+            state=self.api('settings',board=self.board)
+            return dict(board=self.board,model=model,expected=state['permissionVersions'][model],
+                        policy={**state['permissions'][model],'daily_runs':3})
+        self.permit(model,external='allow')
+        old=snapshot()
+        self.permit(model,external='deny')
+        with self.assertRaisesRegex(HTTPError,'в другом окне'):
+            self.api('permission',**old)
+        self.assertEqual(snapshot()['policy']['external'],'deny')
+        old=snapshot()
+        config=self.api('settings',board=self.board)['models'][0]
+        self.assertEqual(config['id'],model)
+        self.api('model_save',config={**config,'model':'another'})
+        with self.assertRaisesRegex(HTTPError,'в другом окне'):
+            self.api('permission',**old)
+        self.assertEqual(snapshot()['policy']['reply'],'ask')
+        self.api('permission',**snapshot())
+        self.assertEqual(self.api('settings',board=self.board)['permissions'][model]['daily_runs'],3)
+
     def test_requires_two_independent_confirmations(self):
         self.ask(both=True)
         s=self.wait(lambda s:any(e['kind']=='consensus' for e in s['feed']))

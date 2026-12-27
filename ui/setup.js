@@ -304,17 +304,17 @@ function configure(){
  note('Атлас использует только выбранную сеть. Оба приложения должны быть открыты.','radio')}
  ${profile()}${ready&&!projects.length?controls():teamControls(ready?'Состав и права':setupLabel,ready?'share':'configure')}`;
 }
+const helperKind=m=>({codex:'cli',claude:'cli',ollama:'local',openai:'api',anthropic:'api'})[m.kind];
 function helpers(){
  const kind=state.helper;
- const connected=prefs.models.some(m=>({codex:'cli',claude:'cli',ollama:'local'})[m.kind]===kind||
-  (kind==='api'&&['openai','anthropic'].includes(m.kind)));
+ const connected=prefs.models.find(m=>helperKind(m)===kind);
  const info={
   cli:'Войдите в программу на этом Mac. Атлас использует ваш сеанс.',
   local:'Запустите Ollama на Mac и установите модель. Адрес службы можно проверить в настройках.',
-  api:'Понадобятся адрес сервиса и имя модели. Укажите ключ только в форме подключения.'
+  api:'Проверьте адрес сервиса и введите ключ в форме подключения. Атлас загрузит список моделей.'
  };
  const configs=kind==='later'?note('Обучение пройдёт на готовых ответах. Для работы без ИИ ничего устанавливать не нужно.','circle-play'):
- `<div class="tokenBox"><small>${info[kind]}</small>
+ `<div class="tokenBox"><small>${connected?literal(connected.name+' · '+connected.model):info[kind]}</small>
  ${connected?btn('add',ico('link-2',16)+'Добавить подключение','assist'):''}</div>`;
  return heading('Добавить помощника?','Это необязательно. Можно подключить его позже в настройках проекта.')+
  `<div class="helpergrid">${[['later','Пока без ИИ','Продолжить сразу','arrow-right'],['cli','По подписке','Codex или Claude Code','terminal'],['api','По ключу API','Внешний сервис','globe'],['local','Локально','Ollama на этом Mac','laptop']].map(([v,n,s,i])=>choice('helper',v,n,s,i)).join('')}</div>
@@ -340,7 +340,7 @@ function finishLesson(r){
 }
 function finish(){
  return `<i class="graduated">${ico('check',28)}</i>`+
- heading('Можно начинать.','Ваше решение и комментарий остались в учебном проекте «Пульс». Его можно открыть из хаба.')+
+ heading('Можно начинать.','В «Диалогах» найдите обсуждение, в «Задачах» откройте нужный экран. Кнопка слева вверху вернёт к вопросу. Учебное решение осталось в «Пульсе».')+
  `<div class="recap">${row('Рабочее пространство',names[state.goal])}${row('Ваш выбор',state.result.choice?'B · Скачать PDF':'A · Продолжить')}${row('Помощники',prefs.models.length||'Пока без ИИ')}</div>
  ${state.goal==='team'?note('В личном проекте выберите «Пригласить коллегу». Сверьте состав копии, роль и четыре слова.','users'):''}
  <div class="intro-controls">${btn('result','Посмотреть решение','plain')}${next('Открыть проекты','home')}</div>
@@ -531,7 +531,10 @@ document.addEventListener('close',async e=>{
   await settings();
   if(!app.open||document.querySelector('#atlasPreferences[open],#atlasConnect[open]'))return;
   const added=prefs.models.find(m=>!before.models.some(old=>old.id===m.id));
-  if(added)modelId=added.id;
+  if(added){
+   modelId=added.id;
+   if(state.page==='helpers'){state.helper=helperKind(added);persist();}
+  }
   if(before.profile.name!==prefs.profile.name)state.identity=prefs.profile.name;
   if(before.profile.reduce!==prefs.profile.reduce)state.noMotion=prefs.profile.reduce==='always';
   paint(added?'next':state.page==='connect'?'defer':'add');

@@ -112,7 +112,8 @@ window.atlasConnect = (() => {
     if(!projects.length){content.append(note('Откройте или создайте проект в библиотеке.'));return;}
     for(const p of projects){
       const control=button('',()=>begin(ctx.action,p.board,{path:p.path}),'ac-project');
-      control.append(literal(p.title),note(p.role?'Общий проект':'На этом Mac'));content.append(control);
+      control.append(literal(p.title),literal(note(window.atlasScope.kind(p))));
+      control.disabled=!window.atlasScope.available(p);content.append(control);
     }
   }
   async function begin(action,board,context){
@@ -162,7 +163,7 @@ window.atlasConnect = (() => {
     for(const copy of copies){
       const existing=button('Открыть общую копию',()=>begin('devices',copy.board,{path:copy.path}));
       const label=el('strong','','Общая копия уже есть');
-      content.append(group('ac-existing',group('ac-copy',label,literal(copy.title)),existing));
+      content.append(group('ac-existing',group('ac-copy',label,literal(window.atlasScope.label(copy))),existing));
     }
     if(!servers.length&&!trial){
       if(internet.isInternet(info?.server)){
@@ -180,7 +181,8 @@ window.atlasConnect = (() => {
     for(const name of selected.screens)screenList.append(literal(el('li','',name)));
     details.append(el('summary','','Проверить состав'),item('Страниц',selected.pages),item('Экранов',selected.screens.length),screenList);
     const comments=checkbox('Включить комментарии'),notes=checkbox('Включить сохранённые заметки'),history=checkbox('Включить историю версий');
-    content.append(item('Проект',literal(selected.title)),details);
+    const target=ctx.data.projects.find(p=>p.board===ctx.board)||{board:ctx.board,title:selected.title};
+    content.append(item('Проект',literal(window.atlasScope.label(target))),details);
     if(!owner){
       for(const [control,count] of [[comments,selected.comments],[notes,selected.notes],[history,selected.versions]]){
         if(count){control.label.append(el('small','',count));details.append(control.label);}

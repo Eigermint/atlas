@@ -67,7 +67,9 @@ ATLAS_TESTING=1 ATLAS_ENGINE=chromium ATLAS_SHOTS="$work/chromium" python -B che
 
 A focused browser run accepts one or more suite names, for example `ATLAS_TESTING=1 python -B checks/suite.py team invite conflicts`. The internet cases require `ATLAS_INTERNET_BINARY`. They use actual local endpoints and keep discovery off. The gesture tests generate input events and inspect camera transforms and browser frame timings for 3, 32 and 100 screens. Also try a physical trackpad and check scroll momentum before a public launch.
 
-To reproduce the first-run and collaboration path, run `ATLAS_TESTING=1 python -B checks/suite.py setup lesson workspace tasks` with the helper paths configured above. The setup and tutorial checks start with empty profiles. The workspace check follows an invitation, a rejection, a replacement link, a restart during setup, a live form edit, two isolated assistants and a vote on the same pair of screens. Fixtures use loopback HTTP services. Set `ATLAS_SHOTS` to a private output directory to collect screenshots.
+Run `ATLAS_TESTING=1 python -B checks/suite.py retention library-memory` to check preview lifetime and the size of the library index. The test switches views 18 times across six widths, checks that the live input survives and verifies that hidden views release preview documents. These checks cover resource lifetime in a bounded scenario. They do not measure total native memory.
+
+To reproduce the first-run and collaboration path, run `ATLAS_TESTING=1 python -B checks/suite.py setup lesson workspace tasks journey model-picker` with the helper paths configured above. The setup and tutorial checks start with empty profiles. The workspace check follows an invitation, a rejection, a replacement link, a restart during setup, a live form edit, two isolated assistants and a vote on the same pair of screens. Fixtures use loopback HTTP services. Set `ATLAS_SHOTS` to a private output directory to collect screenshots.
 
 ### Refresh the portable viewer
 

@@ -14,13 +14,17 @@ import sandbox_changes
 import team_settings
 import transport
 import variants
+from library_preview import preview_package
 from team_changes import action_anchor, after_package, path_for, snapshot
-from team_store import (PREFIX, board_id, by_event, digest, feed, local, may_edit, now,
+from team_store import (PREFIX, board_id, by_event, digest, feed, get_version, local, may_edit, now,
                         packed, require, room, save_local, text, uid)
 
 FINAL={'completed','declined','failed','cancelled','expired','interrupted'}
 STEPS={'queued','permission','running','waiting','review','reserved','ready'}|FINAL
 MODES={'single':1,'both':2,'consensus':2}
+DASHBOARD_HISTORY=100
+BOARD_HISTORY=200
+DECISION_BATCH=300
 
 
 def job_id(request,model,phase):
@@ -40,9 +44,13 @@ def get_job(db,board,identifier):
 JOB_FIELDS=('id','request','board','actor','executor','model','label','state','step',
             'task','phase','updated','screen','title')
 # A completed review can also be a disagreement. Only the verified event means consensus.
-JOB_LIST=f"""SELECT {','.join(JOB_FIELDS)}, EXISTS(
+JOB_LIST=f"""SELECT {','.join('j.'+k for k in JOB_FIELDS)},
+    json_extract(CAST(a.body AS TEXT),'$.thread','$.anchor.title') AS origin, EXISTS(
     SELECT 1 FROM team_feed f WHERE f.board=j.board AND f.kind='consensus'
-    AND json_extract(CAST(f.body AS TEXT),'$.request')=j.request) AS consensus FROM team_jobs j """
+    AND json_extract(CAST(f.body AS TEXT),'$.request')=j.request) AS consensus
+    FROM wanted w JOIN team_jobs j ON j.board=w.board AND j.request=w.request
+    LEFT JOIN team_feed a ON a.board=w.board AND a.id=w.request AND a.kind='ask'
+    ORDER BY j.updated DESC,j.rowid"""
 
 
 def decision_state(frames,ballots):
@@ -120,7 +128,7 @@ def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None):
 
 
 class Jobs:
-    ACTIONS={'task_decisions','ask','preview','clarify','opinions','approve','decline','cancel','retry','result','tool_issue','tool_revoke'}
+    ACTIONS={'task_detail','task_decisions','ask','preview','clarify','opinions','approve','decline','cancel','retry','result','tool_issue','tool_revoke'}
     def __init__(self,team):
         self.team=team
         self.store=team.store
@@ -180,35 +188,56 @@ class Jobs:
         require(all(m in options for m in models),'Приглашённый помощник недоступен.')
         return [options[mid] for mid in models]
 
-    def list(self,db,board):
-        rows=db.execute(JOB_LIST+'WHERE board=? ORDER BY updated DESC, j.rowid LIMIT 200',(board,))
-        return [dict(display(row),consensus=bool(row['consensus'])) for row in rows]
+    def list(self,db,board=None):
+        scope='j.board=:board' if board is not None else """NOT EXISTS(
+            SELECT 1 FROM records r WHERE r.k=j.board AND r.space='library-meta' AND
+            (json_extract(CAST(r.body AS TEXT),'$.purged')=1 OR json_extract(CAST(r.body AS TEXT),'$.trashed')=1))
+            AND NOT EXISTS(SELECT 1 FROM team_rooms r WHERE r.board=j.board AND r.state IN ('revoked','denied'))"""
+        # Bound history before expanding each selected question to all its participants and phases.
+        wanted=f"""WITH final AS (SELECT value FROM json_each(:final)), wanted AS (
+            SELECT j.board,j.request FROM team_jobs j WHERE {scope} AND j.state NOT IN final
+            UNION
+            SELECT * FROM (SELECT j.board,j.request FROM team_jobs j WHERE {scope} AND j.state IN final
+                           ORDER BY j.updated DESC,j.rowid LIMIT :history)) """
+        rows=db.execute(wanted+JOB_LIST,dict(board=board,final=json.dumps(sorted(FINAL)),
+                                             history=BOARD_HISTORY if board is not None else DASHBOARD_HISTORY))
+        items=[]
+        for row in rows:
+            thread,title=json.loads(row['origin']) if row['origin'] else ('','')
+            if not isinstance(thread,str) or len(thread)>64:thread=''
+            items.append(dict(display(row),consensus=bool(row['consensus']),thread=thread,
+                              screen_title=title or ''))
+        return items
 
-    def dashboard(self,db):
-        rows=db.execute(JOB_LIST+"""WHERE NOT EXISTS(
-          SELECT 1 FROM records r WHERE r.k=board AND r.space='library-meta' AND
-          (json_extract(r.body,'$.purged')=1 OR json_extract(r.body,'$.trashed')=1))
-          ORDER BY updated DESC, j.rowid LIMIT 100""")
-        items=[dict(display(row),consensus=bool(row['consensus'])) for row in rows]
-        return items,[i for i in items if i['state']=='permission' and i['executor']==self.store.actor(db,i['board'])]
+    def dashboard(self,db,actor=None):
+        items=self.list(db)
+        for item in items:
+            board=item['board']
+            item['remote']=item['executor']!=(actor(board) if actor else self.store.actor(db,board))
+        return items,[i for i in items if i['state']=='permission' and not i['remote']]
 
-    def _frames(self,db,board,request):
+    def _frames(self,db,board,requests):
         # Ask events are immutable. Cache identifiers and versions only, never prompts or HTML.
-        key=(board,request)
         with self.lock:
-            if key in self.request_frames:return self.request_frames[key]
-        row=db.execute("""SELECT f.body FROM team_feed f
-            WHERE f.board=? AND f.id=? AND f.kind='ask'
-              AND EXISTS(SELECT 1 FROM team_jobs WHERE board=f.board AND request=f.id)""",key).fetchone()
-        if not row:return []
-        event=json.loads(row[0])
-        anchor=event.get('anchor') or {}
-        ids=anchor.get('ids') or [anchor.get('id')]
-        frames=[(s['id'],s['version']) for s in event.get('context',{}).get('screens',[])
-                if s.get('id') in ids and s.get('version')]
+            frames={rid:self.request_frames[board,rid] for rid in requests if (board,rid) in self.request_frames}
+        missing=requests-frames.keys()
+        if not missing:return frames
+        rows=db.execute("""SELECT f.id,json_extract(CAST(f.body AS TEXT),'$.anchor.ids','$.anchor.id'),
+                (SELECT json_group_array(json_extract(s.value,'$.id','$.version'))
+                   FROM json_each(CAST(f.body AS TEXT),'$.context.screens') s WHERE s.type='object')
+            FROM team_feed f WHERE f.board=? AND f.kind='ask' AND f.id IN (SELECT value FROM json_each(?))
+              AND EXISTS(SELECT 1 FROM team_jobs WHERE board=f.board AND request=f.id)""",
+            (board,json.dumps(list(missing))))
+        for rid,selection,screens in rows:
+            ids,first=json.loads(selection)
+            frames[rid]=[(sid,version) for sid,version in json.loads(screens) if sid in (ids or [first]) and version]
         with self.lock:
-            if len(self.request_frames)>=300:self.request_frames.pop(next(iter(self.request_frames)))
-            self.request_frames[key]=frames
+            for rid in missing:
+                if rid not in frames:
+                    frames[rid]=[]
+                    continue
+                self.request_frames[board,rid]=frames[rid]
+                if len(self.request_frames)>DECISION_BATCH:self.request_frames.pop(next(iter(self.request_frames)))
         return frames
 
     def _board_decisions(self,db,board,requests):
@@ -220,7 +249,7 @@ class Jobs:
                 if saved and (isinstance(saved,str) or saved.get('people')):
                     marked.add(key[len(prefix)+1:])
         if not marked:return {rid:'open' for rid in requests}
-        frames={rid:self._frames(db,board,rid) for rid in requests}
+        frames=self._frames(db,board,requests)
         ids=list({sid for group in frames.values() for sid,_ in group if sid in marked})
         ballots={}
         for i in range(0,len(ids),32):
@@ -228,8 +257,7 @@ class Jobs:
         return {rid:decision_state(group,ballots) for rid,group in frames.items()}
 
     def decisions(self,db,requests):
-        # A board can contribute up to 200 rows in addition to the 100 global dashboard rows.
-        require(isinstance(requests,list) and len(requests)<=300,'Неверный запрос.')
+        require(isinstance(requests,list) and len(requests)<=DECISION_BATCH,'Неверный запрос.')
         boards={}
         for item in requests:
             require(isinstance(item,dict),'Неверный запрос.')
@@ -251,7 +279,7 @@ class Jobs:
         task=args.get('task','reply')
         require(task in ('reply','variant','code'),'Неверный тип задания.')
         require(task=='reply' or mode!='consensus','Согласование доступно для вопроса.')
-        anchor=action_anchor(db,self.team.root,board,args.get('anchor'))
+        anchor={} if args.get('detached') is True else action_anchor(db,self.team.root,board,args.get('anchor'))
         if task!='reply':require(anchor and len(anchor['ids'])==1,'Выберите один экран.')
         if task=='code':
             require(local(db,'approved:'+board+':'+anchor['id'])==anchor['version'],
@@ -348,7 +376,42 @@ class Jobs:
                 save_local(db,key,{**config,'enabled':False})
             self.store.notify()
 
+    def detail(self,db,board,request,previews):
+        """One question and its public outcomes, independent of the number of execution phases."""
+        mark=variants.record(db,'library-meta',board) or {}
+        info=room(db,board)
+        require(not (mark.get('trashed') or mark.get('purged') or info and info['state'] in ('revoked','denied')),
+                'Проект больше недоступен.')
+        req=by_event(db,board,request)
+        anchor=req.get('anchor') or {}
+        screens=req.get('context',{}).get('screens',[])[:2]
+        package=None
+        if previews and screens and anchor.get('snapshot'):
+            try:
+                snap=get_version(db,board,anchor['snapshot'])
+                package=preview_package(snap['package'],[s['id'] for s in screens])
+                by_id=projects.screen_index(package)
+                if any(package['files'][by_id[s['id']]['file']]!=s['html'] for s in screens):package=None
+            except ValueError:
+                # A peer may not have this snapshot. Only the original request is a valid fallback.
+                package=None
+        if package or not previews:
+            screens=[{k:s[k] for k in ('id','title','version') if k in s} for s in screens]
+        rows=db.execute("""SELECT kind,json_extract(CAST(body AS TEXT),'$.text','$.model','$.approved')
+            FROM team_feed WHERE board=? AND kind IN ('answer','summary','agree')
+            AND json_extract(CAST(body AS TEXT),'$.request')=? ORDER BY seq""",(board,request))
+        outputs={'answer':[],'summary':[],'agree':[]}
+        for kind,body in rows:
+            content,model,approved=json.loads(body)
+            outputs[kind].append(dict(text=content,model=model,approved=bool(approved)))
+        return dict(question=req.get('text',''),mode=req.get('mode'),task=req.get('task'),thread=req.get('thread',''),
+                    anchor=anchor,screens=screens,package=package,answers=outputs['answer'],
+                    draft=outputs['summary'][-1] if outputs['summary'] else None,reviews=outputs['agree'])
+
     def command(self,action,args):
+        if action=='task_detail':
+            with self.store.db(False) as db:
+                return self.detail(db,board_id(args),text(args['id'],64),args.get('previews') is True)
         if action=='task_decisions':
             with self.store.db(False) as db:return self.decisions(db,args.get('requests'))
         board=board_id(args)
@@ -387,7 +450,7 @@ class Jobs:
                           AND kind IN ('answer','summary','proposal','agree') AND json_extract(CAST(body AS TEXT),'$.job')=?
                           ORDER BY seq DESC LIMIT 1""",(board,job['id'])).fetchone()
                     return dict(job=display(job),steps=steps,stamp=stamp,published=json.loads(shared[0]) if shared else None,output=json.loads(job['output']) if own and job['output'] else None,
-                                question=req.get('text',''),mode=req.get('mode'),initiator=req.get('name'),materials=req.get('context',{}),local_files=repo.get('paths',[]),
+                                question=req.get('text',''),thread=req.get('thread',''),mode=req.get('mode'),initiator=req.get('name'),materials=req.get('context',{}),local_files=repo.get('paths',[]),
                                 endpoint=model.get('url') or model.get('kind'),model_name=model.get('model'),
                                 anchor=req.get('anchor'),local_root=repo.get('root'),expires=job['expires'])
                 require(own or (action=='cancel' and job['actor']==self.store.actor(db,board)),

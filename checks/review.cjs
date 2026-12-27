@@ -47,8 +47,8 @@ function context(state,name='get_review_context',args={}){
           await card.locator('.run-inline').click();
           await clickTarget();
           await card.frameLocator('iframe').getByRole('button',{name:'Готово'}).waitFor();
-          await page.getByRole('button',{name:'Отключить MCP от холста'}).click();
-          await page.getByRole('button',{name:'Подключить холст к MCP'}).waitFor();
+          await page.getByRole('button',{name:'Снять выбор в MCP'}).click();
+          await page.getByRole('button',{name:'Выбрать для MCP'}).waitFor();
           assert.deepEqual(context(state),{selected:null,board_id:null,comments:[]});
         }
         await page.locator('#reviewButton').click();
@@ -58,11 +58,11 @@ function context(state,name='get_review_context',args={}){
         await page.getByRole('button',{name:'Сохранить комментарий'}).click();
         await page.waitForFunction(count=>document.querySelectorAll('.review-pin').length===count,live?2:1);
       }
-      await page.getByRole('button',{name:'Подключить холст к MCP',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Выбрать для MCP',exact:true}).waitFor();
       assert.equal(context(state).selected,null);
       assert.throws(()=>context(state,'get_review_context',{board_id:bound.id}));
-      await page.getByRole('button',{name:'Подключить холст к MCP',exact:true}).click();
-      await page.getByRole('button',{name:'Отключить MCP от холста',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Выбрать для MCP',exact:true}).click();
+      await page.getByRole('button',{name:'Снять выбор в MCP',exact:true}).waitFor();
       expected=context(state);
       assert.equal(expected.selected.id,bound.id);assert.equal(expected.comments.length,2);
       assert.deepEqual(expected.comments.map(n=>[n.selector,n.label]),[['#submit','Сохранить'],['#submit','Готово']]);

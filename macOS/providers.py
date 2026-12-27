@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import certifi
 
@@ -99,7 +99,7 @@ def _remaining(deadline, cancel):
     return remaining
 
 
-def _http(cfg, secret, prompt, deadline, cancel):
+def _http(cfg, secret, prompt, deadline, cancel, cursor=""):
     kind = cfg["kind"]
     parts = urlsplit(cfg["url"])
     model = cfg["model"]
@@ -123,6 +123,8 @@ def _http(cfg, secret, prompt, deadline, cancel):
         conn = http.client.HTTPConnection(host, parts.port, timeout=timeout)
     payload = None
     route = "/tags" if kind == "ollama" else "/models"
+    if cursor:
+        route += "?after_id=" + quote(cursor, safe="")
     if prompt is not None:
         body = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
         if kind == "anthropic":
@@ -320,6 +322,33 @@ def _process(args, env, work, payload, deadline, cancel):
     return data.decode("utf-8")
 
 
+def _codex_cache():
+    """Only copy picker-visible names. Never return account or prompt metadata."""
+    cache = Path.home() / ".codex" / "models_cache.json"
+    try:
+        meta = cache.lstat()
+        if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid() or meta.st_size > 8 * 1024 * 1024:
+            return []
+        rows = json.loads(cache.read_bytes()).get("models")
+        if not isinstance(rows, list):
+            return []
+        return list(dict.fromkeys(item["slug"] for item in rows
+                                  if isinstance(item, dict) and item.get("visibility") == "list"
+                                  and isinstance(item.get("slug"), str) and _MODEL.fullmatch(item["slug"])))[:500]
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return []
+
+
+def _cli_catalog(kind):
+    if kind == "claude":
+        return {"ok": True, "models": ["default", "sonnet", "opus", "haiku", "fable"], "source": "aliases"}
+    models = _codex_cache()
+    if models:
+        return {"ok": True, "models": models, "source": "cache"}
+    # A first run has no catalog yet. Let the installed program choose its own default.
+    return {"ok": True, "models": ["default"], "source": "default"}
+
+
 def _cli(cfg, prompt, deadline, cancel, on_step):
     kind = cfg["kind"]
     binary = _binary(cfg)
@@ -344,12 +373,13 @@ def _cli(cfg, prompt, deadline, cancel, on_step):
         _require(all(flag in help_text for flag in flags if flag.startswith("--")),
                  "Версия CLI не поддерживает обязательные параметры изоляции.")
         if prompt is None:
-            return {"ok": True, "models": [cfg["model"]] if cfg["model"] else [],
-                    "message": "CLI поддерживает параметры запуска. Доступ к модели не проверялся."}
+            return _cli_catalog(kind)
         on_step("Запускаю локальную программу")
         _remaining(deadline, cancel)
         prefix, env = _sandbox(binary, kind, work, True)
-        args = [*prefix, *command, *flags, "--model", cfg["model"]]
+        args = [*prefix, *command, *flags]
+        if cfg["model"] != "default":
+            args.extend(["--model", cfg["model"]])
         if kind == "codex":
             args.append("-")
         raw = _process(args, env, work, prompt.encode(), deadline, cancel)
@@ -375,6 +405,32 @@ def _cli(cfg, prompt, deadline, cancel, on_step):
     return _answer(text, usage)
 
 
+def _catalog(cfg, secret, response, deadline, cancel):
+    local = cfg["kind"] == "ollama"
+    names, field = ("models", "name") if local else ("data", "id")
+    found, seen = {}, set()
+    while True:
+        _require(isinstance(response.get(names), list), _BAD_REPLY)
+        for row in response[names]:
+            if not isinstance(row, dict):
+                continue
+            value = row.get(field)
+            if not isinstance(value, str) or not _MODEL.fullmatch(value) or (secret and secret in value):
+                continue
+            if local and (value.lower().endswith((":cloud", "-cloud")) or row.get("remote_host") or row.get("remote_model")):
+                continue
+            found[value] = None
+            if len(found) == 500:
+                break
+        if cfg["kind"] != "anthropic" or not response.get("has_more") or len(found) >= 500:
+            break
+        cursor = response.get("last_id")
+        _require(isinstance(cursor, str) and _MODEL.fullmatch(cursor) and cursor not in seen and len(seen) < 20, _BAD_REPLY)
+        seen.add(cursor)
+        response = _http(cfg, secret, None, deadline, cancel, cursor)
+    return {"ok": True, "models": list(found)}
+
+
 def _invoke(config, secret, prompt, cancel, on_step):
     try:
         cfg = validate(config)
@@ -390,12 +446,7 @@ def _invoke(config, secret, prompt, cancel, on_step):
             on_step("Запрашиваю ответ модели")
             response = _http(cfg, secret, prompt, deadline, cancel)
             if prompt is None:
-                names, field = ("models", "name") if cfg["kind"] == "ollama" else ("data", "id")
-                _require(isinstance(response.get(names), list), _BAD_REPLY)
-                models = [m[field] for m in response[names] if isinstance(m, dict)
-                          and isinstance(m.get(field), str) and _MODEL.fullmatch(m[field])
-                          and (not secret or secret not in m[field])]
-                result = {"ok": True, "models": models[:500]}
+                result = _catalog(cfg, secret, response, deadline, cancel)
             else:
                 result = _parse(cfg["kind"], response, secret)
         _remaining(deadline, cancel)

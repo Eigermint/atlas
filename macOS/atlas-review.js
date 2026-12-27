@@ -35,9 +35,12 @@
       button.hidden=true;byId('bridgeMenu').hidden=true;return;
     }
     const bound=selected===currentCatalogKey() && !!selected;
-    byId('bridgeText').textContent=bound?'Отключить MCP от холста':'Подключить холст к MCP';
-    const link=byId('bridgeMenu');link.hidden=false;link.textContent=bound?'MCP подключён · Отключить':'Подключить холст к MCP';link.onclick=()=>button.click();
-    button.title=bound?'Снять выбор холста. Комментарии сохранятся.':'Открыть доступ к экранам и комментариям для локального клиента MCP';
+    const caption=bound?'Снять выбор в MCP':'Выбрать для MCP';
+    byId('bridgeText').textContent=caption;
+    const link=byId('bridgeMenu');link.hidden=false;link.textContent=caption;link.onclick=()=>button.click();
+    button.title=link.title=bound?'Снять выбор для проверки. Комментарии и доступ к библиотеке сохранятся.':
+      'Выбрать этот холст, экран и комментарии для проверки в локальном клиенте MCP.';
+    button.setAttribute('aria-pressed',String(bound));
   }
   function apply(result) {
     if(result.board_id!==currentCatalogKey())return;
@@ -151,7 +154,7 @@
     button.disabled=true;
     try{
       apply(await api(current.id,{...current,action:disconnect?'unbind':'bind'}));
-      tell(disconnect?'Доступ MCP отключён. Комментарии сохранены.':'Холст подключён к MCP');
+      tell(disconnect?'Выбор снят. Комментарии и доступ к библиотеке сохранены.':'Этот холст выбран для проверки через MCP.');
     }finally{button.disabled=false;}
   });
   document.addEventListener('keydown',e=>{if(picking && e.key==='Escape'){mode(false);trigger.focus();}});

@@ -12,8 +12,12 @@ The dashboard shows your projects, recent screens and a summary of incoming acti
 
 - **Command-K** focuses search. Search for a project, screen, flow, section, control label, recent discussion or assistant task. Try a frame number like `#04`, a control ID like `#submit`, or the beginning of a task ID. Use the arrow keys to select a result and press Enter to open it. Type `/` to see commands for creating, importing, joining and opening settings. A matching frame takes you to its position on the canvas.
 - **Projects** and **Artifacts** provide list and grid views. A canvas holds a collection of screens. A standalone artifact opens as an individual HTML document and can also become a screen in a canvas.
-- **Inbox** collects requests and unread project activity. **Tasks** shows work in progress and recent results. Open a row to return to the project.
-- **Trash** supports restore, permanent deletion and emptying the trash. Emptying applies to the whole confirmed selection, even with a search active. Items added or restored after the confirmation opens are spared. Deleting a disk-backed item from the library leaves its original source file on disk.
+- **Inbox** separates new messages, permission requests and other activity. Two requests for the same question can appear together. Each assistant still has its own approval.
+- **Discussions** opens the list of conversations. Filter by project or open a message to reply. Personal notes stay on your Mac. A shared copy shows the teammate's name when available.
+- **Tasks** shows one row per question. Its badge counts unfinished questions across the library. Select **All** for recent history, **In progress** for open work or **Needs approval** for requests that need you. A row can show two assistants and their separate progress. Select a row to inspect it. Use **Open on canvas** to visit the linked screen, then **Back to task** to return.
+- **Trash** supports restore, permanent deletion and emptying the trash. Emptying applies to the whole confirmed selection, even with a search active. Items added or restored after the confirmation opens are spared. Permanently deleting a built-in example clears the local draft and layout for that copy. The original HTML file and separate projects stay intact.
+
+Search **Settings** by topic, such as “model”, “server” or “motion”. The sidebar groups settings for this Mac, assistants, connections and the selected project. Appearance options apply immediately. Check the named project and summary before you confirm permission changes.
 
 Use **Settings → Appearance and controls** to choose English, Russian or system language. Pick light, dark or automatic appearance independently. Atlas changes the hub artwork, controls, icon and running Dock icon. Imported designs keep their original styles and content. User labels, comments and typed text stay in their original language.
 
@@ -27,7 +31,9 @@ Use **Settings → Appearance and controls** to choose English, Russian or syste
 
 Use these keys outside text fields, dialogs and the player. Command-K opens discussion search inside a project. Switch views in the same window to preserve running frames, the selection and the chat draft. Returning to the library leaves the live page. Save work that exists only in a running prototype before leaving it.
 
-In **Discussions**, use A, B or **Both** to focus the preview. Pick a different screen from its title or use **Add to comparison**. These preview frames are inert. Open **Canvas** or the comparison to interact with the live HTML.
+Inside a project the three buttons switch views within that project. **All projects** in the project queue opens the library queue. Use the workspace menu in the upper left to reach other sections. The back control returns to the previous view. Command-1 opens Projects.
+
+In **Discussions**, open **Versions** if the previews are folded. Use A, B or **Both** to focus the preview. **Attach A** and **Attach B** change the screen sent with your draft. Voting is separate. Pick a different screen from its title or use **Add to comparison**. These preview frames are inert. Open **Canvas** or the comparison to interact with the live HTML.
 
 ## Navigate without losing a working prototype
 
@@ -105,7 +111,7 @@ Include styles, images, fonts and classic scripts in the folder, or embed resour
 
 In a shared project, use the [project decision rules](collaboration.md#choose-a-version-and-hand-it-off) before changing the primary variant or requesting code. In a personal project, use [MCP review comments](local-bridge.md#review-a-specific-canvas) to send a proposal through a trusted local client.
 
-**Remove from canvas** asks for confirmation if the frame is running. Undo immediately or restore it in the removed screens list. The connected folder retains the source file.
+**Remove from canvas** asks for confirmation if the frame is running. Use **Undo** immediately or open **Board → Removed screens** to restore a variant later. A connected folder retains its source file. Selecting or clearing the canvas for MCP review leaves the variant and its removal history intact.
 
 A notebook autosaves its text per canvas and screen. Wait for **Saved** before closing a tab. When two windows make overlapping changes, compare the two texts before choosing which one to keep. Arbitrary live HTML may store inputs only in that session.
 

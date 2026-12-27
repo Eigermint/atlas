@@ -82,7 +82,7 @@ Existing board changes create backup versions. If a revision or hash is stale, r
 
 ## Review a specific canvas
 
-Choose **Connect canvas to MCP** in a personal project. Open **Comments**, choose **Add comment**, click an element and describe the problem. The pin takes you back to the comment. The review selection persists until you disconnect it or choose another canvas.
+Choose **Select for MCP** in a personal project to point the review tools at this canvas and its selected screen. The client can already use its separate library tools. Select **Clear MCP selection** to clear the review target. Open **Comments**, choose **Add comment**, click an element and describe the problem. The pin takes you back to the comment. The review selection persists until you clear it or choose another canvas. Clearing the selection leaves comments, screen variants and existing library access unchanged.
 
 `get_review_context` retrieves the selected board and its comments from the local database, even if Atlas is closed. Check the board and screen IDs, file, selector, point, label, revision and source SHA-256. **Show element** locates the control or reports that it no longer exists.
 

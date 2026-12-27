@@ -403,7 +403,7 @@ final class AtlasWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate
     }
     @objc func home(){
         guard let origin else {return}
-        web.evaluateJavaScript("document.body.classList.contains('library') || Boolean(document.getElementById('libraryHome') && (document.getElementById('libraryHome').click(), true))"){ [weak self] value, _ in
+        web.evaluateJavaScript("Boolean(window.atlasScope && (window.atlasScope.section('home'), true)) || Boolean(document.getElementById('libraryHome') && (document.getElementById('libraryHome').click(), true))"){ [weak self] value, _ in
             if value as? Bool != true {self?.web.load(URLRequest(url:origin.appendingPathComponent("library.html")))}
         }
     }

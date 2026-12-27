@@ -43,7 +43,8 @@ window.atlasCollab=(()=>{
   };
   function preferences(tab,item={},thread='') {
     const c=context(item);
-    return window.atlasPreferences.open(tab,c.board,{path:c.path,thread});
+    const threadTitle=thread&&roomState?.board===c.board?roomState.feed.find(e=>e.id===thread)?.text:'';
+    return window.atlasPreferences.open(tab,c.board,{path:c.path,thread,threadTitle});
   }
   async function project(row) {
     const {board,path}=context(row);
@@ -86,10 +87,9 @@ window.atlasCollab=(()=>{
   async function open(action,item={}) {
     if(action==='event'){
       if(item.action==='devices')return open('devices',{id:item.board});
-      const args=new URLSearchParams({mode:item.action==='job'?'jobs':'chat'});
-      if(item.grouped)args.set('request',item.request);
-      else args.set('event',item.id);
-      return goToScene(linkPath(item.board)+'#'+args);
+      if(!item.board)throw Error('Выберите проект.');
+      if(item.action==='job'&&item.grouped)return openRequest(item.board,item.request);
+      return navigate(item.board,item.action==='job'?'jobs':'chat',item.id,null,item.thread||(item.kind==='message'?item.id:''));
     }
     const ctx=context(item);
     if(['share','join','devices','status'].includes(action)){
@@ -110,6 +110,8 @@ window.atlasCollab=(()=>{
     const p=box.profile;
     const time=new Date(),clock=String(time.getHours()).padStart(2,'0')+':'+String(time.getMinutes()).padStart(2,'0');
     const a=p.quiet_start,b=p.quiet_end,quiet=a&&b&&(a<b?clock>=a&&clock<b:clock>=a||clock<b);
+    const watching=new Set(box.inbox.map(item=>item.id));
+    for(const id of mentioned)if(!watching.has(id))mentioned.delete(id);
     for(const item of box.inbox) {
       if(!item.id||!item.board.startsWith('shared-')||mentioned.has(item.id))continue;
       mentioned.add(item.id);
@@ -241,7 +243,7 @@ window.atlasCollab=(()=>{
     if(current()!==board)return;
     roomState=result;
     const info=result.room;
-    const count=result.jobs.filter(j=>!j.finished).length;
+    const count=window.atlasScope.count(result.jobs);
     setText(tabs.get('jobs'),tabNames.jobs+(count?'  '+count:''));
     const label=byId('teamServer');
     if(info){
@@ -260,8 +262,7 @@ window.atlasCollab=(()=>{
       for(const id of ['add','addPage','removeScreen','reflow'])if(byId(id))byId(id).disabled=viewer;
       byId('bridgeAction').hidden=true;
     }
-    const last=result.feed.at(-1);
-    unread.hidden=!last||last.actor===result.actor||!panel.hidden;
+    unread.hidden=!panel.hidden||!overview?.inbox.some(e=>e.board===board&&e.unread);
     chat?.update(result);
     workspace?.update(result,overview);
   }
@@ -324,7 +325,7 @@ window.atlasCollab=(()=>{
     const initial=hash.get('panel')||sessionStorage.getItem(localKeyName);
     if(tabs.has(initial))toggle(true,initial);
     workspace=window.createAtlasWorkspace(controls);
-    workspace.mode(hash.get('mode')||'canvas');
+    workspace.mode(workspace.initial?.mode||hash.get('mode')||'canvas',workspace.initial);
     if(hash.has('history'))showVersions().then(()=>{
       const id=hash.get('history');
       if(!id||id==='1')return;
@@ -340,7 +341,9 @@ window.atlasCollab=(()=>{
       call('presence',{board:current(),point:{x:(e.clientX-bounds.left-camera.x)/camera.k,
             y:(e.clientY-bounds.top-camera.y)/camera.k,page:window.atlasCanvas.selection().page}}).catch(report);
     });
-    updateBoard().then(()=>{
+    updateBoard().then(async()=>{
+      if(workspace.initial)return workspace.restore(workspace.initial);
+      if(hash.has('thread')&&workspace.mode()==='chat')chat.thread(hash.get('thread'),false);
       if(hash.has('request')&&workspace.mode()==='jobs')workspace.focusRequest(hash.get('request'));
       else return workspace.locate(hash.get('event'));
     }).catch(report);
@@ -355,7 +358,7 @@ window.atlasCollab=(()=>{
       const id=parts.get('board')||hash.get('project');
       history.replaceState(null,'',location.pathname+location.search);
       const part=parts.get('frame');
-      if(/^shared-[0-9a-f]{32}$/.test(id)&&overview?.projects.some(v=>v.board===id)) {
+      if(/^shared-[0-9a-f]{32}$/.test(id)&&overview?.projects.some(v=>v.board===id&&window.atlasScope.available(v))) {
         const params=new URLSearchParams(part?{frame:part}:{panel:'chat'});
         if(part&&parts.has('element'))params.set('element',parts.get('element'));
         goToScene(linkPath(id)+'#'+params).catch(report);
@@ -376,8 +379,8 @@ window.atlasCollab=(()=>{
         }
         if(result.rev!==rev){
           rev=result.rev;
-          if(onHub||document.hidden||workspace?.mode()!=='canvas')await dashboard(false);
-          if(!onHub)await updateBoard();
+          await dashboard(false);
+          if(!onHub&&!document.hidden)await updateBoard();
         }
         notified=false;
       }catch(error){
@@ -387,18 +390,40 @@ window.atlasCollab=(()=>{
     }
     watching=false;
   }
-  async function navigate(board,mode,event='',anchor=null){
+  function assertAccess(board){
+    const p=overview?.projects.find(p=>p.board===board);
+    if(!board||(p&&!window.atlasScope.available(p))||
+       (board.startsWith('shared-')&&!p&&board!==current())||
+       (board===current()&&roomState?.room&&!window.atlasScope.available(roomState.room))){
+      throw Error('Проект больше недоступен.');
+    }
+  }
+  function openRequest(board,id){
+    assertAccess(board);
+    if(board===current()){
+      workspace.mode('jobs');
+      return workspace.focusRequest(id);
+    }
+    const hash=new URLSearchParams({mode:'jobs',request:id});
+    if(!onHub)saveView(true);
+    return goToScene(linkPath(board)+'#'+hash,Promise.all([saveQueue,writeQueue]));
+  }
+  async function navigate(board,mode,event='',anchor=null,thread=''){
+    assertAccess(board);
     if(board===current()){
       workspace.mode(mode);
+      if(mode==='chat'&&thread)chat.thread(thread,false);
+      if(mode==='canvas'&&anchor?.id&&!window.atlasCanvas.focus(anchor.id,anchor.selector))tell('Элемент не найден в этой версии экрана.');
       return workspace.locate(event);
     }
     const hash=new URLSearchParams({mode});
     if(event)hash.set('event',event);
+    if(thread)hash.set('thread',thread);
     if(anchor?.id){
       hash.set('frame',anchor.id);
       if(anchor.selector)hash.set('element',anchor.selector);
     }
-    saveView(true);
+    if(!onHub)saveView(true);
     await goToScene(linkPath(board)+'#'+hash,Promise.all([saveQueue,writeQueue]));
   }
   async function reveal(id){
@@ -406,9 +431,12 @@ window.atlasCollab=(()=>{
     await updateBoard();
     return chat.locate(id);
   }
-  const controls={call,open,preferences,current,button,dialog,raw,selectTab,copy,updateBoard,dashboard,navigate,
+  const controls={call,open,preferences,current,button,dialog,raw,selectTab,copy,updateBoard,dashboard,navigate,openRequest,
     focusRequest:id=>workspace.focusRequest(id),pair:id=>workspace?.pair(id),icon:name=>workspace.icon(name),mode:key=>workspace?.mode(key),ask:event=>chat.ask(event),job:id=>chat.job(id),decision:a=>chat.decision(a),
-    thread:id=>chat.thread(id),showEvent:reveal,locate:id=>chat.locate(id),
+    thread:(id,focus)=>chat.thread(id,focus),showEvent:reveal,locate:id=>chat.locate(id),
+    askSelection:()=>chat.askSelection(),attachScreen:id=>chat.attachScreen(id),
+    chatPosition:()=>chat.position(),restoreChat:(id,saved)=>chat.restore(id,saved),
+    beforeThread:id=>workspace?.changeThread(id),
     drawer:()=>panel.hidden?'':openTab,
     showPanel:key=>{
       panel.hidden=!key;
@@ -444,5 +472,6 @@ window.atlasCollab=(()=>{
     else chat.decision({id}).catch(report);
     return true;
   }
-  return {open,dashboard,frameLink,mount,chooseVariant,reveal};
+  const createQueue=(container,create)=>window.createAtlasTasks(container,{...controls,icon:window.atlasScope.icon,create});
+  return {open,dashboard,frameLink,mount,chooseVariant,reveal,createQueue,overview:()=>overview};
 })();

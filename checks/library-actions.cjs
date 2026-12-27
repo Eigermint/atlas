@@ -30,7 +30,34 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
    assert.equal(await p.getByRole('link',{name:'Открыть Инструменты QA'}).count(),0);
    await recover('Инструменты QA');
    await p.getByRole('link',{name:'Открыть Инструменты QA'}).click();await p.waitForFunction(()=>document.querySelector('#projectname')?.textContent==='Инструменты QA');
-   await p.locator('#libraryHome').click();await p.locator('#libnew').click();
+   await p.locator('.card[data-id="note"] .variant').click();await p.locator('.card[data-id="note-v2"]').waitFor();
+   if(!remote)await p.evaluate(async()=>{
+     await saveQueue;
+     const key='atlas-v1:'+new URL('exports/copy.html',libraryURL).pathname+':'+data.key+':draft';
+     const db=await database();
+     await new Promise((ok,fail)=>{
+       const tx=db.transaction('boards','readwrite');tx.objectStore('boards').put(data,key);
+       tx.oncomplete=ok;tx.onabort=()=>fail(tx.error);
+     });
+     const id='board:'+data.key;
+     await catalogMeta(id,{trashed:true});
+     await purgeCatalogEntry(id,(await catalogMeta(id)).ticket);
+     const saved=await new Promise((ok,fail)=>{
+       const request=db.transaction('boards').objectStore('boards').get(key);
+       request.onsuccess=()=>ok(request.result);request.onerror=()=>fail(request.error);
+     });
+     if(saved?.screens.length!==4)throw Error('An unrelated disk file lost its draft.');
+   });
+   // A separately stored board may share the example's original package key.
+   const copy=await p.evaluate(async remote=>{
+     await saveQueue;
+     const id=(remote?'board:':'copy:')+data.key;
+     await storeBoardCopy({...data,name:'Отдельная копия'},id);
+     return id;
+   },remote);
+   await p.locator('#libraryHome').click();
+   await p.getByRole('link',{name:'Открыть Отдельная копия',exact:true}).waitFor();
+   await p.locator('#libnew').click();
    await p.locator('#libdialog input').fill('Старое');await p.locator('#libdialog .primary').click();await p.waitForSelector('#empty');
    await p.locator('#files').setInputFiles({name:'one.html',mimeType:'text/html',buffer:Buffer.from('<title>Сохранённый экран</title><p>Текст</p>')});
    await p.waitForSelector('.card');await p.locator('#libraryHome').click();
@@ -63,9 +90,15 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
      const url=await p.getByRole('link',{name:'Открыть '+title,exact:true}).getAttribute('href');
      const id=new URL(url,home).searchParams.get('item');
      await trash(title);await trashTab.click();confirm=await openPurge(title);
+     if(title==='Инструменты QA')assert.ok((await confirm.innerText()).includes('HTML-файл останется'));
      await confirm.getByRole('button',{name:'Удалить навсегда',exact:true}).click();
      await p.getByRole('button',{name:'Восстановить «'+title+'»'}).waitFor({state:'detached'});
      await p.locator('#toast').filter({hasText:'«'+title+'» удалён из библиотеки.'}).waitFor();
+     if(title==='Инструменты QA'){
+       await peer.goto(new URL(url,home).href);await peer.locator('.card[data-id="note"]').waitFor();
+       assert.equal(await peer.locator('.card[data-id="note-v2"]').count(),0);
+       assert.equal(await p.evaluate(async copy=>(await entryIO('get',copy)).package.screens.length,copy),4);
+     }
      if(id)assert.equal(await p.evaluate(async id=>!!(await entryIO('get',id)),id),false);
      await p.reload();await p.getByText('Корзина пуста.',{exact:true}).waitFor();
      assert.equal(await trashTab.getAttribute('aria-pressed'),'true');

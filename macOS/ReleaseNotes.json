@@ -1,18 +1,22 @@
 {
-  "version": "0.2.0",
-  "build": 4,
+  "version": "0.3.0",
+  "build": 5,
   "en": [
-    "Review HTML prototypes in one workspace. Switch between Discussions, Canvas and Tasks without losing your draft or the form you are testing.",
-    "Start locally or join a teammate. Try the five-step Pulse tutorial with no account, network or model calls.",
-    "Pin a question to a screen. Ask two assistants for different views or one answer they both approve. Human votes stay separate from the AI review.",
-    "Find projects, recent screens and requests on the new dashboard. Choose English or Russian, and a light, dark or system theme.",
-    "Check for signed GitHub releases and read the changes before installing. The update button stays available until the new version is installed."
+    "Open Discussions or Tasks from the sidebar to see all projects. Choose a conversation or question, visit its canvas and return to the same place.",
+    "Tell personal and shared copies apart before inviting someone or changing access. Search Settings and review permissions before saving.",
+    "Detach a screen from a draft to leave its HTML out of the request. Viewing a version, attaching it and voting now have separate controls.",
+    "Track questions, individual assistant approvals and new messages separately. Older requests that still need your approval stay in the queue.",
+    "Atlas loads project covers as they come into view and releases unused previews. Live prototypes keep their input when you switch project views.",
+    "Choose a model from a list during setup or in Settings. Refresh it without sending a question.",
+    "Remove and restore variants of a built-in example even after deleting an older copy. Select for MCP now names the review target and leaves library access unchanged."
   ],
   "ru": [
-    "Переключайтесь между диалогами, холстом и задачами. Черновик переписки, положение холста и ввод в макете сохраняются.",
-    "Начните на своём Mac или присоединитесь к коллеге. В учебном проекте «Пульс» можно пройти путь до решения без сети, аккаунта и вызовов ИИ.",
-    "Оставьте метку на экране. Получите два мнения или общий ответ после согласия обеих моделей. Решение команды учитывается отдельно.",
-    "На рабочем столе собраны проекты, недавние экраны, входящие и задачи. Доступны русский и английский языки, светлая, тёмная и системная темы.",
-    "Перед установкой можно прочитать, что изменилось. Атлас проверяет подпись выпуска с GitHub и сохраняет кнопку обновления до установки."
+    "Слева в «Диалогах» и «Задачах» теперь видны все проекты. Откройте вопрос, перейдите на холст и вернитесь к тому же месту.",
+    "Личные и общие копии различимы до приглашения и изменения прав. В настройках есть поиск и пояснение, какой доступ получит помощник.",
+    "После отвязки экрана его HTML больше не подставляется в запрос из черновика. Просмотр версии, вложение и голос разделены.",
+    "Вопросы, разрешения на запуск помощников и новые сообщения считаются отдельно. Старые запросы, которые ещё ждут разрешения, остаются в очереди.",
+    "Обложки проектов загружаются по мере появления на экране. Атлас освобождает ненужные превью и сохраняет ввод в живом макете при переключении разделов проекта.",
+    "Выбирайте модель из списка при первом запуске и в настройках. Обновить список можно без отправки вопроса.",
+    "Варианты во встроенном примере можно удалить и восстановить, даже если раньше вы удалили старую копию. «Выбрать для MCP» указывает помощнику текущий холст и не меняет доступ к библиотеке."
   ]
 }

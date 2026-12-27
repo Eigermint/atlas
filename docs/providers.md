@@ -7,16 +7,27 @@ Each Mac has its own connections. Choose a trusted program or API address, selec
 | [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) and compatible APIs | `https://api.openai.com/v1` or a custom base URL, model ID, API key | Lists models with `GET /models` |
 | [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create) | `https://api.anthropic.com/v1`, model ID, API key | Requests the [model list](https://platform.claude.com/docs/en/api/models/list) |
 | [Ollama](https://docs.ollama.com/api/chat) | `http://127.0.0.1:11434` and an installed local model | Lists [installed models](https://docs.ollama.com/api/tags) |
-| [Codex CLI](https://developers.openai.com/codex/cli/reference) | Official native `codex` binary and a model ID | Checks the executable and required flags |
-| [Claude Code](https://code.claude.com/docs/en/cli-reference) | Official native `claude` binary and a model ID | Checks the executable and required flags |
+| [Codex CLI](https://developers.openai.com/codex/cli/reference) | Official native `codex` binary | Checks required flags and reads the local model catalog |
+| [Claude Code](https://code.claude.com/docs/en/cli-reference) | Official native `claude` binary | Checks required flags and offers model aliases |
 
 Enter a base URL without the final request path. An OpenAI-compatible service on the same Mac might use `http://127.0.0.1:8080/v1`. Its API key is optional. Only `127.0.0.1`, `localhost`, and `[::1]` allow HTTP. Remote services require HTTPS with a trusted certificate. Atlas rejects redirects. Ollama connections require a loopback address and reject model IDs ending in `:cloud` or `-cloud`.
 
 [First-run setup](first-run.md) can help select a connection type. The tutorial uses prepared replies and does not require credentials.
 
+## Choose a model
+
+Open **My assistants → Add assistant** or use the connection step during first run. Choose a provider and give the assistant a name. The **Model** list refreshes when you change connections.
+
+- For an API, check the address before entering a key. Atlas requests the model catalog from that address. Changing addresses clears the key in the form. A saved key is used only for the same connection. For providers without a listing endpoint, manual entry is available when discovery fails.
+- Ollama shows installed local models. Select **Refresh list** after installing a model.
+- Codex uses visible entries in its local model catalog. If no catalog is available, choose the program default or sign in and open Codex, then refresh.
+- Claude Code offers [program aliases](https://code.claude.com/docs/en/model-config#model-aliases). Your plan and provider determine access. The picker cannot verify that a particular subscription covers an alias.
+
+Refreshing a list sends no chat message or project contents. A listed model may be unsuitable for chat. Check its capabilities with your provider. Editing an existing connection preserves the saved selection until you explicitly change it.
+
 ## Permissions on each Mac
 
-1. Open **My assistants**, add a connection, enter the model ID and run its connection check. A successful discovery request only verifies that operation.
+1. Open **My assistants**, add a connection and select the model. A successful discovery request only verifies that operation.
 2. In **Permissions on this Mac**, select the project and assistant. Decide whether only you or another editor can initiate a request. Set permission separately for replies, creating variants, external transfers, reading source files and writing a proposal. Blocking a required action prevents the task.
 3. In **Context and limits**, decide if nearby screens or a text attachment may be added. Set the daily call limit, optional character limit and expiry. Limits count calls and submitted characters on the executing Mac. They are not currency budgets. Model connections are private until the owner allows requests from the team. Then a teammate sees the display name, model ID and allowed actions.
 4. To work with source code, open **Repository and tools** and choose the local folder and allowed relative paths. Each participant configures this independently. An invitation alone grants no repository access.
@@ -27,7 +38,7 @@ Open **Tasks → Choose projects to review**. Select the projects and assistants
 
 ## Ask a question
 
-Select one or more screens or inspect an element. Use **Ask assistant**, the `@` picker, or a configured assistant name at the start of the message. Choose what to do and how to review it. A pin on one variant initially includes that screen. Select **Include both versions** to compare the displayed pair. Changing the materials clears the previous confirmation. Inspect **Full context** before sending.
+Select one or more screens or inspect an element. The attachment above the composer shows the screens included with your draft. **Detach screen** drops the HTML from that draft even if the canvas selection remains active. You can still include messages and prior decisions. Open **Full context** to inspect the actual request. Use **Ask assistant**, the `@` picker, or a configured assistant name at the start of the message. Choose what to do and how to review it. A pin on one variant initially includes that screen. Select **Include both versions** to compare the displayed pair. Changing the materials clears the previous confirmation. Inspect **Full context** before sending.
 
 | Format | Calls for an uninterrupted question | Outcome |
 |---|---:|---|

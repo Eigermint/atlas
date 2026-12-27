@@ -134,14 +134,17 @@ class Handler(BaseHTTPRequestHandler):
             # A different free loopback port gets a new browser storage origin.
             from team_store import local
             with self.server.team.store.db(False) as db:
-                language=local(db,'profile',{}).get('language')
+                profile=local(db,'profile',{})
+                language=profile.get('language')
+                if profile.get('reduce') in ('always','never'):
+                    extra.append(f'<script data-atlas-desktop>document.documentElement.dataset.atlasReduce="{profile["reduce"]}"</script>')
             if language in ('system','ru','en'):
                 extra.append(f'<script data-atlas-desktop>window.atlasLanguage.set("{language}")</script>')
             styles=('team.css','preferences.css','connect.css','workspace.css','tasks.css')
-            scripts=('preferences.js','connect.js','team.js','tasks.js','workspace.js','chat.js')
+            scripts=('navigation.js','model-picker.js','preferences.js','connect.js','team.js','tasks.js','workspace.js','chat.js')
             if 'library' in parse_qs(urlsplit(self.path).query,keep_blank_values=True):
                 styles+=('setup.css',)
-                scripts=('setup-art.js','setup-lesson.js','setup.js','preferences.js','connect.js','team.js')
+                scripts=('setup-art.js','setup-lesson.js','setup.js',*scripts[:-2],'library-feed.js')
             for name in styles+('updates.css',)+scripts+('updates.js',):
                 if not (self.server.assets/'ui'/name).is_file():continue
                 if name.endswith('.css'):
@@ -314,6 +317,10 @@ class Handler(BaseHTTPRequestHandler):
         db=open_db(self.server)
         try:
             if method=='GET':
+                if space in ('items','drafts') and 'view' in q:
+                    from library_preview import library_view
+                    db.execute('BEGIN')
+                    return library_view(db,storage,key,q)
                 if space in ('items','library-meta') and not key:
                     return [json.loads(r['body']) for r in db.execute('SELECT body FROM records WHERE space IN (?,?)',(space, 'team-items' if space=='items' else space))]
                 if 'since' in q:
@@ -348,7 +355,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not old.get('trashed') or old.get('ticket')!=obj['ticket']:
                             raise Problem(409,'Элемент в корзине изменился. Обновите список.')
                         # Files and the built-in viewer remain on disk. Discard library-owned data.
-                        db.execute("DELETE FROM records WHERE space IN ('items','team-items') AND k=?",(key,))
+                        removed=db.execute("DELETE FROM records WHERE space IN ('items','team-items') AND k=?",(key,)).rowcount
                         reviews.forget(db,key)
                         db.execute('DELETE FROM project_versions WHERE board=?',(key,))
                         note_prefix='['+encoded(key).decode()+','
@@ -358,11 +365,18 @@ class Handler(BaseHTTPRequestHandler):
                             k=state['k']
                             if k==prefix+'draft' or k.startswith(prefix+'view:'):
                                 db.execute('DELETE FROM records WHERE space=? AND k=?',(state['space'],k))
-                        if key.startswith('board:'):
-                            for draft in db.execute("SELECT k,body FROM records WHERE space='drafts'").fetchall():
-                                if json.loads(draft['body']).get('key')==key[6:]:
-                                    db.execute("DELETE FROM records WHERE space='drafts' AND k=?",(draft['k'],))
-                                    db.execute("DELETE FROM records WHERE space='layouts' AND k=?",(draft['k'].removesuffix(':draft')+':view:'+key[6:],))
+                        if key.startswith(('board:','disk:')):
+                            drafts=db.execute("""SELECT k,json_extract(CAST(body AS TEXT),'$.key') FROM records
+                                    WHERE space='drafts' AND k LIKE 'atlas-v1:/%:draft'""").fetchall()
+                            for draft,pkg in drafts:
+                                if not isinstance(pkg,str) or not pkg:continue
+                                owner=variants.draft_owner(draft,pkg)
+                                # Older versions filed an edited example under board:<seed> without an item.
+                                alias=(not removed and key=='board:'+pkg and owner in ('disk:index.html','disk:examples/live.html')
+                                       and not variants.record(db,'library-meta',owner))
+                                if owner==key or alias:
+                                    db.execute("DELETE FROM records WHERE space='drafts' AND k=?",(draft,))
+                                    db.execute("DELETE FROM records WHERE space='layouts' AND k=?",(draft.removesuffix(':draft')+':view:'+pkg,))
                         db.execute("UPDATE records SET body=?,rev=? WHERE space='library-meta' AND k=?",(encoded({'id':key,'purged':True}),rev+1,key))
                         return {'rev':rev+1}
                     if old.get('purged'):raise Problem(410,'Элемент удалён из библиотеки.')
@@ -430,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not isinstance(value,dict) or value.get('id')!=key or value.get('kind') not in ('board','artifact') or not isinstance(value.get('title'),str):raise Problem(400,'Некорректная запись.')
                         valid_package(value.get('package'))
                     else:valid_package(value)
-                    catalog_id=key if space=='items' else 'board:'+str(value.get('key',''))
+                    catalog_id=key if space=='items' else variants.draft_owner(key,str(value.get('key','')))
                     marker=db.execute("SELECT body FROM records WHERE space='library-meta' AND k=?",(catalog_id,)).fetchone()
                     if marker and json.loads(marker['body']).get('purged'):raise Problem(410,'Элемент уже удалён.')
                 if 'shared-' in key:

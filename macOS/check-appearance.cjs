@@ -35,7 +35,7 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
    await peer.goto(origin+'/library.html');await peer.locator('.libcard').first().waitFor();await peer.waitForFunction(()=>document.querySelector('.libappearance select')?.value==='dark');
    await page.getByRole('link',{name:'Открыть Личная доска',exact:true}).click();
    await page.locator('.card iframe').first().waitFor();await waitColor(page,'dark');
-   await page.locator('summary').click();assert.equal(await control(page).inputValue(),'dark');
+   await page.locator('.menu summary').click();assert.equal(await control(page).inputValue(),'dark');
    const artifact=page.frameLocator('.card[data-id="library"] iframe');
    const artColor=()=>artifact.locator('body').evaluate(n=>getComputedStyle(n).backgroundColor);
    const initial=await artColor();
@@ -44,8 +44,8 @@ const {spawn}=require('node:child_process'),{once}=require('node:events'),{pathT
    await control(peer).selectOption('system');await waitColor(peer,'dark');
    await page.bringToFront();await page.waitForFunction(()=>document.querySelector('select[data-atlas-appearance]').value==='system',{},{timeout:9000});await waitColor(page,'light');
    await page.goto(pathToFileURL(path.join(web,'examples/live.html')).href);
-   await page.locator('summary').click();await control(page).selectOption('dark');await page.reload();await waitColor(page,'dark');
-   await page.locator('summary').click();assert.equal(await control(page).inputValue(),'dark');await control(page).selectOption('system');await waitColor(page,'light');
+   await page.locator('.menu summary').click();await control(page).selectOption('dark');await page.reload();await waitColor(page,'dark');
+   await page.locator('.menu summary').click();assert.equal(await control(page).inputValue(),'dark');await control(page).selectOption('system');await waitColor(page,'light');
    assert.deepEqual(errors,[]);console.log('PASS system changes without reload, both manual modes, library and canvas, shared preference across clients, offline reload, artifact background unchanged.');
  }finally{if(browser)await browser.close();const ended=once(server,'exit');server.stdin.end();await ended;await fs.rm(tmp,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exit(1);});

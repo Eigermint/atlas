@@ -13,6 +13,18 @@ def storage_space(space,key):
     # Older personal-library clients only know 'items' and must never mutate peer data.
     return 'team-items' if space=='items' and key.startswith('shared-') else space
 
+def draft_owner(key,package_key):
+    """Match the viewer's board identity, including a new edit of the disk seed."""
+    suffix=':'+package_key+':draft'
+    if key.startswith('atlas-v1:/') and key.endswith(suffix):
+        path=unquote(key[len('atlas-v1:/'):-len(suffix)])
+        if path in ('index.html','examples/live.html') or path.startswith(('artifacts/','exports/')):
+            return 'disk:'+path
+    if key.startswith('atlas-library-view:/index.html:') and key.endswith(':draft'):
+        return key[len('atlas-library-view:/index.html:'):-len(':draft')]
+    return 'board:'+package_key
+
+
 def record(db,space,key):
     space=storage_space(space,key)
     row=db.execute('SELECT body FROM records WHERE space=? AND k=?',(space,key)).fetchone()

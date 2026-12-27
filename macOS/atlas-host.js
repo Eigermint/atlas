@@ -3,8 +3,8 @@ window.atlasHost=(()=>{
   const revisions=new Map(), layouts=new Map(), layoutReads=new Map(), query=new URLSearchParams(location.search);
   const workspace=location.pathname==='/index.html'&&query.has('workspace');
   let stamp='',lastCommand='',reading=false;
-  async function api(path,body){
-    const options={cache:'no-store',headers:{'X-Atlas-Client':'1'}};
+  async function api(path,body,signal){
+    const options={cache:'no-store',signal,headers:{'X-Atlas-Client':'1'}};
     if(body!==undefined){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
     const res=await fetch('/api/'+path,options), result=await res.json();
     if(res.status===404 && path==='recent')return {};

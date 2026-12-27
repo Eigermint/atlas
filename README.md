@@ -31,7 +31,7 @@
 
 **Try it in a browser.** [Download the source](https://github.com/washka20/atlas/archive/refs/heads/main.zip), unzip it and open [examples/live.html](examples/live.html) in a browser. Run the stopwatch, change the quantity in the estimate, then return to the stopwatch. Both screens keep their state. The offline viewer needs no account, server or build step.
 
-**Work on a Mac.** Download [Apple silicon](https://github.com/washka20/atlas/releases/download/v0.2.0/Atlas-0.2.0-macOS-arm64.dmg) or [Intel](https://github.com/washka20/atlas/releases/download/v0.2.0/Atlas-0.2.0-macOS-x86_64.dmg) for macOS 14 and later. Drag Atlas to Applications, eject the disk image and open the installed copy. These builds are ad hoc signed and have no Apple notarization. See [installation and source builds](docs/macos.md).
+**Work on a Mac.** Download [Apple silicon](https://github.com/washka20/atlas/releases/download/v0.3.0/Atlas-0.3.0-macOS-arm64.dmg) or [Intel](https://github.com/washka20/atlas/releases/download/v0.3.0/Atlas-0.3.0-macOS-x86_64.dmg) for macOS 14 and later. Drag Atlas to Applications, eject the disk image and open the installed copy. These builds are ad hoc signed and have no Apple notarization. See [installation and source builds](docs/macos.md).
 
 **Stay up to date.** Starting with 0.2.0, Atlas checks the [latest stable release](https://github.com/washka20/atlas/releases/latest). Preview the changes, save your work and choose when to restart. The update button stays visible until you install the release. [How updates work](docs/updates.md)
 
@@ -54,14 +54,16 @@
 
 Imagine an address form that suggests a correction. One reviewer wants to keep the value the customer typed. The other wants to show both options.
 
-Switch between **Discussions** (`1`), **Canvas** (`2`) and **Tasks** (`3`) without reloading the prototype. Your draft, camera and the text entered in a live frame stay in place.
+From the sidebar, **Discussions** and **Tasks** show the whole library. Pick a question to open its conversation or follow **Open on canvas** to the referenced screen. The back button names your previous destination. The project label tells you whether a reply stays on this Mac or appears in the shared copy.
+
+Within a project, switch between **Discussions** (`1`), **Canvas** (`2`) and **Tasks** (`3`) without reloading the prototype. Your draft, camera and the text entered in a live frame stay in place.
 
 1. **Run both versions.** Create a variant, Shift-select the two frames and compare them live. Each side keeps its own inputs and navigation.
 2. **Ask about one element.** Use the pin tool on the submit button. Your teammate can click the pin to read the discussion or follow the message back to that screen.
 3. **Choose the review format.** Ask one assistant, collect two independent opinions, or request a joint answer. Both models must approve the same draft for Atlas to mark it as agreed. You can reopen their original answers.
 4. **Decide what ships.** Choose the primary variant. A separate approval controls source changes. The model prepares a local comparison and a patch for review. Your working tree stays untouched.
 
-![Two reviewers discussing a suggested address correction with a joint answer beside four live screens](docs/images/review.png)
+![Two assistants agree on how to show missing data while the reviewers compare two versions of the chart](docs/images/review.png)
 
 *The interface above is running against two isolated profiles and local test models. Responses are fixtures.*
 
@@ -82,7 +84,7 @@ Read [the latency measurements](docs/measurements.md) for all three routes on on
 
 ## Use the assistants you already have
 
-Connect a supported subscription CLI, an OpenAI-compatible endpoint, Anthropic Messages or local Ollama. Any assistant that supports a local process or stdio MCP can use the [task interface](docs/team-tools.md). Each assistant runs through its owner's Mac. The Linux service has no model credentials or shell access to either computer.
+Connect a supported subscription CLI, an OpenAI-compatible endpoint, Anthropic Messages or local Ollama. [Select a model](docs/providers.md#choose-a-model) from the list for your connection. Any assistant that supports a local process or stdio MCP can use the [task interface](docs/team-tools.md). Each assistant runs through its owner's Mac. The Linux service has no model credentials or shell access to either computer.
 
 Ordinary chat leaves models idle unless you enable automatic participation in a particular thread. Review the context before sending. A joint answer can use up to five calls. Each owner controls what may leave the device, who can ask, and how many calls can run.
 
