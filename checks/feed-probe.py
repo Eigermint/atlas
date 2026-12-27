@@ -83,7 +83,7 @@ def run(tools, root):
             (bundle/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
             subprocess.run(['codesign','--force','--sign','-','--timestamp=none',bundle],check=True)
             try:
-                subprocess.run([exe,data['version']],check=True,timeout=44,
+                subprocess.run([exe,ROOT/'macOS/ReleaseNotes.json'],check=True,timeout=44,
                     env=dict(os.environ,HOME=str(root),CFFIXED_USER_HOME=str(root),TMPDIR=str(root)))
                 if server.files:raise RuntimeError('Unconsumed feed fixtures')
             finally:

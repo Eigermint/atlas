@@ -35,7 +35,10 @@ struct FeedProbe {
         wait(1)
         let state=manager.state("en")
         let current = bundle.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String
-        let expected = CommandLine.arguments[1]
+        let manifest = URL(fileURLWithPath: CommandLine.arguments[1])
+        guard let data = try? Data(contentsOf: manifest),
+              let release = try? JSONDecoder().decode(AtlasRelease.self, from: data) else { exit(2) }
+        let expected = release.version
         let same = current == expected
         require(state["error"] as? String == "", "Check failed: "+String(describing:state["error"]))
         require(state["available"] as? Bool == !same && state["latest"] as? String == (same ? "" : expected), "Wrong release found")
@@ -44,8 +47,10 @@ struct FeedProbe {
             print("PASS signed current version stays quiet")
             return
         }
-        require((state["notes"] as? String)?.contains("prototypes") == true,"Missing English notes")
-        require((manager.state("ru")["notes"] as? String)?.contains("холст") == true,"Missing Russian notes")
+        for language in ["en", "ru"] {
+            require(manager.state(language)["notes"] as? String == release.notes(language),
+                    "Release notes differ from the manifest for " + language)
+        }
         manager.handle("disable")
         require(manager.state("en")["automatic"] as? Bool == false, "Cannot disable automatic checks")
         for i in 1...2 {
