@@ -9,6 +9,8 @@ const {client,configuredLibrary,services}=require('./clients.cjs');
 const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 const engine=process.env.ATLAS_ENGINE||'chromium';
 const button=(root,name)=>root.getByRole('button',{name,exact:true});
+// A closed dialog stays in the DOM until the browser delivers its close event.
+const question=page=>page.getByRole('dialog',{name:'Спросить ИИ'}).and(page.locator('dialog[open]'));
 
 async function until(user,board,ready){
   const limit=Date.now()+15000;
@@ -71,12 +73,13 @@ async function shortcuts(page,area,input){
   await remote.waitFor();
   await remote.click();
   await button(area,'Спросить ИИ').click();
-  const ask=page.getByRole('dialog',{name:'Спросить ИИ'});
+  const ask=question(page);
   await ask.getByRole('checkbox',{name:/Дизайнер.*peer/,checked:true}).waitFor();
   await button(ask,'Закрыть').click();
   await input.fill('Проверь @Дизайнер по метке');
   await input.press('Enter');
   await ask.getByRole('alert').waitFor();
+  assert.equal(await ask.getByLabel('Вопрос или задание').inputValue(),'Проверь @Дизайнер по метке');
   assert.deepEqual(await ask.locator('input:checked').evaluateAll(nodes=>nodes.map(n=>n.parentElement.textContent)),[]);
   assert.ok(await button(ask,'Проверить запрос').isDisabled());
   await button(ask,'Закрыть').click();
@@ -89,7 +92,7 @@ async function review(page,area,input,a,b,board,calls){
   assert.equal((await input.inputValue()).trim(),'По срокам @Узкий экран');
   await input.pressSequentially('и @Редактор, что думаете?');
   const text=await input.inputValue();
-  const ask=page.getByRole('dialog',{name:'Спросить ИИ'});
+  const ask=question(page);
   await input.press('Enter');
   await ask.getByRole('checkbox',{name:/Редактор/,checked:true}).waitFor();
   assert.equal(await ask.getByLabel('Формат').inputValue(),'both');

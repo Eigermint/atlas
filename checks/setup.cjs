@@ -95,9 +95,20 @@ async function run(){
     await panel.getByRole('alert').filter({hasText:'Разрешите пробную связь'}).waitFor();
     assert.equal(await panel.locator('[data-bool="optin"]').isChecked(),false);
     await click('defer');await heading('Добавить помощника?');
-    await language('en');await english();await language('ru');
+    let release;
+    const pending=new Promise(resolve=>{release=resolve;});
+    const saveLanguage=async route=>{
+      const data=route.request().postDataJSON();
+      if(data?.action==='profile'&&data.language==='en')await pending;
+      await route.continue();
+    };
+    await page.route('**/api/team',saveLanguage);
+    try{await language('en');await english();await language('ru');}
+    finally{release();}
     await click('helper:local');
     await page.waitForFunction(async()=> (await window.atlasHost.api('intro')).value?.helper==='local');
+    await page.unroute('**/api/team',saveLanguage);
+    assert.equal(await page.evaluate(async()=> (await window.atlasHost.api('team',{action:'settings'})).profile.language),'ru');
     await page.reload();await heading('Добавить помощника?');
     assert.equal(await step('helper:local').getAttribute('aria-pressed'),'true');
     await click('add');await prefs.getByLabel('Адрес локального сервиса').waitFor();

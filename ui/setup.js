@@ -63,6 +63,7 @@ const state={goal:'solo',page:'goal',route:'private',helper:'later',done:false,n
 const lesson=window.createAtlasLesson({app,esc,ico,brand,t,state,go,changeTheme,persist,finishLesson});
 let prefs,problem='',busy=false,existing=!!options.existing,ready,draft='',plan,request,preview,modelId='',projectId='';
 let revision=0,writing,queued,failed,last='';
+let languageWrite=Promise.resolve();
 const themeSelect=document.createElement('select');
 for(const key of ['system','light','dark'])themeSelect.add(new Option(key,key));
 function readTheme(){
@@ -98,6 +99,7 @@ async function flush(){
   while(queued){
    const value=queued;
    queued=null;
+   await languageWrite;
    const response=await window.atlasHost.api('intro',{value,rev:revision});
    revision=response.rev;
   }
@@ -516,16 +518,18 @@ app.addEventListener('input',e=>{
  const issue=app.querySelector('.issue');
  if(issue)issue.textContent='';
 });
-app.addEventListener('change',async e=>{
+app.addEventListener('change',e=>{
  const el=e.target;
  if(el.id==='intro-model')modelId=el.value;
  if(el.id==='intro-project')projectId=el.value;
  if(el.matches('[data-atlas-language]')){
-  window.atlasLanguage.set(el.value);
+  const language=el.value;
+  // A slow first save must not overwrite a later choice when the window reopens.
+  languageWrite=languageWrite.then(()=>team('profile',{language})).catch(error=>fail(error.message));
+  window.atlasLanguage.set(language);
   if(state.exercise?.sample)state.exercise.note=t('Теперь сразу понятно, какой файл я получу.');
   if(state.page==='review')go('advisor');
   else if(['advisor','external','recap'].includes(state.page))paint('external');
-  try{await team('profile',{language:el.value})}catch(error){fail(error.message)}
  }
 });
 document.addEventListener('close',async e=>{
