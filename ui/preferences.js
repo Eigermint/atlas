@@ -583,6 +583,12 @@ window.atlasPreferences = (() => {
     const timeout=input(m.timeout||120,'number',{required:true,min:1,max:300});
     const models=window.createAtlasModelPicker({saved:m,provider,address:url,secret,path,signal:pageEvents.signal,clearProbe:()=>show()});
     const explanation=note('');
+    const login=button('Проверить вход в Claude Code',async()=>{
+      show('Проверяем вход на этом Mac…');
+      const result=await api('claude_login',{config:{kind:'claude',path:path.value.trim()}});
+      if(result.loggedIn)show('Claude Code подтвердил вход. Теперь можно проверить ответ модели.');
+      else show('Claude Code не видит вход на этом Mac. Выполните claude auth login в Терминале и проверьте вход снова.',true);
+    });
     function showProvider(reset){
       const k=provider.value,cli=types.program.includes(k),local=k==='ollama';
       if(reset){secret.value='';url.value='';path.value='';dirty=true;show();}
@@ -597,6 +603,10 @@ window.atlasPreferences = (() => {
         explanation.textContent=local?'Атлас показывает только локальные модели Ollama.':'Проверьте адрес перед вводом ключа. Список моделей загружается без отправки вопросов.';
       }
       details.append(models.box,field('Время ожидания, с',timeout));
+      if(k==='claude'){
+        explanation.textContent='Вход проверяет Claude Code на этом Mac без запроса к модели. Атлас не получает токен.';
+        details.append(group('ap-model-tools',login));
+      }
       models.update();
     }
     function selectType(type,reset){

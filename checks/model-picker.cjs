@@ -129,6 +129,31 @@ async function run(){
     assert.ok(requests.filter(e=>e.method==='GET').every(e=>e.url.endsWith('/models')));
     assert.ok(requests.some(r=>r.secret&&r.url==='/new/models'));
     assert.ok(!requests.some(r=>r.secret&&r.url!=='/new/models'));
+    const checks=[];
+    await page.route('**/api/team',async route=>{
+      const body=route.request().postDataJSON();
+      if(body.action==='model_check'&&body.config.kind==='claude')
+        return route.fulfill({json:{ok:true,models:['default','sonnet'],source:'aliases'}});
+      if(body.action==='claude_login'){
+        checks.push(body);
+        return route.fulfill({json:{loggedIn:checks.length===2}});
+      }
+      return route.continue();
+    });
+    await modal.getByRole('button',{name:'Добавить помощника',exact:true}).click();
+    await input('Программа на этом Mac').selectOption('claude');
+    const login=modal.getByRole('button',{name:'Проверить вход в Claude Code',exact:true});
+    await login.waitFor();assert.equal(checks.length,0);
+    await login.click();
+    await modal.getByText(/Выполните claude auth login/).waitFor();
+    await shot('claude-login');
+    await login.click();
+    await modal.getByText(/Claude Code подтвердил вход/).waitFor();
+    assert.equal(checks.length,2);
+    assert.deepEqual(checks[0].config,{kind:'claude',path:''});
+    assert.equal(requests.filter(e=>e.method==='POST').length,2);
+    await page.evaluate(()=>window.atlasLanguage.set('en'));
+    await modal.getByRole('button',{name:'Check Claude Code sign-in'}).waitFor();
     assert.deepEqual(errors,[]);
     console.log('PASS',engine,'model list, delayed response, refresh, key isolation, empty catalog and recovery');
   }finally{

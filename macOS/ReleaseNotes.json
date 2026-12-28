@@ -1,18 +1,14 @@
 {
-  "version": "0.4.2",
-  "build": 8,
+  "version": "0.4.3",
+  "build": 9,
   "en": [
-    "Fixed a macOS startup failure that stopped Codex before it could answer. Atlas now allows Codex to read the two system preference counters it needs while keeping the CLI sandbox in place.",
-    "Claude Code can now start when its help omits the one-turn option. Atlas still passes that limit, gives Claude a private temporary directory and lets the official CLI locate its own sign-in. Atlas does not import Claude credentials.",
-    "Use My assistants → Configure assistant → Check connection to send one short test after confirmation. The test uses no project data and may count toward your plan or API balance. Refreshing the list still sends no prompts.",
-    "Tasks now distinguish a failed assistant from an open team decision. Open the affected assistant’s settings directly from the task. Atlas reports common sign-in, model, quota and connection errors without exposing raw CLI output.",
-    "Update the Mac that runs the assistant. Failed requests stay in history. Open the job to retry when ready."
+    "Opt in to beta releases in Settings → Updates. Atlas checks GitHub for a signed update for your Mac and labels the beta before installation. Stable releases remain the default.",
+    "Switching off beta releases removes the offer and keeps your installed version. A newer stable release can replace it.",
+    "Improved Claude Code sign-in checks for local assistants. The official command-line tool manages your sign-in on your Mac."
   ],
   "ru": [
-    "Исправили запуск Codex на macOS. Теперь помощник может прочитать два системных счётчика настроек, сохраняя изоляцию от рабочих файлов.",
-    "Исправили запуск Claude Code, когда в справке нет параметра ограничения числа ходов. Ограничение сохранилось. Временные файлы остаются в папке задания, входом управляет сама программа Claude.",
-    "В разделе «Мои помощники» выберите «Настроить» → «Проверить подключение». После подтверждения Атлас отправит один короткий запрос без данных проекта. Он может расходовать лимит подписки или баланс API. Обновление списка моделей не отправляет вопросы.",
-    "Если помощник не ответил из-за ошибки, задача больше не требует решения команды. Из неё можно открыть настройки помощника. Атлас различает ошибки входа, доступа к модели, лимита и сети. Служебный вывод программы остаётся закрытым.",
-    "Обновите Атлас на Mac, где работает помощник. Старые вопросы не запускаются повторно сами. Откройте задание, чтобы повторить запрос."
+    "В «Настройках» → «Обновления» можно включить бета-версии. Атлас проверяет на GitHub подпись обновления для вашего Mac и помечает бету перед установкой. По умолчанию доступны только стабильные версии.",
+    "При отключении бета-версий предложение исчезает. Установленная версия останется до выхода более новой стабильной.",
+    "Улучшили проверку входа для помощников Claude Code. Входом управляет официальная программа на вашем Mac."
   ]
 }

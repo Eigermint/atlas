@@ -26,10 +26,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path.split('?')[0] != '/feed.xml' or not self.server.files:
+        if not self.server.files or self.path.split('?')[0] != self.server.files[0][0]:
             self.send_error(404)
             return
-        body = self.server.files.pop(0)
+        _,body = self.server.files.pop(0)
         self.send_response(200)
         self.send_header('Content-Type','application/xml')
         self.send_header('Content-Length',str(len(body)))
@@ -58,23 +58,30 @@ def run(tools, root):
         threading.Thread(target=server.serve_forever,daemon=True).start()
         for same in (False,True):
             ident='local.atlas.probe.'+uuid.uuid4().hex
+            stable=f'/latest/download/atlas-{arch}.xml'
             info=dict(product,CFBundleIdentifier=ident,CFBundleExecutable='FeedProbe',CFBundleName='FeedProbe',
                       CFBundleDisplayName='FeedProbe',LSUIElement=True,
                       SUPublicEDKey=base64.b64encode(bytes(key.verify_key)).decode(),
-                      SUFeedURL=f'http://127.0.0.1:{server.server_port}/feed.xml')
+                      SUFeedURL=f'http://127.0.0.1:{server.server_port}{stable}')
             info.pop('CFBundleURLTypes',None)
             if not same:
                 info.update(CFBundleVersion='1',CFBundleShortVersionString='0.1.0')
-            def feed(cpu):
+            def feed(cpu,release=data):
                 path=root/'feed.xml'
-                path.write_bytes(release_feed.appcast(data,info,cpu,dummy.stat().st_size,sig,1760000000))
+                path.write_bytes(release_feed.appcast(release,info,cpu,dummy.stat().st_size,sig,1760000000))
                 sign(path)
                 return path.read_bytes()
             real = feed(arch)
-            server.files=[real]
+            server.files=[(stable,real)]
             if not same:
-                server.files.extend([real.replace(b'Atlas for macOS',b'Other publisher'),
-                                     feed(next(cpu for cpu in release_feed.ARCHS if cpu!=arch))])
+                preview=dict(data,version='99.0.2',build=data['build']+2)
+                beta=f'/download/v99.0.2/atlas-{arch}.xml'
+                earlier=dict(data,version='99.0.1',build=data['build']+1)
+                server.files.extend([(stable,real.replace(b'Atlas for macOS',b'Other publisher')),
+                                     (stable,feed(next(cpu for cpu in release_feed.ARCHS if cpu!=arch))),
+                                     (beta,real),(beta,feed(arch,preview)),
+                                     (f'/download/v99.0.1/atlas-{arch}.xml',feed(arch,earlier)),
+                                     (stable,real)])
             bundle=root/(ident+'.app')
             exe=bundle/'Contents/MacOS/FeedProbe'
             exe.parent.mkdir(parents=True)

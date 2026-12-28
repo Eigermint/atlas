@@ -327,7 +327,8 @@ class CLITests(unittest.TestCase):
     def test_claude_uses_the_native_home_without_granting_home_file_access(self):
         work=self.temp/'work'
         work.mkdir()
-        with patch.object(providers.sys, "platform", "darwin"), patch.object(os, "access", return_value=True):
+        with patch.object(providers.sys, "platform", "darwin"), patch.object(os, "access", return_value=True), \
+             patch.object(providers, "_verify_claude") as verify:
             for authenticated in (False, True):
                 args, env = providers._sandbox(self.temp/'claude', 'claude', work, authenticated)
                 self.assertEqual(env["CLAUDE_CODE_TMPDIR"],str(work))
@@ -337,9 +338,33 @@ class CLITests(unittest.TestCase):
                 self.assertNotIn(str(Path.home()),args[args.index("-p")+1])
                 self.assertEqual("/usr/bin/security" in args[args.index("-p")+1],authenticated)
 
+            verify.assert_called_once_with(self.temp/'claude')
+            self.assertEqual(env["USER"],env["LOGNAME"])
+            args,_=providers._sandbox(self.temp/'claude','claude',work,True,offline=True)
+            self.assertNotIn("network-outbound",args[args.index("-p")+1])
+
+    def test_claude_status_is_local_and_excludes_identity(self):
+        config=dict(kind="claude",path=str(self.temp/'claude'))
+        status={"email":"not-for-ui@example.invalid","authMethod":"claude.ai"}
+        with patch.object(providers, "_sandbox", return_value=(["claude"],{})) as sandbox, \
+             patch.object(providers, "_process") as request:
+            for value in (True,False):
+                request.return_value=json.dumps(dict(status,loggedIn=value))
+                self.assertIs(providers.claude_login(config),value)
+                self.assertEqual(request.call_args.args[0],["claude","--safe-mode","auth","status","--json"])
+                self.assertTrue(sandbox.call_args.kwargs["offline"])
+            request.return_value=json.dumps(dict(status,loggedIn="true"))
+            with self.assertRaisesRegex(ValueError,"claude auth status"):
+                providers.claude_login(config)
+        with patch.object(providers.subprocess,"run") as verify:
+            verify.return_value.returncode=1
+            with self.assertRaisesRegex(ValueError,"подпись"):
+                providers._verify_claude(self.temp/'claude')
+        self.assertIn("claude auth login",providers._cli_problem("Not logged in", "claude"))
+
     def test_codex_preference_counters_are_read_only_and_scoped(self):
         with patch.object(providers.sys, "platform", "darwin"), patch.object(os, "access", return_value=True), \
-             patch.object(Path, "home", return_value=self.temp):
+             patch.object(Path, "home", return_value=self.temp), patch.object(providers, "_verify_claude"):
             def profile(kind, signed):
                 args, _ = providers._sandbox(self.temp / kind, kind, self.temp, signed)
                 return args[args.index("-p")+1]

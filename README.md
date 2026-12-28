@@ -31,9 +31,9 @@
 
 **Try it in a browser.** [Download the source](https://github.com/washka20/atlas/archive/refs/heads/main.zip), unzip it and open [examples/live.html](examples/live.html) in a browser. Run the stopwatch, change the quantity in the estimate, then return to the stopwatch. Both screens keep their state. The offline viewer needs no account, server or build step.
 
-**Work on a Mac.** Download [Apple silicon](https://github.com/washka20/atlas/releases/download/v0.4.2/Atlas-0.4.2-macOS-arm64.dmg) or [Intel](https://github.com/washka20/atlas/releases/download/v0.4.2/Atlas-0.4.2-macOS-x86_64.dmg) for macOS 14 and later. Drag Atlas to Applications, eject the disk image and open the installed copy. These builds are ad hoc signed and have no Apple notarization. See [installation and source builds](docs/macos.md).
+**Work on a Mac.** Download [Apple silicon](https://github.com/washka20/atlas/releases/download/v0.4.3/Atlas-0.4.3-macOS-arm64.dmg) or [Intel](https://github.com/washka20/atlas/releases/download/v0.4.3/Atlas-0.4.3-macOS-x86_64.dmg) for macOS 14 and later. Drag Atlas to Applications, eject the disk image and open the installed copy. These builds are ad hoc signed and have no Apple notarization. See [installation and source builds](docs/macos.md).
 
-**Stay up to date.** Starting with 0.2.0, Atlas checks the [latest stable release](https://github.com/washka20/atlas/releases/latest). Preview the changes, save your work and choose when to restart. The update button stays visible until you install the release. [How updates work](docs/updates.md)
+**Stay up to date.** Starting with 0.2.0, Atlas checks the [latest stable release](https://github.com/washka20/atlas/releases/latest). From 0.4.3, you can also opt in to signed beta releases in **Settings → Updates**. Preview the changes, save your work and choose when to restart. The update button stays visible until you install the release. [How updates work](docs/updates.md)
 
 **First launch.** Pick **On this Mac** and **Skip AI for now** to try Atlas with no account or server. In the [five-step tutorial](docs/first-run.md), you compare two labels for the same button, leave a pin and record a decision. A teammate and both assistant replies are simulated in this lesson.
 

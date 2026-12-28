@@ -77,7 +77,7 @@ The **Tasks** tab shows both live and past work. Open a row for the initiating p
 ## Subscription tools
 
 1. Install the provider’s official native executable. Sign in personally and check that your plan permits scripted use. Atlas leaves API key environment variables out of the CLI process.
-2. Enter the absolute path to the executable or leave it blank. Atlas looks in `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. For Codex it also checks the app’s Resources directory. The executable must belong to your account or root and must exclude group and world write access.
+2. Enter the absolute path to the executable or leave it blank. Atlas looks in `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. For Codex and Claude Code it also checks the corresponding app’s Resources directory. The executable must belong to your account or root and must exclude group and world write access.
 3. Select a model. To build the list, Atlas runs the help command in isolation. To verify access, run the [response test](#test-a-response). If the CLI rejects a required option, update the native tool or configure a separate API connection.
 
 Each run starts in a temporary directory. Atlas sends the prompt through standard input. The system sandbox limits file access and which executables may run. If macOS cannot enforce isolation, Atlas stops the request. Apple has deprecated `sandbox-exec`, so check compatibility after system updates.
@@ -85,6 +85,12 @@ Each run starts in a temporary directory. Atlas sends the prompt through standar
 Codex runs with `--ephemeral`, `--ignore-user-config`, `--ignore-rules`, and a read-only sandbox. Atlas disables the shell, search, image viewing, memory, hooks, and subagents. The official program can read its own login file through a temporary read-only link. On macOS, Codex can read two system counters for managed preferences.
 
 Claude Code runs in safe mode with no tools or MCP servers, slash commands disabled, and session persistence off. Atlas passes the [one-turn limit](https://code.claude.com/docs/en/cli-reference) even if help omits it. Claude Code uses the original home path for native sign-in and a private [temporary directory](https://code.claude.com/docs/en/env-vars) for each run. Atlas grants no general home-folder access and does not import Claude tokens. The local Keychain client is available for authentication. Some login methods, managed profiles, and tool versions may be incompatible with these limits. Atlas does not switch providers automatically.
+
+### Claude Code sign-in on macOS
+
+Use the [official native Claude Code](https://code.claude.com/docs/en/setup). In **My assistants**, choose **Claude Code** and **Check Claude Code sign-in**. Atlas checks the executable’s Anthropic signature before allowing the native client to use the system Keychain tool. It runs `claude --safe-mode auth status --json` with networking disabled. Only the sign-in status reaches the interface. This local check does not send a model request or verify the availability of a particular model.
+
+If Claude Code reports no login, sign in through its own `claude auth login` command in Terminal. Run `claude auth status` with the same executable configured in Atlas. Check sign-in again and use **Check connection** for a real response. Follow [Anthropic’s authentication rules](https://code.claude.com/docs/en/legal-and-compliance). Never paste a subscription token into Atlas.
 
 ## Responses and source files
 

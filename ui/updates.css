@@ -71,7 +71,7 @@ body {
 .au-notes ul{display:grid;gap:12px;margin:0;padding-left:17px}
 .au-notes li{padding-left:2px}
 .au-notes li::marker{color:var(--au-color)}
-.au-view p.au-error{color:var(--au-error);padding-top:14px;line-height:1.48}
+.au-view :is(p.au-error,p.au-beta-warning){color:var(--au-error);padding-top:14px;line-height:1.48}
 .au-controls{padding:16px 0;border-bottom:1px solid var(--line)}
 .au-dialog .au-controls{margin-top:20px;padding:14px 0 0;border-top:1px solid var(--line);border-bottom:0}
 .au-view .au-last{font-size:12px;color:var(--muted);flex:1;min-width:min(100%,155px)}
@@ -114,6 +114,8 @@ body {
 @media(max-width:590px){
   #atlasBar .ws-options #atlasUpdateButton{padding-inline:7px}
   #atlasBar #atlasUpdateButton .au-caption,#library #atlasUpdateButton .au-number{display:none}
+  #atlasUpdateButton[data-kind=beta] :is(svg,.au-caption){display:none}
+  #atlasUpdateButton[data-kind=beta]::before{content:'β';font-size:18px;font-weight:650}
 }
 @media(max-width:475px){
   .au-dialog{--au-space:17px}

@@ -11,11 +11,19 @@ Starting with Atlas 0.2.0, the installed Mac application checks [stable releases
 
 If Atlas is running from a read-only disk image, quit the application, copy it into Applications, eject the image and launch the installed copy. If the check reports an unverified release, avoid installing it and retry later. The [backup and rollback instructions](macos.md#update-and-rollback) cover manual replacement.
 
+## Try a beta release
+
+Starting with 0.4.3, open **Settings → Updates → Get beta releases**. Each Mac opts in separately. The switch is off by default. With automatic checks enabled, Atlas checks immediately. In manual mode use **Check for updates**. Back up important work before installing. The **Beta** button and **Install beta…** prompt distinguish a preview from a stable release.
+
+When you turn this off, Atlas forgets the pending beta and resumes stable checks. Your installed version stays in place. If it is a beta, the next stable update must have a higher build number and a version at least as recent. No downgrade or silent install takes place.
+
 ## What gets downloaded
 
 The native updater fetches the CPU-specific [latest release asset](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases), `atlas-arm64.xml` or `atlas-x86_64.xml`. Each feed is a signed Sparkle appcast with the version, build, minimum OS, release notes and signed DMG reference. GitHub handles these requests and sees normal network metadata. A check does not send project files, chat messages or assistant credentials. Automatic downloads and automatic installation are disabled.
 
 The same [release notes file](../macOS/ReleaseNotes.json) supplies both in-app languages and the English GitHub description. The Mac app displays plain text. A post-publication edit to the GitHub description cannot modify an already signed feed or the installed offline copy.
+
+With beta releases enabled, Atlas also reads the [public GitHub release list](https://docs.github.com/en/rest/releases/releases#list-releases) without signing in. A preview must be newer than the installed and published stable versions, have a numeric tag like `v0.5.0`, carry GitHub’s prerelease flag, and include both the signed feed and disk image for this Mac. A draft or a DMG by itself never triggers an update. An unavailable release list falls back to the stable check and shows a notice.
 
 Atlas requires a signed feed for its bundle ID, validates the CPU-specific download path and asks [Sparkle](https://sparkle-project.org/documentation/publishing/) to verify the archive before extraction. It selects newer build numbers and rejects a lower marketing version. A cached update notice can survive a failed check. Installation checks the signed release again.
 
@@ -51,5 +59,7 @@ python3 -B macOS/release_feed.py "$staging"
 4. The tool mounts each image read-only and checks the application signature, bundled update framework, application metadata, public key, CPU, UI assets and release notes. It signs each DMG reference and both appcasts with Sparkle’s `sign_update`. The tool creates `release.md` and the two signed XML files. It does not publish them.
 5. Prepare a GitHub **draft** for tag `vVERSION` on the verified SHA. Use `release.md` as the description. Attach both images, both signed feeds, both Linux archives and a SHA-256 manifest. Verify the uploaded files before making the draft the latest stable release.
 6. Confirm both latest-feed URLs and verify signatures on the downloaded files. Keep previously published assets immutable. Use a new version and build number for a correction.
+
+For a public beta, use the same release metadata and signatures. Mark it as a GitHub prerelease and leave the latest stable release unchanged. Publish a new version and build number for a different binary. If a tested beta becomes stable without changes, promote that same release.
 
 A commit, a CI artifact or an unsigned GitHub post by itself cannot deliver an in-app update. Only the release with its verified feed can do that.

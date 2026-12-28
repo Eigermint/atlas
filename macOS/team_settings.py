@@ -15,7 +15,7 @@ DEFAULT_PROFILE = dict(name='Этот Mac', show_cursor=True, hide_notifications
                        quiet_start='',quiet_end='',reduce='system',labels='auto')
 LIMITS = dict(initiator='self',reply='ask', variant='ask', external='ask', read='ask', write='ask',
               daily_runs=20, api_limit=0, expiry=60, attachments=False, neighbors=False)
-ACTIONS={'settings','profile','permission','model_check','model_probe','model_save','model_remove',
+ACTIONS={'settings','profile','permission','model_check','model_probe','claude_login','model_save','model_remove',
          'rules','repo_save','auto'}
 
 
@@ -235,6 +235,10 @@ def settings(team,db,board,thread):
 
 def handle(team,action,args):
     store=team.store
+    if action=='claude_login':
+        cfg=args.get('config')
+        require(isinstance(cfg,dict) and cfg.get('kind')=='claude','Неизвестный тип подключения.')
+        return {'loggedIn':providers.claude_login({'kind':'claude','path':cfg.get('path','')})}
     if action in ('model_save','model_check','model_probe'):
         return model_action(team,action,args)
     with store.db(action!='settings') as db:

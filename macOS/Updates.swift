@@ -19,11 +19,14 @@ struct AtlasRelease: Codable, Equatable {
     func notes(_ language: String) -> String {
         (language == "ru" ? ru : en).map { "• " + $0 }.joined(separator: "\n\n")
     }
+    static func validVersion(_ version: String) -> Bool {
+        version.range(of: #"^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z"#, options: .regularExpression) != nil
+    }
     func newer(than current: AtlasRelease) -> Bool {
-        build > current.build && version.range(of: #"^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$"#,
-                                                options: .regularExpression) != nil &&
+        build > current.build && Self.validVersion(version) &&
         version.compare(current.version, options: .numeric) != .orderedAscending
     }
+
     static func published(_ item: SUAppcastItem) -> AtlasRelease? {
         guard item.signingValidationStatus == .succeeded, item.minimumOperatingSystemVersionIsOK,
               item.maximumOperatingSystemVersionIsOK, item.minimumUpdateVersionIsOK,
@@ -43,12 +46,72 @@ struct AtlasRelease: Codable, Equatable {
     }
 }
 
+// GitHub chooses the release tag. Only a signed Sparkle feed can supply installation metadata.
+struct AtlasReleaseIndex: Decodable {
+    struct Asset: Decodable {
+        let name: String
+        let state: String
+    }
+    let tag_name: String
+    let prerelease: Bool
+    let draft: Bool
+    let assets: [Asset]
+
+    static func betaVersion(in data: Data, current: String) throws -> String? {
+        let entries = try JSONDecoder().decode([Self].self, from: data)
+        var stable = current
+        var beta: String?
+        for entry in entries where !entry.draft && entry.tag_name.hasPrefix("v") {
+            let version = String(entry.tag_name.dropFirst())
+            guard AtlasRelease.validVersion(version) else { continue }
+            if !entry.prerelease {
+                if version.compare(stable, options:.numeric) == .orderedDescending { stable=version }
+                continue
+            }
+            let uploaded = Set(entry.assets.filter { $0.state == "uploaded" }.map(\.name))
+            let arch = AtlasRelease.arch
+            guard uploaded.contains("atlas-\(arch).xml"),
+                  uploaded.contains("Atlas-\(version)-macOS-\(arch).dmg") else { continue }
+            if version.compare(beta ?? current, options:.numeric) == .orderedDescending { beta=version }
+        }
+        guard let beta, beta.compare(stable, options:.numeric) == .orderedDescending else { return nil }
+        return beta
+    }
+
+    static func load(_ completion: @escaping (Data?) -> Void) {
+        let url = URL(string:"https://api.github.com/repos/washka20/atlas/releases?per_page=30")!
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 10
+        configuration.httpShouldSetCookies = false
+        let session = URLSession(configuration:configuration)
+        var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:8)
+        request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
+        request.setValue("Atlas-macOS-updater",forHTTPHeaderField:"User-Agent")
+        session.dataTask(with:request) { data,response,error in
+            let valid = error == nil && (response as? HTTPURLResponse)?.statusCode == 200 &&
+                response?.url?.host == url.host && (data?.count ?? 0) <= 2_000_000
+            DispatchQueue.main.async { completion(valid ? data : nil) }
+        }.resume()
+        session.finishTasksAndInvalidate()
+    }
+}
+
 final class AtlasUpdates: NSObject, SPUUpdaterDelegate {
     private static let candidateKey = "AtlasSignedRelease"
     private static let interval: TimeInterval = 12 * 60 * 60
     private let defaults: UserDefaults?
     private let current: AtlasRelease
-    private var candidate: AtlasRelease?
+    private static let betaKey = "AtlasSignedBetaRelease"
+    private var stable: AtlasRelease?
+    private var beta: AtlasRelease?
+    private var betaFeed: String?
+    private var betaError = false
+    private var betaEnabled: Bool { defaults?.bool(forKey:"AtlasBetaUpdates") == true }
+    private var showingBeta: Bool {
+        betaEnabled && !(betaError && stable != nil) && (beta?.build ?? 0) > (stable?.build ?? 0)
+    }
+    private var candidate: AtlasRelease? { showingBeta ? beta : stable }
+    private let loadIndex: (@escaping (Data?) -> Void) -> Void
     private var timer: Timer?
     private var controller: SPUStandardUpdaterController?
     private var checking = false
@@ -56,7 +119,8 @@ final class AtlasUpdates: NSObject, SPUUpdaterDelegate {
     private var failure = ""
     var changed: (() -> Void)?
 
-    init(testing: Bool) {
+    init(testing: Bool, loadIndex: @escaping (@escaping (Data?) -> Void) -> Void = AtlasReleaseIndex.load) {
+        self.loadIndex=loadIndex
         let bundle = Bundle.main
         let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let build = Int(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
@@ -72,12 +136,17 @@ final class AtlasUpdates: NSObject, SPUUpdaterDelegate {
                 defaults.set(previous, forKey: "AtlasPreviousVersion")
             }
             defaults.set(version, forKey: "AtlasInstalledVersion")
-            if let data = defaults.data(forKey: Self.candidateKey),
-               let cached = try? JSONDecoder().decode(AtlasRelease.self, from: data), cached.newer(than: current) {
-                candidate = cached
-            } else {
-                defaults.removeObject(forKey: Self.candidateKey)
+            func cached(_ key: String) -> AtlasRelease? {
+                guard let data=defaults.data(forKey:key),
+                      let release=try? JSONDecoder().decode(AtlasRelease.self,from:data),
+                      release.newer(than:current) else {
+                    defaults.removeObject(forKey:key)
+                    return nil
+                }
+                return release
             }
+            stable=cached(Self.candidateKey)
+            if betaEnabled { beta=cached(Self.betaKey) }
         }
     }
 
@@ -86,6 +155,7 @@ final class AtlasUpdates: NSObject, SPUUpdaterDelegate {
     func state(_ language: String) -> [String: Any] {
         ["version":current.version,"build":current.build,"automatic":automatic,
          "checking":checking,"installing":installing != nil,"available":candidate != nil,
+         "betaEnabled":betaEnabled,"beta":showingBeta,"betaError":betaError,
          "latest":candidate?.version ?? "","notes":(candidate ?? current).notes(language),
          "lastChecked":lastChecked,"error":failure,
          "previousVersion":defaults?.string(forKey:"AtlasPreviousVersion") ?? ""]
@@ -121,11 +191,20 @@ final class AtlasUpdates: NSObject, SPUUpdaterDelegate {
         case "state": break
         case "check": begin(install:false); return
         case "install":
-            guard candidate != nil else { return }
+            guard candidate != nil else { changed?();return }
             begin(install:true); return
         case "release":
             if defaults != nil { NSWorkspace.shared.open((candidate ?? current).page) }
             return
+        case "betaOn","betaOff":
+            guard !checking, installing == nil else { changed?();return }
+            defaults?.set(action == "betaOn",forKey:"AtlasBetaUpdates")
+            if !betaEnabled {
+                beta=nil
+                defaults?.removeObject(forKey:Self.betaKey)
+            }
+            failure="";betaError=false
+            if automatic { begin(install:false);return }
         case "enable","disable":
             defaults?.set(action == "disable",forKey:"AtlasDisableUpdateChecks")
             schedule()
@@ -141,13 +220,41 @@ final class AtlasUpdates: NSObject, SPUUpdaterDelegate {
             changed?();return
         }
         failure = ""
-        if install { installing = candidate?.build } else { checking = true }
+        if install {
+            installing = candidate?.build
+            betaFeed = showingBeta ? beta?.version : nil
+            changed?()
+            updater.checkForUpdates()
+            return
+        }
+        betaError = false
+        checking = true
         changed?()
-        if install { updater.checkForUpdates() } else { updater.checkForUpdateInformation() }
+        guard betaEnabled else { updater.checkForUpdateInformation();return }
+        loadIndex { [weak self] data in
+            guard let self else { return }
+            if let data {
+                do {
+                    betaFeed = try AtlasReleaseIndex.betaVersion(in:data,current:current.version)
+                    if betaFeed != beta?.version {
+                        beta=nil
+                        defaults?.removeObject(forKey:Self.betaKey)
+                    }
+                } catch { betaError=true }
+            } else { betaError=true }
+            updater.checkForUpdateInformation()
+        }
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? {
-        Bundle.main.object(forInfoDictionaryKey:"SUFeedURL") as? String
+        guard let original=Bundle.main.object(forInfoDictionaryKey:"SUFeedURL") as? String else { return nil }
+        guard let version=betaFeed, betaEnabled, AtlasRelease.validVersion(version) else {
+            return original
+        }
+        // Derive the feed from the bundled URL, never from an asset URL returned by the API.
+        let suffix="/latest/download/atlas-\(AtlasRelease.arch).xml"
+        guard original.hasSuffix(suffix) else { return nil }
+        return String(original.dropLast(suffix.count))+"/download/v\(version)/atlas-\(AtlasRelease.arch).xml"
     }
 
     func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
@@ -155,17 +262,20 @@ final class AtlasUpdates: NSObject, SPUUpdaterDelegate {
             failure = "invalid"; return
         }
         let releases = appcast.items.compactMap(AtlasRelease.published)
-        guard let next = releases.max(by: { $0.build < $1.build }) else { failure = "invalid"; return }
+        guard let next = releases.max(by: { $0.build < $1.build }),
+              betaFeed == nil || (betaEnabled && next.version == betaFeed) else { failure = "invalid"; return }
         defaults?.set(Date().timeIntervalSince1970 * 1000,forKey:"AtlasLastUpdateCheck")
-        if next.newer(than: current), next.build >= (candidate?.build ?? 0) {
-            candidate=next
-            defaults?.set(try? JSONEncoder().encode(next),forKey:Self.candidateKey)
+        let preview = betaFeed != nil
+        if next.newer(than:current), next.build >= ((preview ? beta : stable)?.build ?? 0) {
+            if preview { beta=next } else { stable=next }
+            defaults?.set(try? JSONEncoder().encode(next),forKey:preview ? Self.betaKey : Self.candidateKey)
         }
     }
 
     func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {
         guard let next = AtlasRelease.published(item), next.newer(than: current),
-              next.build >= (candidate?.build ?? 0),
+              betaFeed == nil || (betaEnabled && next.version == betaFeed),
+              next.build >= ((betaFeed != nil ? beta : stable)?.build ?? 0),
               updateCheck == .updateInformation || next.build == installing else {
             failure = "invalid"
             throw NSError(domain:"local.artifactcanvas.Atlas",code:1,
@@ -185,6 +295,7 @@ final class AtlasUpdates: NSObject, SPUUpdaterDelegate {
                 }
             } else { failure = error.domain == NSURLErrorDomain ? "offline" : "unavailable" }
         }
+        betaFeed=nil
         checking=false;installing=nil
         changed?()
     }

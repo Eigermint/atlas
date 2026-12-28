@@ -415,6 +415,8 @@ def _binary(cfg):
                    ("/opt/homebrew/bin", "/usr/local/bin", Path.home() / ".local/bin")]
         if name == "codex":
             choices.append(Path("/Applications/Codex.app/Contents/Resources/codex"))
+        elif name == "claude":
+            choices.append(Path("/Applications/Claude.app/Contents/Resources/claude"))
     for candidate in choices:
         if candidate.is_file():
             binary = candidate.resolve(strict=True)
@@ -426,13 +428,23 @@ def _binary(cfg):
     raise _Failure(f"Не найден {name}. Укажите путь к установленной программе.")
 
 
-def _sandbox(binary, kind, work, authenticated):
+def _verify_claude(binary):
+    # Only the official client may invoke the system Keychain tool.
+    requirement = ('anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW" '
+                   'and identifier "com.anthropic.claude-code"')
+    result = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "-R=" + requirement, str(binary)],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            timeout=10)
+    _require(result.returncode == 0, "Не удалось проверить подпись Claude Code. Укажите официальный исполняемый файл.")
+
+
+def _sandbox(binary, kind, work, authenticated, *, offline=False):
     launcher = "/usr/bin/sandbox-exec"
     _require(sys.platform == "darwin" and os.access(launcher, os.X_OK), "Изоляция CLI на этом Mac недоступна.")
     env = {"HOME": str(work), "TMPDIR": str(work), "PATH": "/usr/bin:/bin",
            "LANG": "en_US.UTF-8", "TERM": "dumb", "NO_COLOR": "1"}
     profile = _PROFILE
-    if authenticated:
+    if authenticated and not offline:
         profile += '(allow network-outbound (remote tcp "*:443") (literal "/private/var/run/mDNSResponder"))\n'
     auth = work / "unused"
     if authenticated and kind == "codex":
@@ -449,7 +461,10 @@ def _sandbox(binary, kind, work, authenticated):
         env["CLAUDE_CODE_TMPDIR"] = str(work)
         if authenticated:
             # Let the native client locate its Keychain entry. File access is still confined to WORK.
-            env["HOME"] = str(Path.home())
+            import pwd
+            _verify_claude(binary)
+            user = pwd.getpwuid(os.getuid()).pw_name
+            env.update(HOME=str(Path.home()), USER=user, LOGNAME=user)
             profile += '(allow file-read* file-map-executable process-exec (literal "/usr/bin/security"))\n'
         env.update(CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
                    CLAUDE_CODE_SKIP_PROMPT_HISTORY="1", DISABLE_AUTOUPDATER="1")
@@ -457,14 +472,17 @@ def _sandbox(binary, kind, work, authenticated):
             "-p", profile, str(binary)], env
 
 
-def _cli_problem(detail):
+_CLAUDE_LOGIN = "Claude Code не видит вход на этом Mac. Выполните claude auth login в Терминале и проверьте вход снова."
+
+
+def _cli_problem(detail, kind=None):
     # Only fixed messages may enter shared job history. Diagnostics can contain credentials and prompts.
     text = detail.lower()
     if "failed to synchronize managed preferences" in text:
         return "Не удалось прочитать системные настройки Codex. Проверьте обновления Атласа."
     if any(s in text for s in ("not logged in", "please log in", "login required", "unauthorized",
                                "refresh token", "invalid authentication", "authentication failed", "401 unauthorized")):
-        return "Программа не подтвердила вход. Войдите в неё на этом Mac и проверьте подключение."
+        return _CLAUDE_LOGIN if kind == "claude" else "Программа не подтвердила вход. Войдите в неё на этом Mac и проверьте подключение."
     if any(s in text for s in ("usage limit", "rate limit", "rate_limit", "quota", "too many requests")):
         return "Достигнут лимит запросов. Проверьте лимиты подписки и повторите позже."
     if any(s in text for s in ("model_not_found", "unsupported model", "model is not available",
@@ -480,7 +498,7 @@ def _cli_problem(detail):
     return "Программа завершилась без ответа. Проверьте подключение в настройках помощника."
 
 
-def _process(args, env, work, payload, deadline, cancel):
+def _process(args, env, work, payload, deadline, cancel, *, exits=(0,), kind=None):
     _remaining(deadline, cancel)
     with tempfile.TemporaryFile(dir=work) as out, tempfile.TemporaryFile(dir=work) as err:
         proc = subprocess.Popen(args, cwd=work, env=env, stdin=subprocess.PIPE, stdout=out,
@@ -501,14 +519,34 @@ def _process(args, env, work, payload, deadline, cancel):
                 except ProcessLookupError:
                     pass
                 proc.wait()
-        if proc.returncode:
+        if proc.returncode not in exits:
             for stream in (err, out):
                 stream.seek(max(0, os.fstat(stream.fileno()).st_size - 16384))
-            raise _Failure(_cli_problem((err.read(16384) + b"\n" + out.read(16384)).decode("utf-8", "replace")))
+            raise _Failure(_cli_problem((err.read(16384) + b"\n" + out.read(16384)).decode("utf-8", "replace"), kind))
         out.seek(0)
         data = out.read(_LIMIT + 1)
     _require(len(data) <= _LIMIT, "Ответ CLI слишком большой.")
     return data.decode("utf-8")
+
+
+def claude_login(config):
+    cfg = validate(config)
+    _require(cfg["kind"] == "claude", "Неизвестный тип подключения.")
+    try:
+        with tempfile.TemporaryDirectory(prefix="atlas-login-") as directory:
+            work = Path(directory).resolve()
+            prefix, env = _sandbox(_binary(cfg), "claude", work, True, offline=True)
+            data = _process([*prefix, "--safe-mode", "auth", "status", "--json"], env, work, b"",
+                            time.monotonic() + 12, threading.Event(), exits=(0, 1))
+            status = json.loads(data)
+            # Never forward an e-mail, organization, or other account metadata.
+            if isinstance(status, dict) and type(status.get("loggedIn")) is bool:
+                return status["loggedIn"]
+    except _Failure:
+        raise
+    except (OSError, ValueError, subprocess.SubprocessError, RecursionError, KeyError):
+        pass
+    raise _Failure("Не удалось проверить вход. Запустите claude auth status в Терминале.")
 
 
 def _codex_cache():
@@ -574,10 +612,11 @@ def _cli(cfg, prompt, deadline, cancel, on_step):
             args.extend(["--model", cfg["model"]])
         if kind == "codex":
             args.append("-")
-        raw = _process(args, env, work, prompt.encode(), deadline, cancel)
+        raw = _process(args, env, work, prompt.encode(), deadline, cancel, kind=kind)
     if kind == "claude":
         reply = json.loads(raw)
-        _require(not reply.get("is_error") and reply.get("subtype") == "success", "CLI не вернул ответ.")
+        if reply.get("is_error") or reply.get("subtype") != "success":
+            raise _Failure(_cli_problem(raw, kind))
         return _answer(reply["result"], reply.get("usage"))
     text, usage = None, None
     for line in raw.splitlines():

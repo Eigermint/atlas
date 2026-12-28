@@ -14,7 +14,12 @@ struct FeedProbe {
         app.finishLaunching()
         UserDefaults.standard.removePersistentDomain(forName:identifier)
         defer { UserDefaults.standard.removePersistentDomain(forName:identifier) }
-        let manager=AtlasUpdates(testing:false)
+        var index: Data?
+        var indexCalls=0
+        let manager=AtlasUpdates(testing:false) { callback in
+            indexCalls += 1
+            callback(index)
+        }
         func require(_ truth:Bool, _ reason:String) {
             if !truth { FileHandle.standardError.write(Data((reason+"\n").utf8));exit(1) }
         }
@@ -64,6 +69,39 @@ struct FeedProbe {
         let next=AtlasUpdates(testing:false)
         require(next.state("en")["latest"] as? String==expected,"Lost pending update on reopen")
         require(next.state("en")["automatic"] as? Bool == false, "Automatic checks were reset")
-        print("PASS native update detection, both languages, cached badge, signed feed and CPU checks")
+        require(indexCalls==0 && state["betaEnabled"] as? Bool==false, "Unexpected beta opt-in")
+        let arch=AtlasRelease.arch
+        func row(_ tag:String, beta:Bool=true, draft:Bool=false, cpu:String=AtlasRelease.arch) -> [String:Any] {
+            ["tag_name":"v"+tag,"prerelease":beta,"draft":draft,"assets":[
+                ["name":"atlas-\(cpu).xml","state":"uploaded"],
+                ["name":"Atlas-\(tag)-macOS-\(cpu).dmg","state":"uploaded"]]]
+        }
+        let other=arch=="arm64" ? "x86_64" : "arm64"
+        index=try! JSONSerialization.data(withJSONObject:[
+            row("99.0.0",beta:false),row("99.0.2"),row("99.0.3",draft:true),row("99.0.4",cpu:other),
+            row("99.0.5/../../bad"),row("98.9.9")])
+        let old=try! JSONSerialization.data(withJSONObject:[row("3.9.9"),row("3.10.0",beta:false)])
+        let selected=try! AtlasReleaseIndex.betaVersion(in:old,current:"1.0.0")
+        require(selected==nil,"Older preview overshadowed a stable release")
+        manager.handle("betaOn")
+        require(indexCalls==0,"Manual mode checked automatically")
+        func check() { let n=finishes+1;manager.handle("check");wait(n) }
+        check()
+        require(manager.state("ru")["error"] as? String=="invalid","Wrong release on beta feed accepted")
+        check()
+        let preview=manager.state("ru")
+        require(preview["beta"] as? Bool==true && preview["latest"] as? String=="99.0.2","Missing signed preview")
+        let persisted=AtlasUpdates(testing:false).state("en")
+        require(persisted["beta"] as? Bool==true,"Lost beta after restart")
+        index=try! JSONSerialization.data(withJSONObject:[row("99.0.1")])
+        check()
+        require(manager.state("en")["latest"] as? String=="99.0.1","Withdrawn beta still available")
+        index=nil
+        check()
+        require(manager.state("en")["betaError"] as? Bool==true && manager.state("ru")["latest"] as? String==expected,"Stable fallback missing")
+        manager.handle("betaOff")
+        let clean=AtlasUpdates(testing:false).state("en")
+        require(clean["betaEnabled"] as? Bool==false && clean["latest"] as? String==expected,"Beta leaked into stable channel")
+        print("PASS opt-in, signed preview, version match, CPU, stable fallback, persistence and opt-out")
     }
 }

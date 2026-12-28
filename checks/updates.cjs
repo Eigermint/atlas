@@ -9,8 +9,9 @@ function nativeMock(){
   if(window!==window.top)return;
   const calls=[];
   const state={
-    version:'0.4.1',build:7,automatic:true,checking:false,installing:false,available:true,
-    latest:'0.4.2',lastChecked:Date.now(),error:'',previousVersion:''
+    version:'0.4.2',build:8,automatic:true,checking:false,installing:false,available:true,
+    latest:'0.4.3',lastChecked:Date.now(),error:'',previousVersion:'',
+    betaEnabled:false,beta:false,betaError:false
   };
   function emit(patch={}){
     Object.assign(state,patch);
@@ -23,9 +24,13 @@ function nativeMock(){
     calls.push(action);
     switch(action){
       case 'state':emit();break;
-      case 'check':emit({error:'',checking:true,available:false,latest:'',notes:''});break;
+      case 'check':emit({error:'',checking:true,available:false,latest:'',notes:'',beta:false,betaError:false});break;
       case 'install':emit({installing:true});break;
       case 'enable':case 'disable':emit({automatic:action==='enable'});break;
+      case 'betaOn':case 'betaOff':
+        emit({betaEnabled:action==='betaOn',checking:state.automatic,error:'',betaError:false,
+          ...(action==='betaOff'&&state.beta?{beta:false,available:false,latest:'',notes:undefined}:{})});
+        break;
       case 'release':break;
       case 'seen':emit({previousVersion:''});break;
       default:throw Error('Unexpected native action');
@@ -97,7 +102,7 @@ async function run(){
     }
     await page.goto(url);
     await page.locator('#library .libbar #atlasUpdateButton').waitFor();
-    assert.equal(await badge.getAttribute('aria-label'),'Обновить 0.4.2');
+    assert.equal(await badge.getAttribute('aria-label'),'Обновить 0.4.3');
     assert.equal(await count('check'),0);
     await page.locator('#hub-tools [data-setup=setup]').click();
     await page.locator('#atlasSetup[open]').waitFor();
@@ -108,7 +113,7 @@ async function run(){
     await shot('hub');
     await badge.click();
     await modal.getByText('Доступно обновление',{exact:true}).waitFor();
-    assert.equal(await modal.locator('.au-versions').textContent(),'0.4.1 → 0.4.2');
+    assert.equal(await modal.locator('.au-versions').textContent(),'0.4.2 → 0.4.3');
     await shot('release');
     await emit({notes:'<img src=x onerror=alert(1)>\n\n'+('Очень длинное изменение. '.repeat(140))});
     assert.equal(await modal.locator('.au-notes img').count(),0);
@@ -140,19 +145,32 @@ async function run(){
       assert.ok(await modal.getByRole('alert').isVisible());
     }
     await modal.locator('.au-check').click();
-    await emit({error:'',checking:false,available:true,latest:'0.4.2',notes:undefined});
+    await emit({error:'',checking:false,available:true,latest:'0.4.3',notes:undefined});
     await modal.locator('.au-release').click();assert.equal(await count('release'),1);
     await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});
     await button(page.locator('#hub-tools'),'Настройки').click();
     await button(config.getByRole('navigation'),'Обновления').click();
     const auto=config.getByRole('switch',{name:'Автоматическая проверка'});
+    const beta=config.getByRole('switch',{name:'Получать бета-версии'});
     assert.ok(await auto.isChecked());
+    assert.equal(await beta.isChecked(),false);
+    assert.equal(await count('betaOn'),0);
     await auto.uncheck();assert.equal(await count('disable'),1);
+    await beta.check();assert.equal(await count('betaOn'),1);
+    assert.ok(await beta.isEnabled()&&!await auto.isChecked());
+    assert.equal(await count('check'),2);
+    await button(config,'Проверить обновления').click();
+    assert.equal(await count('check'),3);
+    assert.ok(await beta.isDisabled()&&!await auto.isChecked());
+    await emit({checking:false,available:true,latest:'0.4.3',notes:undefined});
+    await beta.uncheck();assert.equal(await count('betaOff'),1);
+    assert.equal(await badge.getAttribute('aria-label'),'Обновить 0.4.3');
     await auto.check();assert.equal(await count('enable'),1);
     await config.locator('.au-check').click();
-    assert.equal(await count('check'),3);
+    assert.equal(await count('check'),4);
+    assert.ok(await beta.isDisabled()&&await auto.isDisabled());
     await emit({checking:false,error:'offline'});await shot('settings');
-    await emit({available:true,latest:'0.4.2',error:'',notes:undefined});
+    await emit({available:true,latest:'0.4.3',error:'',notes:undefined});
     await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});
     const before=await count('state');
     await page.evaluate(()=>window.atlasLanguage.set('en'));
@@ -162,7 +180,7 @@ async function run(){
     await button(config,'Continue to installation').waitFor();
     await shot('settings-en');
     await button(config,'Close').click();await config.waitFor({state:'hidden'});
-    assert.equal(await badge.getAttribute('aria-label'),'Update 0.4.2');
+    assert.equal(await badge.getAttribute('aria-label'),'Update 0.4.3');
     await badge.click();
     await modal.locator('.au-notes').filter({hasText:'The canvas remembers'}).waitFor();
     await shot('release-en');
@@ -179,7 +197,7 @@ async function run(){
     await page.evaluate(()=>window.atlasLanguage.set('en'));
     for(const width of [1410,1301,1191,1121,920,800,762,640,390,320])await fit(width,true);
     await page.evaluate(()=>window.atlasLanguage.set('ru'));
-    await emit({latest:'0.4.2'});
+    await emit({latest:'0.4.3'});
     await page.setViewportSize({width:1280,height:840});
     await page.locator('#mode-chat').click();await badge.waitFor();
     await page.locator('#mode-jobs').click();await badge.waitFor();
@@ -191,10 +209,10 @@ async function run(){
     assert.ok(await modal.locator('.au-install').isDisabled());
     await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});
     await badge.waitFor();
-    await emit({installing:false,available:false,latest:'',version:'0.4.2',previousVersion:'0.4.1',build:8});
-    assert.equal(await badge.getAttribute('aria-label'),'Что нового 0.4.2');
+    await emit({installing:false,available:false,latest:'',version:'0.4.3',previousVersion:'0.4.2',build:9});
+    assert.equal(await badge.getAttribute('aria-label'),'Что нового 0.4.3');
     await badge.click();await modal.getByText('Атлас обновлён',{exact:true}).waitFor();
-    assert.equal(await modal.locator('.au-versions').textContent(),'0.4.1 → 0.4.2');
+    assert.equal(await modal.locator('.au-versions').textContent(),'0.4.2 → 0.4.3');
     assert.ok(await modal.locator('.au-install').isHidden());
     await shot('installed');
     await page.keyboard.press('Escape');await badge.waitFor({state:'hidden'});
@@ -216,10 +234,66 @@ async function run(){
     await emit({checking:false,error:'offline'});
     assert.ok(await badge.isHidden());
     await config.locator('.au-check').click();
-    await emit({checking:false,error:'',latest:'0.4.3',available:true});
+    await emit({checking:false,error:'',latest:'0.4.4',available:true,notes:undefined});
+    await beta.check();
+    assert.ok(await beta.isDisabled()&&await config.locator('.au-check').isDisabled());
+    await emit({checking:false,betaError:true});
+    await config.getByRole('alert').filter({hasText:'Стабильные версии проверены'}).waitFor();
+    assert.ok(await button(config,'Перейти к установке').isEnabled());
+    assert.equal(await badge.getAttribute('aria-label'),'Обновить 0.4.4');
+    const preview={available:true,latest:'0.4.5',beta:true,betaError:false,notes:'Beta notes'};
+    await emit(preview);
+    await config.getByRole('heading',{name:'Доступна бета-версия'}).waitFor();
+    assert.equal(await badge.getAttribute('aria-label'),'Бета 0.4.5');
+    await shot('beta-settings');
+    await config.locator('.au-check').click();
+    assert.ok(await button(config,'Установить бета-версию…').isDisabled());
+    await emit({...preview,checking:false,error:'offline'});
+    assert.equal(await badge.getAttribute('aria-label'),'Бета 0.4.5');
+    assert.equal(await config.locator('.au-notes').textContent(),preview.notes);
+    await emit({available:false,latest:'',beta:false,notes:'',error:'offline'});
+    assert.ok(await badge.isHidden()&&await config.locator('.au-install').isHidden()&&await beta.isEnabled());
+    await emit({...preview,error:''});
+    await beta.uncheck();
+    assert.ok(await badge.isHidden()&&await config.locator('.au-install').isHidden());
+    assert.notEqual(await config.locator('.au-notes').textContent(),preview.notes);
+    await emit({...preview,checking:false,betaEnabled:false});
+    assert.ok(await badge.isHidden()&&await config.locator('.au-install').isHidden());
+    assert.notEqual(await config.locator('.au-notes').textContent(),preview.notes);
+    await emit({beta:false,latest:'',available:false,notes:undefined});
+    await beta.check();await emit({...preview,checking:false});
+    await emit({beta:false,latest:'',available:false,notes:undefined});
+    assert.ok(await beta.isChecked()&&await badge.isHidden()&&await config.locator('.au-install').isHidden());
+    assert.notEqual(await config.locator('.au-notes').textContent(),preview.notes);
+    await emit(preview);
+    await page.evaluate(()=>window.atlasLanguage.set('en'));
+    assert.ok(await config.getByRole('switch',{name:'Get beta releases'}).isChecked());
+    await button(config,'Install beta…').waitFor();
+    await page.setViewportSize({width:320,height:530});
+    assert.ok(await config.evaluate(d=>d.scrollWidth<=d.clientWidth&&d.querySelector('.au-install').getBoundingClientRect().bottom<=innerHeight));
+    await shot('beta-settings-narrow');
+    await button(config,'Close').click();await config.waitFor({state:'hidden'});
+    assert.equal(await badge.getAttribute('aria-label'),'Beta 0.4.5');
+    await badge.click();await modal.getByRole('heading',{name:'Beta available'}).waitFor();
+    await modal.getByText(/Beta releases may be unstable/).waitFor();
+    await button(modal,'Install beta…').waitFor();
+    await shot('beta-narrow');
+    await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});
+    assert.equal(await count('install'),1);
+    await page.evaluate(()=>window.atlasLanguage.set('ru'));
+    for(const width of [320,390,760,1280])await fit(width);
+    await page.locator('#hub-profile').click();
+    await button(config.getByRole('navigation'),'Обновления').click();
+    await button(config,'Установить бета-версию…').click();
+    assert.equal(await count('install'),2);
+    assert.ok(await beta.isDisabled()&&await auto.isDisabled());
+    await emit({installing:false});
+    assert.ok(await beta.isEnabled()&&await beta.isChecked());
+    await beta.uncheck();
+    await emit({checking:false,latest:'0.4.4',available:true,beta:false});
     await button(config,'Закрыть').click();
     await badge.waitFor();
-    assert.equal(await badge.getAttribute('aria-label'),'Обновить 0.4.3');
+    assert.equal(await badge.getAttribute('aria-label'),'Обновить 0.4.4');
     assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
     console.log('PASS native update controls, no bridge, offline persistence, release text, EN/RU, widths, preferences and confirmation');
   }finally{await browser.close();}

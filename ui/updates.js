@@ -37,7 +37,8 @@
     n.append(path);return n;
   }
 
-  let state={version:'',automatic:true},seenBuild='';
+  const betaRisk='В бета-версиях возможны сбои. Перед установкой сохраните копии важных проектов.';
+  let state={version:'',automatic:true,betaEnabled:false},seenBuild='';
   const views=new Set();
   // Decode the icon ahead of the first dialog paint, including after a theme change.
   const logo=new Image(53,53);
@@ -71,17 +72,20 @@
     }
   }
   function start(action){
-    if(state.installing||state.checking)return;
+    if(state.installing||state.checking||action==='install'&&!state.available)return;
     state={...state,checking:action==='check',installing:action==='install',error:''};
     paint();
     send(action);
   }
   function paint(){
-    const {available,latest,previousVersion,build,version}=state;
+    const {available,latest,previousVersion,build,version,beta}=state;
     badge.hidden=!available&&(!previousVersion||seenBuild===String(build));
-    if(!badge.hidden){
-      const label=available?(window.atlasLanguage.lang==='en'?'Update':'Обновить'):t('Что нового');
-      badge.dataset.kind=available?'update':'news';
+    if(badge.hidden){
+      badge.replaceChildren();badge.removeAttribute('aria-label');badge.removeAttribute('title');
+      delete badge.dataset.kind;
+    }else{
+      const label=!available?t('Что нового'):beta?t('Бета'):window.atlasLanguage.lang==='en'?'Update':'Обновить';
+      badge.dataset.kind=beta?'beta':available?'update':'news';
       badge.toggleAttribute('data-extended',!!available&&latest.length>10);
       badge.title=label+' '+(available?latest:version);
       badge.setAttribute('aria-label',badge.title);
@@ -93,14 +97,18 @@
   function receive(event){
     const next=event.detail;
     if(!next||typeof next.version!=='string')return;
-    // Keep an announced release visible while rechecking, offline or awaiting a restart.
+    // При отключении бета-версий нативное приложение возвращает сохранённый стабильный выпуск.
     const sameBuild=next.version===state.version&&next.build===state.build;
-    if(sameBuild&&state.available&&(!next.available||!next.latest)){
-      state={...next,available:true,latest:state.latest,notes:state.notes};
+    const betaEnabled=next.betaEnabled===true,beta=next.beta===true;
+    const allowed=!beta||betaEnabled;
+    const available=!!(allowed&&next.available&&next.latest);
+    const keep=sameBuild&&state.available&&(!state.betaEnabled||betaEnabled);
+    if(keep&&!available&&(!state.beta||next.checking||next.installing)){
+      state={...next,betaEnabled,available:true,latest:state.latest,beta:state.beta,notes:state.notes};
     }else{
-      const cached=sameBuild&&state.available&&state.latest===next.latest;
-      state={...next,available:!!(next.available&&next.latest),
-        notes:next.notes||(cached?state.notes:'')};
+      const cached=keep&&state.latest===next.latest&&state.beta===beta;
+      state={...next,betaEnabled,available,beta:available&&beta,latest:available?next.latest:'',
+        notes:allowed?next.notes||(cached?state.notes:''):''};
     }
     paint();
   }
@@ -114,6 +122,19 @@
     const list=node('ul');
     for(const line of lines)list.append(node('li','',line.slice(2)));
     container.replaceChildren(list);
+  }
+  function preferenceSwitch(root,label,description,on,off){
+    const control=node('input'),row=node('label','ap-row'),copy=node('div','ap-copy');
+    const help=node('small','',description);
+    help.id='au-'+on+'-help';
+    control.type='checkbox';control.dataset.instant='';
+    control.setAttribute('role','switch');
+    control.setAttribute('aria-label',label);
+    control.setAttribute('aria-describedby',help.id);
+    control.onchange=()=>send(control.checked?on:off);
+    copy.append(node('strong','',label),help);
+    row.append(copy,control);root.append(row);
+    return control;
   }
   function details(content,actions,signal,inPreferences=false){
     const root=node('div','au-view');
@@ -137,22 +158,19 @@
     footer.append(restart,install);
     actions.append(footer);
 
-    const automatic=node('input');
+    let automatic,betaEnabled,warning;
+    root.append(top);
     if(inPreferences){
-      automatic.type='checkbox';automatic.dataset.instant='';
-      automatic.setAttribute('role','switch');
-      automatic.setAttribute('aria-label','Автоматическая проверка');
-      automatic.onchange=()=>send(automatic.checked?'enable':'disable');
-      const row=node('label','ap-row'),copy=node('div','ap-copy');
-      copy.append(node('strong','','Автоматическая проверка'),
-        node('small','','Раз в 12 часов Атлас проверяет новые версии на GitHub. Установку запускаете вы.'));
-      row.append(copy,automatic);
-      root.append(top,row,controls);
+      automatic=preferenceSwitch(root,'Автоматическая проверка',
+        'Раз в 12 часов Атлас проверяет новые версии на GitHub. Установку запускаете вы.','enable','disable');
+      betaEnabled=preferenceSwitch(root,'Получать бета-версии',betaRisk,'betaOn','betaOff');
+      root.append(controls);
     }else{
       heading.id='au-heading';heading.tabIndex=-1;
       const close=button('au-close','',()=>content.closest('dialog').close());
       close.setAttribute('aria-label','Закрыть');close.append(mark('close'));top.append(close);
-      root.append(top);
+      warning=node('p','au-beta-warning',betaRisk);
+      root.append(warning);
     }
     root.append(error,notesHeading,notes);
     if(!inPreferences)root.append(controls);
@@ -162,13 +180,14 @@
     checked.append(status);
     let shownUpdate='',shownNotes;
     function render(){
-      const {automatic:enabled,version,previousVersion,available,latest,lastChecked,checking,installing,build}=state;
+      const {automatic:enabled,version,previousVersion,available,latest,lastChecked,checking,installing,build,beta}=state;
       const ready=!!version;
+      const betaError=state.betaEnabled&&state.betaError;
       const updated=!available&&!!previousVersion;
       if(updated)shownUpdate=String(build);
       const message=!ready?'Получаем сведения о версии…':
-        available?'Доступно обновление':updated?'Атлас обновлён':
-        lastChecked&&!state.error&&!checking?'Установлена актуальная версия':'Атлас';
+        beta?'Доступна бета-версия':available?'Доступно обновление':updated?'Атлас обновлён':
+        lastChecked&&!state.error&&!betaError&&!checking?'Установлена актуальная версия':'Атлас';
       heading.textContent=message;
       versions.replaceChildren();
       if(ready){
@@ -178,17 +197,20 @@
       }
       check.disabled=!!(checking||installing);
       check.textContent=checking?'Проверяем обновления…':'Проверить обновления';
-      automatic.disabled=!ready;automatic.checked=!!enabled;
+      if(inPreferences){
+        automatic.disabled=betaEnabled.disabled=!ready||check.disabled;
+        automatic.checked=!!enabled;betaEnabled.checked=state.betaEnabled;
+      }else warning.hidden=!beta;
       status.replaceChildren();
       if(lastChecked)status.append(node('span','','Последняя проверка'),' ',window.atlasLanguage.date(lastChecked,'time'));
       check.setAttribute('aria-busy',String(!!checking));
-      error.hidden=!state.error;
-      error.textContent=errors[state.error]||'';
+      error.hidden=!state.error&&!betaError;
+      error.textContent=errors[state.error]||(betaError?'Не удалось проверить бета-версии. Стабильные версии проверены.':'');
       const text=state.notes||t('Описание выпуска пока недоступно.');
       if(shownNotes!==text){renderNotes(notes,text);shownNotes=text;}
       notes.hidden=notesHeading.hidden=!ready;
       install.disabled=!ready||!!(checking||installing)||['readOnly','invalid','unavailable'].includes(state.error);
-      install.textContent=installing?'Установка…':'Перейти к установке';
+      install.textContent=installing?'Установка…':beta?'Установить бета-версию…':'Перейти к установке';
       footer.hidden=!available;
     }
     views.add(render);render();
