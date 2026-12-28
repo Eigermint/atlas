@@ -140,6 +140,16 @@ async function scenario(p,q,a,b,board,control){
   assert.deepEqual(await b.team('live',{board,job:remoteWriter.job,after:0}),{revision:0,chars:0});
   assert.equal(remote.pins.length,1);
   assert.equal(await q.locator('.live-preview iframe').count(),0);
+  await p.waitForFunction(()=>!document.getElementById('world').getAnimations().length);
+  const labels=await p.locator('.live-agent span').evaluateAll(nodes=>nodes.map(node=>{
+    const view=node.closest('.viewport').getBoundingClientRect(),r=node.getBoundingClientRect();
+    return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,
+      space:Math.min(r.left-view.left,view.right-r.right,r.top-view.top,view.bottom-r.bottom)};
+  }));
+  assert.equal(labels.length,2);
+  assert.ok(labels.every(r=>r.space>=3),JSON.stringify(labels));
+  const [first,second]=labels;
+  assert.ok(first.right<=second.x||second.right<=first.x||first.bottom<=second.y||second.bottom<=first.y);
   await shot(p,'working');
   await button(own,'Закрыть обсуждение').click();
   assert.equal(await transform(),initialCamera);

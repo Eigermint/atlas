@@ -37,7 +37,19 @@ async function run(){
     await second.locator('#intro-name').waitFor();
     assert.equal((await other.evaluate(()=>window.atlasHost.api('intro'))).value.goal,'solo');
     await other.close();
-    await panel.locator('#intro-name').fill('Марина');await step('next');
+    await panel.locator('#intro-name').fill('Марина');
+    let resume;
+    const pending=new Promise(resolve=>{resume=resolve;});
+    const save=async route=>{
+      if(route.request().postDataJSON()?.action==='profile')await pending;
+      await route.continue();
+    };
+    await page.route('**/api/team',save);
+    await step('next');
+    try{assert.ok(await panel.locator('[data-step="next"]').isDisabled());}
+    finally{resume();}
+    await panel.getByRole('heading',{name:'Добавить помощника?'}).waitFor();
+    await page.unroute('**/api/team',save);
     await step('next');await step('begin');await phase('intro');
     await shot('intro');await page.mouse.move(380,394);
     assert.equal(await panel.locator('.lesson').getAttribute('data-phase'),'intro');

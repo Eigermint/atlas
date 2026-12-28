@@ -75,9 +75,13 @@ window.createCanvasActivity=function(ui,{layer,options,tool,open,thread,previewC
       const marker=cursors.get(item.job)||el('div','live-agent');
       marker.className='live-agent '+color(job(item.job)?.model)+(a.point?' at-target':'');
       const x=a.point?.x??.04,y=a.point?.y??0;
-      marker.classList.toggle('to-left',x>.74||x>.26&&n%2===0);marker.classList.toggle('to-top',y>.6);
+      // Split labels only when both sides fit a name, its pointer and an inset.
+      const split=Math.min(x,1-x)*s.w*camera.k>=184;
+      const left=split?n%2===0:x>.5;
+      marker.classList.toggle('to-left',left);marker.classList.toggle('to-top',y>.5);
       marker.style.left=(x*100)+'%';marker.style.top=(y*100)+'%';
-      marker.style.setProperty('--shift',(x>.26&&x<=.74?Math.floor(n/2):n)*28+'px');
+      marker.style.setProperty('--room',(left?x:1-x)*s.w+'px');
+      marker.style.setProperty('--shift',(split?Math.floor(n/2):n)*28+'px');
       if(!marker.firstChild)marker.append(raw(item.label));
       if(marker.parentNode!==s.area)s.area.append(marker);
       cursors.set(item.job,marker);keep.add(item.job);

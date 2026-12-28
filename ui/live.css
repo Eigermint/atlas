@@ -119,7 +119,8 @@ body[data-mode] .live-avatar{display:grid;place-items:center;flex:none;width:28p
 .live-render iframe{border:0;max-width:none;transform-origin:top left;pointer-events:none;background:white}
 .live-agent{position:absolute;z-index:4;transform:scale(var(--read-scale,1));transform-origin:0 0;pointer-events:none;--cursor:#8049db}
 .live-agent.ember{--cursor:#c45016}
-.live-agent span{position:absolute;top:calc(11px + var(--shift));left:10px;max-width:140px;padding:4px 9px;background:var(--cursor);color:white;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:550 12px/1.25 Onest,sans-serif;border-radius:7px;box-shadow:0 2px 6px #15111f38}
+.viewport:has(.live-agent.to-top) .shield::after{top:8px;bottom:auto}
+.live-agent span{position:absolute;top:calc(11px + var(--shift));left:10px;max-width:clamp(34px,calc(var(--room) / var(--read-scale,1) - 44px),140px);padding:4px 9px;background:var(--cursor);color:white;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:550 12px/1.25 Onest,sans-serif;border-radius:7px;box-shadow:0 2px 6px #15111f38}
 .live-agent.at-target:before{content:'';position:absolute;top:0;left:0;width:15px;height:19px;background:var(--cursor);clip-path:polygon(0 0,100% 70%,57% 70%,40% 100%)}
 .live-agent.to-left span{left:auto;right:9px}
 .live-agent.to-top span{top:auto;bottom:calc(14px + var(--shift))}

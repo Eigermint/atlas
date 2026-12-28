@@ -481,14 +481,18 @@ async function handle(action){
   await restore();paint();
  }
 }
-async function run(action){
+async function run(action,trigger){
  if(busy)return;
  busy=true;app.setAttribute('aria-busy','true');
+ trigger?.setAttribute('aria-disabled','true');
  const status=app.querySelector('.introStatus');
  if(action==='confirm'&&status)status.textContent=t('Помощник подбирает настройки…');
  try{await handle(action)}
  catch(error){fail(error.message)}
- finally{busy=false;app.removeAttribute('aria-busy');if(status)status.textContent=''}
+ finally{
+  trigger?.removeAttribute('aria-disabled');
+  busy=false;app.removeAttribute('aria-busy');if(status)status.textContent='';
+ }
 }
 app.addEventListener('keydown',e=>e.stopPropagation());
 app.addEventListener('cancel',e=>{
@@ -499,7 +503,7 @@ app.addEventListener('cancel',e=>{
 });
 app.addEventListener('click',e=>{
  const button=e.target.closest('button[data-step]');
- if(button)run(button.dataset.step);
+ if(button)run(button.dataset.step,button);
 });
 app.addEventListener('input',e=>{
  const el=e.target;
