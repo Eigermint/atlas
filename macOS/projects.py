@@ -243,6 +243,8 @@ def compact(archive):
     intern(archive['project'])
     history=[]
     for entry in archive['versions']:
+        # Keep older portable archives identical when no author was recorded.
+        if not entry.get('author'):entry.pop('author',None)
         intern(entry['snapshot'])
         history.append(entry)
     archive.update(schema=2,blobs=blobs,versions=history)
