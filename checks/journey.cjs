@@ -253,8 +253,26 @@ async function oldThread(page,a,{personal}){
   await btn(page.getByRole('navigation',{name:'Рабочее пространство'}),'Задачи').click();
   const tasks=page.locator('#atlasTasks');
   await btn(tasks,/Хорошо ли видно срок входа/).click();
+  // Resuming a window can refresh the board while navigation is waiting for its first page.
+  await page.addInitScript(target=>{
+    if(window!==window.top||new URLSearchParams(location.hash.slice(1)).get('event')!==target)return;
+    const fetch=window.fetch.bind(window);
+    window.boardReads=0;
+    window.fetch=async (url,options)=>{
+      const result=await fetch(url,options);
+      if(url!=='/api/team'||!options?.body)return result;
+      const body=JSON.parse(options.body);
+      if(body.action!=='state'||body.event)return result;
+      if(++window.boardReads===1){
+        await result.clone().text();
+        document.dispatchEvent(new Event('visibilitychange'));
+      }else await new Promise(resolve=>setTimeout(resolve,200));
+      return result;
+    };
+  },ask.id);
   await btn(tasks,'Обсудить').click();
   await page.locator('.at-found[data-event="'+ask.id+'"]').waitFor();
+  assert.ok(await page.evaluate(()=>window.boardReads>=2));
   assert.ok(await page.locator('.at-message').count()<=201);
   await page.goto(a.origin+'/index.html?item='+personal+'#mode=chat&thread='+root+'&event='+root);
   await page.locator('.at-found').getByText('Старое обсуждение',{exact:true}).waitFor();

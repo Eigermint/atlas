@@ -240,14 +240,27 @@ window.atlasCollab=(()=>{
     peer.style.transform='translate('+value.x+'px,'+value.y+'px) scale('+(1/camera.k)+')';
     clearTimeout(positionTimer);positionTimer=setTimeout(()=>{peer.hidden=true;},10000);
   }
-  let boardRead=0;
-  async function updateBoard() {
+  let latestRead;
+  function updateBoard(){
+    const read={};
+    latestRead=read;
+    read.done=loadState(read);
+    return read.done;
+  }
+  async function loadState(read){
     if(!panel||!current())return;
-    const board=current(),read=++boardRead;
+    const board=current();
     const result=await call('state',{board});
-    if(current()!==board||read!==boardRead)return;
-    roomState=result;
+    if(current()!==board)return;
+    // Navigation must wait for the state actually rendered, including a concurrent refresh.
+    if(read!==latestRead)return latestRead.done;
     const info=result.room;
+    if(info&&!document.hidden){
+      await host.syncBoard(true);await host.sharedChoices();
+      if(current()!==board)return;
+      if(read!==latestRead)return latestRead.done;
+    }
+    roomState=result;
     const count=window.atlasScope.count(result.jobs);
     setText(tabs.get('jobs'),tabNames.jobs+(count?'  '+count:''));
     const label=byId('teamServer');
@@ -260,8 +273,6 @@ window.atlasCollab=(()=>{
       label.title=info.error||(route.isInternet(info.server)?window.atlasLanguage.t('Через интернет')+' · '+route.ownerId(info.server):info.server);
       label.classList.toggle('at-alert',!!info.error||!!info.queued);
       updatePeer(info);
-      if(!document.hidden){await host.syncBoard(true);await host.sharedChoices();}
-      if(current()!==board||read!==boardRead)return;
       const viewer=info.role==='viewer'||info.state==='revoked';
       document.body.classList.toggle('team-readonly',viewer);
       if(viewer)setText(label,info.state==='revoked'?'Доступ отозван':'Только просмотр');
