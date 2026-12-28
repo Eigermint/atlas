@@ -151,6 +151,7 @@ async function scenario(p,q,a,b,board,control){
   assert.ok(labels.every(r=>r.space>=3),JSON.stringify(labels));
   const [first,second]=labels;
   assert.ok(first.right<=second.x||second.right<=first.x||first.bottom<=second.y||second.bottom<=first.y);
+  await p.frameLocator('.live-preview iframe').getByRole('button',{name:'К датам'}).waitFor();
   await shot(p,'working');
   await button(own,'Закрыть обсуждение').click();
   assert.equal(await transform(),initialCamera);
@@ -158,6 +159,16 @@ async function scenario(p,q,a,b,board,control){
   await p.locator('#world:not(.draft-focus)').waitFor({state:'attached'});
   await pin.click();
   await p.locator('.live-preview iframe').waitFor();
+  for(const [width,height] of [[540,730],[390,700],[1440,910]]){
+    await p.setViewportSize({width,height});
+    await p.waitForFunction(()=>{
+      const view=document.querySelector('.live-preview');
+      const panel=view.getBoundingClientRect(),frame=view.querySelector('iframe').getBoundingClientRect();
+      return frame.width>0&&frame.height>0&&frame.top>=panel.top&&frame.bottom<=panel.bottom&&
+        frame.left>=panel.left&&frame.right<=panel.right;
+    });
+    if(width===540)await shot(p,'draft-narrow');
+  }
   await p.mouse.move(260,300);
   await p.mouse.wheel(0,20);
   await p.locator('#world:not(.draft-focus)').waitFor({state:'attached'});
