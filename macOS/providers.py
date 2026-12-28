@@ -300,15 +300,16 @@ def _http(cfg, secret, prompt, deadline, cancel, cursor="", on_html=None):
                 _require(not _HIDDEN.search(decoded["text"]), _BAD_REPLY)
             outcome.append(decoded)
         except _Failure as error:
-            outcome.append(error)
+            # Holding the exception retains the worker stack, potentially including a full prompt.
+            outcome.append(str(error))
         except ssl.SSLError:
-            outcome.append(_Failure("Не удалось проверить защищённое соединение с сервисом."))
+            outcome.append("Не удалось проверить защищённое соединение с сервисом.")
         except TimeoutError:
-            outcome.append(_Failure(_TIMEOUT))
+            outcome.append(_TIMEOUT)
         except (ValueError, RecursionError, AttributeError, KeyError, TypeError, IndexError, OverflowError):
-            outcome.append(_Failure(_BAD_REPLY))
+            outcome.append(_BAD_REPLY)
         except (OSError, http.client.HTTPException):
-            outcome.append(_Failure("Сервис недоступен. Проверьте адрес и состояние запроса."))
+            outcome.append("Сервис недоступен. Проверьте адрес и состояние запроса.")
         finally:
             conn.close()
             finished.set()
@@ -327,8 +328,8 @@ def _http(cfg, secret, prompt, deadline, cancel, cursor="", on_html=None):
                 pass
         raise
     _require(outcome, _BAD_REPLY)
-    if isinstance(outcome[0], _Failure):
-        raise outcome[0]
+    if isinstance(outcome[0], str):
+        raise _Failure(outcome[0])
     _require(isinstance(outcome[0], dict), _BAD_REPLY)
     return outcome[0]
 

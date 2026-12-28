@@ -117,6 +117,8 @@ async function scenario(p,q,a,b,board,control){
   await other.locator('textarea').fill('');
   await p.bringToFront();
   const pin=p.locator('.card[data-id=one] .ws-point');
+  const transform=()=>p.locator('#world').evaluate(n=>n.style.transform);
+  const initialCamera=await transform();
   await pin.click();
   await own.getByText(/^Сколько стоит/).waitFor();
   const prompt='@Дизайнер добавь цену рядом с кнопкой. @Критик проверь узкий экран.';
@@ -138,6 +140,11 @@ async function scenario(p,q,a,b,board,control){
   assert.equal(remote.pins.length,1);
   assert.equal(await q.locator('.live-preview iframe').count(),0);
   await shot(p,'working');
+  await button(own,'Закрыть обсуждение').click();
+  assert.equal(await transform(),initialCamera);
+  assert.equal(await p.locator('.live-preview iframe').count(),0);
+  await pin.click();
+  await p.locator('.live-preview iframe').waitFor();
   await button(p,'Пауза просмотра').click();
   await button(p,'Продолжить просмотр').click();
   await own.getByRole('button',{name:'Следить'}).first().click();

@@ -210,6 +210,31 @@ class HTTPTests(unittest.TestCase):
             self.assertNotIn("private-key-for-test", str(error.exception))
             self.assertEqual(len(self.server.calls), count + 1)
 
+    def test_rejected_request_releases_its_preview_without_waiting_for_cycle_collection(self):
+        import gc
+        import weakref
+        def fail():
+            def preview(html, count):
+                self.fail('HTTP error text must never be shown in a preview')
+            ref = weakref.ref(preview)
+            try:
+                providers.ask(dict(self.cfg, model='error'), '', 'x'*65536,
+                              threading.Event(), lambda message: None, on_html=preview)
+            except ValueError:
+                return ref
+            self.fail('Unexpected success')
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            ref = fail()
+            deadline = time.monotonic() + 1
+            while ref() and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertIsNone(ref())
+        finally:
+            if enabled:
+                gc.enable()
+
     def test_cancel_before_and_during_send(self):
         cancel = threading.Event()
         with self.assertRaisesRegex(ValueError, "отменён"):

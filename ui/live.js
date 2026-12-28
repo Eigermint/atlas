@@ -57,7 +57,9 @@ window.createAtlasLive=function(ui,{options,tool,editable,drawVotes,refreshBallo
     const draft=activity.hasPreview()?layer.querySelector('.live-render'):null;
     const match=draft&&items.length===1?Math.min(draft.clientWidth/items[0].w,draft.clientHeight/(items[0].h-HEAD)):1.6;
     const k=Math.max(.00005,Math.min(1.6,match,(space-30)/(right-left),(stage.clientHeight-98)/(bottom-top)));
+    if(!card.framed)card.view={...camera};
     camera={k,x:(space-(right-left)*k)/2-left*k,y:(stage.clientHeight-58-(bottom-top)*k)/2-top*k};
+    card.framed={...camera,page:activePage};
     paint(true);layout();
   }
   for(const event of ['pointerdown','wheel','gesturestart']){
@@ -72,6 +74,10 @@ window.createAtlasLive=function(ui,{options,tool,editable,drawVotes,refreshBallo
     layer.classList.remove('has-thread');
     card=null;
     activity.reset();activity.sync();
+    const view=old.framed;
+    if(!old.moved&&view?.page===activePage&&view.k===camera.k&&view.x===camera.x&&view.y===camera.y){
+      camera=old.view;paint(canvas);
+    }
     if(focus)(old.origin?.isConnected?old.origin:byId('discussionPin')).focus({preventScroll:true});
   }
   function mode(value){
