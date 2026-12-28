@@ -32,7 +32,8 @@ def download_caddy(dest, arch):
     url = f"https://github.com/caddyserver/caddy/releases/download/v{CADDY}/{filename}"
     archive = dest.parent / filename
     subprocess.run(["curl", "--proto", "=https", "--proto-redir", "=https",
-                    "-fsSL", "--retry", "3", "--max-time", "180", "-o", archive, url],
+                    "-fsSL", "--retry", "3", "--retry-all-errors", "--retry-max-time", "180",
+                    "--max-time", "180", "-o", archive, url],
                    check=True)
     if hashlib.sha512(archive.read_bytes()).hexdigest() != CADDY_SHA512[arch]:
         raise SystemExit(f"Checksum mismatch for {filename}")

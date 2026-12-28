@@ -129,6 +129,7 @@ async function scenario(p,q,a,b,board,control){
   await own.locator('.live-job').nth(1).waitFor();
   await p.locator('.live-preview iframe').waitFor();
   await p.locator('.live-agent span').nth(1).waitFor();
+  await p.locator('#world.draft-focus .draft-source[data-id=one]').waitFor();
   assert.equal(await p.locator('.live-preview iframe').getAttribute('sandbox'),'');
   assert.equal(await p.locator('.live-preview iframe').count(),1);
   assert.ok(!(await p.locator('.live-preview iframe').getAttribute('srcdoc')).includes('private analysis'));
@@ -143,8 +144,12 @@ async function scenario(p,q,a,b,board,control){
   await button(own,'Закрыть обсуждение').click();
   assert.equal(await transform(),initialCamera);
   assert.equal(await p.locator('.live-preview iframe').count(),0);
+  await p.locator('#world:not(.draft-focus)').waitFor({state:'attached'});
   await pin.click();
   await p.locator('.live-preview iframe').waitFor();
+  await p.mouse.move(260,300);
+  await p.mouse.wheel(0,20);
+  await p.locator('#world:not(.draft-focus)').waitFor({state:'attached'});
   await button(p,'Пауза просмотра').click();
   await button(p,'Продолжить просмотр').click();
   await own.getByRole('button',{name:'Следить'}).first().click();

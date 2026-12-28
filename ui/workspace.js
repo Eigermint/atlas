@@ -104,7 +104,7 @@ window.createAtlasWorkspace=function(ui){
     if(name==='jobs')tasks.show(restored?.tasks);
     refreshBack();
     live.mode(canvas);
-    if(!canvas&&!box)ui.dashboard(false).catch(report);
+    if(!canvas)ui.dashboard(false).catch(report);
     if(canvas)schedule();
     window.atlasCanvas.previews?.(canvas);
     selection();

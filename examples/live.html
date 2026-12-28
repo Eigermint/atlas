@@ -2460,7 +2460,7 @@ function compareSelection(idA,idB){
   if(!records.has(idA)||!records.has(idB)||idA===idB)return false;
   openCompare({pkg:data,id:idA},{pkg:data,id:idB});return true;
 }
-window.atlasCanvas={selection:canvasSelection,focus:focusSelection,inspect:inspectMode,inspectTree,compare:compareSelection,previews:canvasPreviews};
+window.atlasCanvas={selection:canvasSelection,focus:focusSelection,inspect:inspectMode,inspectTree,compare:compareSelection,previews:canvasPreviews,previewTarget};
 
 function screenMembership(pkg,entries,id,file,restore){
   const screens=pkg.screens.slice(),removed=(pkg.removedScreens||[]).slice();
@@ -2726,6 +2726,21 @@ function measure(s) {
 function frameSize(frame,s){
   frame.style.width=s.width+'px';frame.style.height=s.height+'px';frame.style.transform='scale('+s.w/s.width+')';
 }
+let draftTarget='';
+function previewTarget(id){
+  if(id===draftTarget)return;
+  records.get(draftTarget)?.card?.classList.remove('draft-source');
+  draftTarget=id;
+  world.classList.toggle('draft-focus',!!id);
+  if(id){
+    records.get(id)?.card?.classList.add('draft-source');
+    return;
+  }
+  // Recheck the real camera after the automatic side-by-side framing has ended.
+  for(const s of pageScreens)if(s.near&&!s.live&&!s.frame&&s.card){
+    s.near=false;observer.unobserve(s.card);observer.observe(s.card);
+  }
+}
 function queuePreview(s){
   if(s.live||stage.inert||world.classList.contains('asleep'))return;
   previewQueue.add(s);
@@ -2813,6 +2828,7 @@ function mount(s){
   if(s.live||s.card.hidden||!s.near||stage.inert){
     removeFrame(s);s.thumbnail?.remove();s.thumbnail=null;return false;
   }
+  if(draftTarget&&draftTarget!==s.id&&!s.frame)return false;
   if(s.thumbnail instanceof HTMLCanvasElement&&!s.thumbnail.isConnected)s.area.prepend(s.thumbnail);
   if(camera.k<LOD)return makeThumbnail(s);
   if(s.frame)return false;

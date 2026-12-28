@@ -131,9 +131,12 @@ class Exchange(unittest.TestCase):
 
     def test_cursor_on_a_separate_channel(self):
         self.share()
-        ready=lambda s:s['room']['connection']=='online' and not s['room']['queued']
-        self.wait(self.a,ready)
-        other=self.wait(self.b,ready)
+        # A fresh connection exchanges capabilities on the durable channel. Wait for both
+        # acknowledgements before asserting that cursor movement alone does not bump rev.
+        def ready(pair):
+            return (all(s['inplace'] and s['room']['connection']=='online' and not s['room']['queued']
+                        for s in pair) and pair[0]['room']['cursor']==pair[1]['room']['cursor'])
+        _,other=eventually(lambda:[p.call('state',board=self.board) for p in (self.a,self.b)],ready)
         self.a.call('presence',board=self.board,point={'x':27,'y':31,'page':'First'})
         result=self.b.call('watch',board=self.board,rev=other['rev'],pointer=0)
         if not result.get('presence'):

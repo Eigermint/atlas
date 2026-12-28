@@ -18,6 +18,8 @@ body[data-mode=canvas] #stage{--paper:var(--ws-sheet);--grid:color-mix(in srgb,v
 body[data-mode=canvas] .viewport{border-radius:calc(12px * var(--read-scale,1))}
 body[data-mode=canvas] #stage .controls .ws-ask{background:transparent;color:var(--ws-accent);border-left:1px solid var(--ws-border);border-radius:0 8px 8px 0}
 body[data-mode=canvas] #stage .controls .ws-ask:hover{background:var(--ws-tint)}
+#world.draft-focus .card:not(.draft-source,.running):not(:has(.live-agent)){opacity:.3}
+#world.draft-focus #edges{visibility:hidden}
 #stage .ws-point,#stage .review-pin{background:#3065eb;color:white;box-shadow:0 2px 6px #07163842,0 0 0 3px #4e79fc38}
 #stage .ws-point:hover,#stage .review-pin:hover{background:#174ccf}
 #stage .ws-point.is-closed{background:#107d69;box-shadow:none}

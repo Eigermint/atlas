@@ -173,8 +173,10 @@ window.createCanvasActivity=function(ui,{layer,options,tool,open,thread,previewC
     const jobs=available()?state.jobs.filter(j=>!j.finished&&(!thread()||j.thread!==thread())&&liveFor(j.id)):[];
     const key=JSON.stringify([jobs,following,document.documentElement.lang]);
     if(key!==dockStamp){dockStamp=key;list(dock,jobs);}
-    const wanted=available()&&active().find(a=>valid(a)&&a.task==='variant'&&a.local&&a.job!==dismissed&&
-      (following?following===a.job:thread()&&job(a.job)?.thread===thread()));
+    const eligible=a=>valid(a)&&a.task==='variant'&&a.local&&a.job!==dismissed&&
+      (following?following===a.job:thread()&&job(a.job)?.thread===thread());
+    // Reordering progress messages must not replace a running preview.
+    const wanted=available()&&(active().find(a=>a.job===watching&&eligible(a))||active().find(eligible));
     const next=wanted?wanted.job:'';
     if(next===watching)return;
     clear();

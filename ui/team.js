@@ -127,7 +127,9 @@ window.atlasCollab=(()=>{
     }
     seen=true;
   }
+  let pendingOverview;
   async function dashboard(force=true) {
+    clearTimeout(pendingOverview);
     const box=await call('dashboard');
     const changed=overview && JSON.stringify(overview.projects)!==JSON.stringify(box.projects);
     const hash=JSON.stringify([box.profile,box.jobs,box.inbox,box.activity,box.projects,box.status]);
@@ -384,7 +386,11 @@ window.atlasCollab=(()=>{
         }
         if(result.rev!==rev){
           rev=result.rev;
-          await dashboard(false);
+          if(!document.hidden&&workspace?.mode()==='canvas'&&panel.hidden){
+            // Keep the active task live without transferring the whole library on each job step.
+            clearTimeout(pendingOverview);
+            pendingOverview=setTimeout(()=>dashboard(false).catch(report),750);
+          }else await dashboard(false);
           if(!onHub&&!document.hidden)await updateBoard();
         }
         notified=false;
@@ -495,7 +501,7 @@ window.atlasCollab=(()=>{
     chat.selection();workspace?.selection();
   });
   addEventListener('atlas-discuss',e=>discuss(e.detail?.ask));
-  addEventListener('pagehide',()=>{dead=true;clearTimeout(positionTimer);});
+  addEventListener('pagehide',()=>{dead=true;clearTimeout(positionTimer);clearTimeout(pendingOverview);});
   addEventListener('pageshow',()=>{dead=false;watch();});
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden)Promise.all([dashboard(),updateBoard()]).catch(report);
