@@ -134,7 +134,11 @@ async function scrollOwnership(page) {
   const field = estimate.frameLocator('.live-frame').getByLabel('Количество');
   await field.fill('3');
   const body = estimate.frameLocator('.live-frame').locator('body');
-  await body.evaluate(n => n.style.minHeight = '300vh');
+  await body.evaluate(async n => {
+    n.style.minHeight = '300vh';
+    // Wait for the scrollable surface to be painted before delivering the wheel event.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   const fixed = await view();
   await moveOver(estimate.locator('.live-frame'));
   await page.mouse.wheel(0, 120);

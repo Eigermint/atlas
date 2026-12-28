@@ -386,21 +386,28 @@ window.createAtlasHub = function (hub) {
   function updateProfile() {
     if(!desktop)return;
     const name=team.profile?.name,custom=name&&name!=='Этот Mac',profile=byId('hub-profile');
-    const info=el('span','hub-copy');
-    info.append(custom?rawNode('strong','',name):el('strong','','Мой профиль'),el('small','','Этот Mac'));
-    const avatar=el('span','hub-avatar',custom?Array.from(name)[0]:'A');
-    avatar.setAttribute('aria-hidden','true');
-    profile.title=custom?name:'';
-    profile.replaceChildren(avatar,info,icon('next'));
+    if(!profile.firstChild||profile.title!==(custom?name:'')){
+      const info=el('span','hub-copy');
+      info.append(custom?rawNode('strong','',name):el('strong','','Мой профиль'),el('small','','Этот Mac'));
+      const avatar=el('span','hub-avatar',custom?Array.from(name)[0]:'A');
+      avatar.setAttribute('aria-hidden','true');
+      profile.title=custom?name:'';
+      profile.replaceChildren(avatar,info,icon('next'));
+    }
     for(const id of ['work','inbox','chat']) {
       const nav=hub.querySelector('[data-nav="'+id+'"]');
       const count=id==='work'?window.atlasScope.count(team.jobs):id==='chat'?team.inbox.filter(i=>i.unread).length:team.inbox.length;
-      nav.querySelector('small')?.remove();
-      if(count){
-        const badge=el('small','hub-count',String(count));
-        badge.setAttribute('aria-hidden','true');nav.append(badge);
+      const badge=nav.querySelector('small');
+      if(!count){
+        badge?.remove();nav.removeAttribute('aria-description');
+      }else if(badge?.textContent!==String(count)){
+        if(badge)badge.firstChild.data=String(count);
+        else{
+          const next=el('small','hub-count',String(count));
+          next.setAttribute('aria-hidden','true');nav.append(next);
+        }
         nav.setAttribute('aria-description',String(count));
-      }else nav.removeAttribute('aria-description');
+      }
     }
   }
   function pin(row) {

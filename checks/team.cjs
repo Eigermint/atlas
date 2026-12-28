@@ -8,6 +8,7 @@ const os=require('node:os');
 const {client,services}=require('./clients.cjs');
 const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 const engine=process.env.ATLAS_ENGINE||'chromium';
+const {waitForRoom}=require('./journey.cjs');
 
 function screen(title,choice) {
   return `<!doctype html><meta charset="utf-8"><title>${title}</title><style>
@@ -77,14 +78,7 @@ async function shot(page,id) {
     }
     await page.goto(a.origin+'/library.html');
     await page.locator('#hub-home').waitFor();
-    const start=Date.now();
-    const pendingChanges=async()=>{
-      const s=await a.team('state',{board});
-      if(s.room.pending)return s;
-      await a.team('watch',{rev:s.rev});return null;
-    };
-    while(!(await pendingChanges())){if(Date.now()-start>12000)throw Error('Missing pending device');}
-    const {room}=await a.team('state',{board});
+    const {room}=await waitForRoom(a,board,s=>s.room.pending);
     await a.team('accept',{board,device:room.pending,words:pending.words});
     await peer.goto(b.origin+'/library.html');
     await peer.locator('#hub-catalog .libentry').filter({hasText:'Northwind'}).first().waitFor();
@@ -206,8 +200,14 @@ async function shot(page,id) {
     await a.team('permission',{board,model:localModel.id,policy:{reply:'ask'}});
     const enComposer=page.locator('.at-composer textarea');
     await enComposer.fill('My original draft');
-    await a.team('ask',{board,models:[localModel.id],text:'Specific review',anchor:{id:'alternate'}});
-    await page.locator('#at-jobs').click();
+    // A counter update between pointerdown and pointerup must preserve the tab's click in WebKit.
+    const jobTab=page.locator('#at-jobs');
+    await jobTab.hover();await page.mouse.down();
+    try{
+      await a.team('ask',{board,models:[localModel.id],text:'Specific review',anchor:{id:'alternate'}});
+      await jobTab.filter({hasText:'1'}).waitFor();
+    }finally{await page.mouse.up();}
+    assert.equal(await jobTab.getAttribute('aria-selected'),'true');
     const task=page.locator('.at-feed .at-job').filter({hasText:'Specific review'});
     await task.waitFor();
     await task.click();

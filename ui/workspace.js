@@ -23,7 +23,7 @@ window.createAtlasWorkspace=function(ui){
     b.id='mode-'+key;b.setAttribute('aria-keyshortcuts',String(i+1));
     b.append(icon(modeIcons[key]),el('span','',label));nav.append(b);
   });
-  const num=el('small','ws-number');num.hidden=true;num.setAttribute('aria-hidden','true');
+  const num=el('small','ws-number','0');num.hidden=true;num.setAttribute('aria-hidden','true');
   byIdInNav('jobs').append(num);
   function byIdInNav(name){return nav.querySelector('#mode-'+name);}
   const origin=el('div','ws-origin'),menu=el('details','ws-menu'),toggle=el('summary');
@@ -145,7 +145,8 @@ window.createAtlasWorkspace=function(ui){
     profile.firstChild.textContent=Array.from(name||'A')[0].toUpperCase();
     profile.children[1].textContent=name;
     const count=scope.count(state.jobs);
-    num.textContent=String(count);num.hidden=!count;
+    if(num.textContent!==String(count))num.firstChild.data=String(count);
+    num.hidden=!count;
     pin.disabled=ask.disabled=!editable();
     invite.hidden=!!state.room&&state.room.role!=='owner';
     invite.title=window.atlasLanguage.t('Пригласить')+' · '+scope.label({board:current(),title:visibleBoardName(),...state.room});

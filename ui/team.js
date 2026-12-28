@@ -143,7 +143,12 @@ window.atlasCollab=(()=>{
     if(changed&&onHub)window.dispatchEvent(new Event('atlas-library-reload'));
     return box;
   }
-  function setText(node,value) { if(node.textContent!==value)node.textContent=value; }
+  // WebKit cancels a pending click if a refresh replaces the text node under the pointer.
+  function setText(node,value) {
+    if(node.textContent===(node.translate?window.atlasLanguage.t(value):value))return;
+    if(node.firstChild)node.firstChild.data=value;
+    else node.append(value);
+  }
   let panel,main,drawer,openTab='chat',roomState,chat,localKeyName,positionTimer;
   let inspector,unread,peer,presence='',lastMouse=0;
   const tabNames={chat:'Чат',jobs:'Задачи',element:'Свойства'};
