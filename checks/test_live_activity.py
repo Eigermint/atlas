@@ -88,6 +88,13 @@ class Live(unittest.TestCase):
         self.assertNotIn('New label',self.item()['files']['one.html'])
         return result
 
+    def decision(self,request):
+        row,=self.api('task_decisions',requests=[dict(board=self.board,request=request)])
+        return row['status']
+
+    def vote(self,anchor,value='accept'):
+        self.api('decision',decision=value,board=self.board,anchor=anchor,version=anchor['version'],text='')
+
     def test_partial_to_inplace_and_rollback(self):
         before=self.item()
         result=self.start_stream()
@@ -108,8 +115,14 @@ class Live(unittest.TestCase):
         self.assertEqual(next(v['author'] for v in history if v['id']==proposal['checkpoint']),'first')
         previous=self.api('previous',board=self.board,version=proposal['before'])
         self.assertEqual(previous['package'],before)
+        after=self.api('task_detail',board=self.board,id=result['id'],previews=True)
+        self.assertEqual(after['package']['files']['one.html'],'<p>New label</p>')
+        self.assertEqual(after['voting'][0]['version'],proposal['anchor']['version'])
+        self.vote(proposal['anchor'])
+        self.assertEqual(self.decision(result['id']),'accepted')
         self.api('restore_inplace',id=proposal['id'],board=self.board)
         self.assertEqual(self.item()['files'],before['files'])
+        self.assertEqual(self.decision(result['id']),'open')
         with self.assertRaises(HTTPError):
             self.api('restore_inplace',id=proposal['id'],board=self.board)
         self.assertEqual(len(self.service.calls),1)
@@ -177,6 +190,18 @@ class Live(unittest.TestCase):
         self.assertEqual(len(self.item()['screens']),3)
         self.assertEqual(len(self.service.calls),2)
         self.assertEqual(sum(call['stream'] for call in self.service.calls),1)
+        proposal=next(e['anchor'] for e in replies if e['kind']=='proposal')
+        self.vote(proposal)
+        self.assertEqual(self.decision(result['id']),'accepted_b')
+        self.assertEqual(self.decision(result['review']),'accepted_b')
+        detail=self.api('task_detail',board=self.board,id=result['id'],previews=False)
+        self.assertEqual(detail['answers'][0]['text'],'Вариант second')
+        self.assertEqual([s['id'] for s in detail['voting']],proposal['ids'])
+        self.assertNotIn('<h1>',json.dumps(detail))
+        self.vote(proposal,'withdraw')
+        self.assertEqual(self.decision(result['id']),'open')
+        self.vote(self.anchor)
+        self.assertEqual(self.decision(result['id']),'accepted_a')
 
     def test_revoke_permission_discards_non_final_content(self):
         self.start_stream()

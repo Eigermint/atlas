@@ -397,9 +397,10 @@ window.createAtlasWorkspace=function(ui){
       b.title=label;
       const name=s.title||s.id;
       const action=canChoose&&!r.mine?'Голосовать за':label;
-      b.setAttribute('aria-label',window.atlasLanguage.t(action)+' '+(index?'B':'A')+' · '+name);
+      const letter=String.fromCharCode(65+index);
+      b.setAttribute('aria-label',window.atlasLanguage.t(action)+' '+letter+' · '+name);
       const text=raw(name);
-      const line=row(el('b','',index?'B':'A'),text);
+      const line=row(el('b','',letter),text);
       if(canChoose&&(r.accepted||r.mine))line.prepend(icon(r.accepted?'check-check':'check'));
       b.append(line);
       if(!canChoose||r.mine||r.peer)b.append(el('small','',!canChoose?label:r.mine?label:'Голос коллеги'));

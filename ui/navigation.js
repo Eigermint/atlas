@@ -43,9 +43,10 @@ window.atlasScope=(()=>{
     return p.peer_name?t('Общий')+' · '+p.peer_name:t('Общий проект');
   }
   function label(p){return p.title+' · '+kind(p);}
+  const questionKey=job=>JSON.stringify([job.board,job.reviewOf||job.request]);
   function count(jobs){
     const questions=new Set();
-    for(const job of jobs)if(!job.finished)questions.add(JSON.stringify([job.board,job.request]));
+    for(const job of jobs)if(!job.finished)questions.add(questionKey(job));
     return questions.size;
   }
   function fitPreview(entries){
@@ -157,6 +158,6 @@ window.atlasScope=(()=>{
     if(!library&&data)saveView(true);
     return goToScene('/index.html?library#'+hash,Promise.all([saveQueue,writeQueue]));
   }
-  return {icon,sections,kind,label,available,picker,count,frameLoading,fitPreview,section,discuss:board=>section('chat',board),
+  return {icon,sections,kind,label,available,picker,questionKey,count,frameLoading,fitPreview,section,discuss:board=>section('chat',board),
     bind,depart,push,checkpoint,previous,backLabel,back};
 })();

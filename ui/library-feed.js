@@ -70,7 +70,7 @@ window.createAtlasFeed=function(root,ui){
     const rest=incoming.filter(e=>!e.unread&&e.action!=='job');
     const waiting=new Map();
     for(const item of incoming.filter(e=>e.action==='job')){
-      const key=item.board+'|'+item.request;
+      const key=nav.questionKey(item);
       if(!waiting.has(key))waiting.set(key,[]);
       waiting.get(key).push(item);
     }
@@ -86,7 +86,7 @@ window.createAtlasFeed=function(root,ui){
     for(const jobs of waiting.values()){
       const detail=el('small','');
       detail.append(rawNode('span','',jobs.map(j=>j.label).join(' · ')));
-      const entry={...jobs[0],grouped:true};
+      const entry={...jobs[0],request:jobs[0].reviewOf||jobs[0].request,grouped:true};
       const button=conversation(entry,title(entry),detail);
       const review=el('span','feed-review',jobs.length===2?'Проверить 2 запроса':'Проверить запрос');
       button.querySelector('.feed-end').prepend(review);body.append(button);

@@ -666,7 +666,7 @@ window.createAtlasHub = function (hub) {
   function requests(){
     const groups=new Map();
     for(const job of team.jobs){
-      const key=JSON.stringify([job.board,job.request]);
+      const key=window.atlasScope.questionKey(job);
       if(!groups.has(key))groups.set(key,[]);
       groups.get(key).push(job);
     }
@@ -676,7 +676,8 @@ window.createAtlasHub = function (hub) {
       const item=pending||jobs.find(j=>!j.finished)||jobs[0];
       const result=jobs.some(j=>j.consensus)?'Общий ответ ИИ':
         !item.finished?item.step:jobs.find(j=>j.state!=='completed')?.step||
-        (jobs.some(j=>j.phase!=='initial')?'Нет согласия':jobs.length>1?'Два ответа':item.step);
+        (jobs.some(j=>j.phase!=='initial')?'Нет согласия':jobs.some(j=>j.reviewOf)?'Правка и мнение':
+        jobs.length>1?item.task==='variant'?'Два варианта':'Два ответа':item.step);
       const owners=[...new Set(jobs.map(j=>j.label))].join(' + ');
       items.push({...item,step:result,label:owners,grouped:!pending});
     }

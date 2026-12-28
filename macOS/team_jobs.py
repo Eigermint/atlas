@@ -63,12 +63,33 @@ JOB_FIELDS=('id','request','board','actor','executor','model','label','state','s
             'task','phase','updated','screen','title')
 # A completed review can also be a disagreement. Only the verified event means consensus.
 JOB_LIST=f"""SELECT {','.join('j.'+k for k in JOB_FIELDS)},j.expires,
-    json_extract(CAST(a.body AS TEXT),'$.thread','$.anchor.title') AS origin, EXISTS(
+    json_extract(CAST(a.body AS TEXT),'$.thread','$.anchor.title','$.reviewOf') AS origin, EXISTS(
     SELECT 1 FROM team_feed f WHERE f.board=j.board AND f.kind='consensus'
     AND json_extract(CAST(f.body AS TEXT),'$.request')=j.request) AS consensus
     FROM wanted w JOIN team_jobs j ON j.board=w.board AND j.request=w.request
     LEFT JOIN team_feed a ON a.board=w.board AND a.id=w.request AND a.kind='ask'
     ORDER BY j.updated DESC,j.rowid"""
+
+
+def proposed_screens(db,board,requests):
+    """Read only the published screen revisions, not the current board or draft HTML."""
+    rows=db.execute("""SELECT j.request,j.screen,json_extract(CAST(f.body AS TEXT),
+                     '$.anchor.id','$.anchor.title','$.anchor.version','$.anchor.ids','$.placement','$.anchor.snapshot')
+        FROM team_feed f JOIN team_jobs j ON j.board=f.board AND j.executor=f.actor
+          AND j.id=json_extract(CAST(f.body AS TEXT),'$.job')
+          AND j.request=json_extract(CAST(f.body AS TEXT),'$.request')
+        WHERE f.board=? AND f.kind='proposal' AND j.task='variant'
+          AND json_extract(CAST(f.body AS TEXT),'$.request') IN (SELECT value FROM json_each(?))
+        ORDER BY f.seq""",(board,json.dumps(list(requests))))
+    result={}
+    for rid,source,body in rows:
+        sid,title,version,ids,placement,revision=json.loads(body)
+        if not sid or not version:continue
+        if placement=='inplace':
+            if sid!=source:continue
+        elif ids!=[source,sid] or sid==source:continue
+        result.setdefault(rid,{})[sid]=dict(id=sid,title=title,version=version,snapshot=revision)
+    return result
 
 
 def decision_state(frames,ballots):
@@ -230,10 +251,11 @@ class Jobs:
                                              history=BOARD_HISTORY if board is not None else DASHBOARD_HISTORY))
         items=[]
         for row in rows:
-            thread,title=json.loads(row['origin']) if row['origin'] else ('','')
+            thread,title,review=json.loads(row['origin']) if row['origin'] else ('','',None)
             if not isinstance(thread,str) or len(thread)>64:thread=''
-            items.append(dict(display(row),consensus=bool(row['consensus']),thread=thread,
-                              screen_title=title or ''))
+            item=dict(display(row),consensus=bool(row['consensus']),thread=thread,screen_title=title or '')
+            if review:item['reviewOf']=review
+            items.append(item)
         return items
 
     def dashboard(self,db,actor=None):
@@ -249,19 +271,19 @@ class Jobs:
             frames={rid:self.request_frames[board,rid] for rid in requests if (board,rid) in self.request_frames}
         missing=requests-frames.keys()
         if not missing:return frames
-        rows=db.execute("""SELECT f.id,json_extract(CAST(f.body AS TEXT),'$.anchor.ids','$.anchor.id'),
+        rows=db.execute("""SELECT f.id,json_extract(CAST(f.body AS TEXT),'$.anchor.ids','$.anchor.id','$.reviewOf'),
                 (SELECT json_group_array(json_extract(s.value,'$.id','$.version'))
                    FROM json_each(CAST(f.body AS TEXT),'$.context.screens') s WHERE s.type='object')
             FROM team_feed f WHERE f.board=? AND f.kind='ask' AND f.id IN (SELECT value FROM json_each(?))
               AND EXISTS(SELECT 1 FROM team_jobs WHERE board=f.board AND request=f.id)""",
             (board,json.dumps(list(missing))))
         for rid,selection,screens in rows:
-            ids,first=json.loads(selection)
-            frames[rid]=[(sid,version) for sid,version in json.loads(screens) if sid in (ids or [first]) and version]
+            ids,first,review=json.loads(selection)
+            frames[rid]=(review or rid,{sid:version for sid,version in json.loads(screens) if sid in (ids or [first]) and version})
         with self.lock:
             for rid in missing:
                 if rid not in frames:
-                    frames[rid]=[]
+                    frames[rid]=(rid,{})
                     continue
                 self.request_frames[board,rid]=frames[rid]
                 if len(self.request_frames)>DECISION_BATCH:self.request_frames.pop(next(iter(self.request_frames)))
@@ -276,7 +298,13 @@ class Jobs:
                 if saved and (isinstance(saved,str) or saved.get('people')):
                     marked.add(key[len(prefix)+1:])
         if not marked:return {rid:'open' for rid in requests}
-        frames=self._frames(db,board,requests)
+        origins=self._frames(db,board,requests)
+        # A proposal can arrive after the question was cached. A replacement supersedes the old revision.
+        published=proposed_screens(db,board,{parent for parent,_ in origins.values()})
+        frames={}
+        for rid,(parent,original) in origins.items():
+            revisions=original | {sid:s['version'] for sid,s in published.get(parent,{}).items()}
+            frames[rid]=list(revisions.items())
         ids=list({sid for group in frames.values() for sid,_ in group if sid in marked})
         ballots={}
         for i in range(0,len(ids),32):
@@ -438,10 +466,33 @@ class Jobs:
         require(not (mark.get('trashed') or mark.get('purged') or info and info['state'] in ('revoked','denied')),
                 'Проект больше недоступен.')
         req=by_event(db,board,request)
+        if req.get('reviewOf'):
+            request=req['reviewOf']
+            req=by_event(db,board,request)
+        questions=[request]
+        if req.get('reviewer'):
+            review=db.execute("""SELECT id FROM team_feed WHERE board=? AND kind='ask'
+                AND json_extract(CAST(body AS TEXT),'$.reviewOf')=? LIMIT 1""",(board,request)).fetchone()
+            if review:questions.append(review[0])
         anchor=req.get('anchor') or {}
         screens=req.get('context',{}).get('screens',[])[:2]
+        voting={s['id']:dict(id=s['id'],title=s.get('title'),version=s['version']) for s in screens
+                if s.get('version') and s['id'] in anchor.get('ids',[])}
+        published=proposed_screens(db,board,[request]).get(request,{}) if req.get('task')=='variant' else {}
+        voting.update(published)
+        replaced=anchor.get('id') in published
         package=None
-        if previews and screens and anchor.get('snapshot'):
+        if previews and len(published)==1 and (replaced or len(screens)==1):
+            # Preview only the published revisions. A later board edit must not appear here.
+            revision=next(iter(published.values()))['snapshot']
+            try:
+                snap=get_version(db,board,revision)['package']
+                index=projects.screen_index(snap)
+                if all(sid in index and projects.visual_key(snap,index[sid])==v['version'] for sid,v in voting.items()):
+                    package=preview_package(snap,list(voting))
+            except ValueError:
+                pass  # The receiving Mac may only have the original revision.
+        if previews and not package and not replaced and screens and anchor.get('snapshot'):
             try:
                 snap=get_version(db,board,anchor['snapshot'])
                 package=preview_package(snap['package'],[s['id'] for s in screens])
@@ -450,11 +501,12 @@ class Jobs:
             except ValueError:
                 # A peer may not have this snapshot. Only the original request is a valid fallback.
                 package=None
-        if package or not previews:
+        if package or replaced or not previews:
             screens=[{k:s[k] for k in ('id','title','version') if k in s} for s in screens]
         rows=db.execute("""SELECT kind,json_extract(CAST(body AS TEXT),'$.text','$.model','$.approved')
             FROM team_feed WHERE board=? AND kind IN ('answer','summary','agree')
-            AND json_extract(CAST(body AS TEXT),'$.request')=? ORDER BY seq""",(board,request))
+            AND json_extract(CAST(body AS TEXT),'$.request') IN (SELECT value FROM json_each(?))
+            ORDER BY seq""",(board,json.dumps(questions)))
         outputs={'answer':[],'summary':[],'agree':[]}
         for kind,body in rows:
             content,model,approved=json.loads(body)
@@ -464,7 +516,7 @@ class Jobs:
             ORDER BY seq DESC LIMIT 1""",(board,request)).fetchone() if inplace(req) else None
         return dict(question=req.get('text',''),mode=req.get('mode'),task=req.get('task'),thread=req.get('thread',''),
                     proposal=json.loads(proposal[0]) if proposal else None,
-                    anchor=anchor,screens=screens,package=package,answers=outputs['answer'],
+                    anchor=anchor,screens=screens,voting=list(voting.values()),package=package,answers=outputs['answer'],
                     draft=outputs['summary'][-1] if outputs['summary'] else None,reviews=outputs['agree'])
 
     def command(self,action,args):
