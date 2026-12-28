@@ -273,6 +273,10 @@ window.atlasPreferences = (() => {
       const state=await settings();
       if(!dialog.open)return;
       data=state;
+      if(tab==='model'&&context.editModel&&!editing){
+        editing=data.models.find(m=>m.id===context.editModel);
+        if(!editing)tab='helpers';
+      }
       if(board&&!project()&&(board.startsWith('disk:')||board.startsWith('board:'))){
         const name=window.currentCatalogKey?.()===board&&window.displayBoardName?.();
         data.projects.push({board,title:name||board.slice(board.indexOf(':')+1),path:context.path,role:null});
@@ -570,18 +574,18 @@ window.atlasPreferences = (() => {
   function modelForm(){
     const m=editing||{},kind=m.kind||context.setupKind||'codex';
     const types={program:['codex','claude'],api:['openai','anthropic'],local:['ollama']};
-    const labels={program:['Программа / CLI','Вход по подписке'],api:['Внешний API','Ключ поставщика'],local:['Локальная модель','Сервис на этом Mac']};
+    const labels={program:['Программа / CLI','Вход по подписке'],api:['Внешний API','Ключ API'],local:['Локальная модель','Сервис на этом Mac']};
     const defaults={openai:'https://api.openai.com/v1',anthropic:'https://api.anthropic.com/v1',ollama:'http://127.0.0.1:11434'};
     const tiles=group('ap-tiles'),details=group('ap-grid'),provider=choice({});
     const name=input(m.name||'','text',{maxLength:80,required:true});
     const url=input(m.url||'','url',{maxLength:1024}),path=input(m.path||'');
     const secret=literal(input('','password',{autocomplete:'new-password'}));
     const timeout=input(m.timeout||120,'number',{required:true,min:1,max:300});
-    const models=window.createAtlasModelPicker({saved:m,provider,address:url,secret,path,signal:pageEvents.signal});
+    const models=window.createAtlasModelPicker({saved:m,provider,address:url,secret,path,signal:pageEvents.signal,clearProbe:()=>show()});
     const explanation=note('');
     function showProvider(reset){
       const k=provider.value,cli=types.program.includes(k),local=k==='ollama';
-      if(reset){secret.value='';url.value='';path.value='';dirty=true;}
+      if(reset){secret.value='';url.value='';path.value='';dirty=true;show();}
       if(!url.value&&!cli)url.value=defaults[k];
       details.replaceChildren(field('Имя в обсуждениях',name),field(cli?'Программа на этом Mac':'Поставщик',provider));
       if(cli){
@@ -590,7 +594,7 @@ window.atlasPreferences = (() => {
       }else{
         details.append(field(local?'Адрес локального сервиса':'Адрес сервиса',url));
         if(!local)details.append(field('Секретный ключ на этом Mac',secret));
-        explanation.textContent=local?'Атлас показывает только локальные модели Ollama.':'Проверьте адрес перед вводом ключа. Атлас запросит у сервиса только список моделей.';
+        explanation.textContent=local?'Атлас показывает только локальные модели Ollama.':'Проверьте адрес перед вводом ключа. Список моделей загружается без отправки вопросов.';
       }
       details.append(models.box,field('Время ожидания, с',timeout));
       models.update();
@@ -617,7 +621,21 @@ window.atlasPreferences = (() => {
       if(!cli&&!url.reportValidity()||!timeout.reportValidity())return null;
       return cloud&&secret.value?{config,secret:secret.value}:{config};
     }
-    const check=button('Проверить подключение',()=>models.check());
+    const check=button('Проверить подключение',()=>{
+      const payload=request();
+      if(!payload)return;
+      if(models.loading())throw Error('Загружаем модели…');
+      if(!payload.config.model){models.focus();throw Error('Выберите модель из списка.');}
+      show();
+      const confirmation=group('ap-probe',literal(node('strong','',payload.config.model)),
+        node('p','','Отправить один короткий запрос без данных проекта? Он может расходовать лимит подписки или баланс API.'));
+      question(confirmation,'Отправить тест',async()=>{
+        show('Ждём ответ модели…');
+        await api('model_probe',{...payload,confirm:true});
+        show('Модель ответила. Подключение работает.');
+      },'ap-primary');
+    });
+    form.addEventListener('input',()=>show(),{signal:pageEvents.signal});
     form.append(tiles,details,explanation);
     if(m.id)form.append(note('При смене модели или адреса ранее выданные права этого подключения сбрасываются во всех проектах.'));
     if(m.id)form.append(button('Удалить помощника',()=>question('Удалить «'+m.name+'» с этого Mac? Для новых запросов потребуется другое подключение.','Удалить помощника',()=>save('model_remove',{model:m.id},'Помощник удалён','helpers')),'ap-danger'));

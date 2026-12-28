@@ -18,7 +18,9 @@ window.createAtlasTasks=function(container,ui){
     accepted:'Решено',accepted_a:'Принят A',accepted_b:'Принят B',unavailable:'Статус недоступен'};
   const decisions=new Map();
   const resolved=item=>decisions.get(item.key)?.startsWith('accepted');
-  const undecided=item=>['open','turn','waiting','split'].includes(decisions.get(item.key));
+  const failedOnly=item=>item.jobs.every(j=>j.state==='failed');
+  const undecided=item=>['open','turn','waiting','split'].includes(decisions.get(item.key))&&
+    !(failedOnly(item)&&decisions.get(item.key)==='open');
   const groups=[['Все',()=>true],['В работе',active],['Нет решения',undecided],['Решено',resolved],
     ['Нужно разрешение',permission],['Завершены',item=>!active(item)]];
   const phaseNames={initial:'Ответ',draft:'Черновик',check:'Проверка'};
@@ -153,6 +155,7 @@ window.createAtlasTasks=function(container,ui){
     if(item.jobs.some(j=>j.consensus))return 'Общий ответ ИИ';
     if(permission(item))return item.targets.filter(j=>j.state==='permission'&&!j.remote).length===2?'Проверить 2 запроса':'Проверить запрос';
     if(active(item))return item.jobs.some(j=>j.phase!=='initial')?'Согласование':'В работе';
+    if(failedOnly(item))return 'Ошибка помощника';
     const failed=item.jobs.find(j=>j.state!=='completed');
     if(failed)return failed.state==='cancelled'?'Отменено':'Не завершено';
     if(item.jobs.some(j=>j.phase!=='initial'))return 'Нет согласия';
@@ -190,7 +193,8 @@ window.createAtlasTasks=function(container,ui){
     if(permission(item))outcome.classList.add('aq-pending');
     if(item.jobs.some(job=>job.consensus))outcome.classList.add('aq-agreed');
     const decision=decisions.get(item.key);
-    const label=el('span','aq-open',active(item)&&!resolved(item)?'—':decisionLabels[decision]||(j.screen?'…':'—'));
+    const noDecision=active(item)&&!resolved(item)||failedOnly(item)&&(!decision||decision==='open');
+    const label=el('span','aq-open',noDecision?'—':decisionLabels[decision]||(j.screen?'…':'—'));
     if(resolved(item))label.classList.add('aq-agreed');
     label.append(toolIcon('chevron-right'));
     const runners=stack(...item.targets.map(status));
@@ -312,6 +316,9 @@ window.createAtlasTasks=function(container,ui){
       const answer=answers.find(a=>a.model===job.model),column=stack(participant(job,index));
       if(answer)column.append(raw(answer.text,'p','aq-answer'));
       else if(job.state!=='permission'||job.remote)column.append(quiet(job.step));
+      if(job.state==='failed'&&!job.remote&&job.task!=='tool'){
+        column.append(action('Настроить помощника',()=>window.atlasPreferences.open('model',item.board,{editModel:job.model})));
+      }
       const review=reviews.find(r=>r?.model===job.model&&!r.approved);
       if(review){
         const note=stack(el('strong','','Нет согласия'),raw(review.text,'p','aq-answer'));

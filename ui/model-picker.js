@@ -1,7 +1,7 @@
 'use strict';
 
 /** A catalog belongs to the exact endpoint and credential currently shown in the editor. */
-window.createAtlasModelPicker=({saved,provider,address,secret,path,signal})=>{
+window.createAtlasModelPicker=({saved,provider,address,secret,path,signal,clearProbe})=>{
   const t=text=>window.atlasLanguage.t(text);
   const box=el('div','ap-model-picker');
   const label=el('label','ap-field'),caption=el('span','','Модель');
@@ -23,7 +23,7 @@ window.createAtlasModelPicker=({saved,provider,address,secret,path,signal})=>{
   const savedKey=()=>saved.has_secret&&!changed();
 
   function cancel(){
-    clearTimeout(timer);
+    clearTimeout(timer);timer=null;
     active?.abort();active=null;
     select.removeAttribute('aria-busy');
   }
@@ -84,6 +84,7 @@ window.createAtlasModelPicker=({saved,provider,address,secret,path,signal})=>{
       return;
     }
     manualEntry(false);alternate.hidden=true;
+    if(explicit)clearProbe();
     const request=new AbortController();active=request;
     select.setAttribute('aria-busy','true');
     message('Загружаем модели…');
@@ -103,6 +104,7 @@ window.createAtlasModelPicker=({saved,provider,address,secret,path,signal})=>{
       if(previous&&!models.includes(previous))option(previous,previous+' · '+t('Сохранено'));
       select.disabled=false;
       select.value=models.includes(selected)||(selected&&selected===previous)?selected:models.length===1?models[0]:'';
+      if(select.value!==selected)clearProbe();
       message(previous&&!models.includes(previous)?'Сохранённой модели нет в списке. Проверьте подключение.':describe(data,models.length));
     }catch(error){
       if(request.signal.aborted)return;
@@ -119,7 +121,7 @@ window.createAtlasModelPicker=({saved,provider,address,secret,path,signal})=>{
     message('Загружаем модели…');
     timer=setTimeout(()=>load(),delay);
   }
-  alternate.onclick=()=>{manualEntry(manual.hidden);(manual.hidden?select:manual).focus();};
+  alternate.onclick=()=>{clearProbe();manualEntry(manual.hidden);(manual.hidden?select:manual).focus();};
   refresh.onclick=()=>load(true);
   address.oninput=()=>{secret.value='';update();};
   path.oninput=()=>update();
@@ -132,6 +134,6 @@ window.createAtlasModelPicker=({saved,provider,address,secret,path,signal})=>{
     if(!uncommittedKey)return;
     uncommittedKey=false;update(0);
   };
-  return {box,update,check:()=>load(true),value:()=>manual.hidden?select.value:manual.value.trim(),
+  return {box,update,loading:()=>!!timer||!!active,value:()=>manual.hidden?select.value:manual.value.trim(),
     focus:()=>{(manual.hidden?select.disabled?refresh:select:manual).focus();}};
 };

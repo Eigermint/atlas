@@ -56,11 +56,13 @@ async function startBatch(p,root,question) {
   let home,browser,held;
   const calls=[],errors=[],prompts=[];
   const models=http.createServer(async(req,res)=>{
+    if(req.method==='GET'){res.end(JSON.stringify({data:[{id:'one'},{id:'two'}]}));return;}
     let body='';
     for await(const part of req)body+=part;
     const {messages,model}=JSON.parse(body);
     const prompt=messages[0].content;
     calls.push(model);prompts.push(prompt);
+    if(prompt.includes('Сбой помощника')){res.writeHead(401);res.end();return;}
     if(prompt.includes('Контроль остановки')){held=res;return;}
     const review=model==='two'&&prompt.includes('Проверить роль')?'Не хватает причины':'APPROVE';
     const content=prompt.includes('ATLAS_DRAFT')?conclusion:prompt.includes('ATLAS_REVIEW')?review:
@@ -274,6 +276,23 @@ async function startBatch(p,root,question) {
     const cancelled=(await home.team('state',{board:b})).jobs.find(j=>j.request===running.id);
     assert.equal(cancelled.state,'cancelled');
     await tasks.getByText('Отменено',{exact:true}).first().waitFor();
+    const failing={...args,text:'Сбой помощника',anchor:{id:'b'}};
+    const probe=await home.team('preview',failing);
+    await home.team('ask',{...failing,version:probe.version,confirmed:true});
+    const broken=tasks.locator('.aq-request').filter({hasText:'Сбой помощника'});
+    await broken.getByText('Ошибка помощника',{exact:true}).waitFor();
+    await broken.click();
+    assert.ok(await broken.getByText('Нужно решение').isHidden());
+    await tasks.getByText('Сервис не принял ключ API. Проверьте его в настройках помощника.',{exact:true}).first().waitFor();
+    await shot(p,'failure');
+    await button(tasks,'Настроить помощника').click();
+    const prefs=p.locator('#atlasPreferences');
+    await prefs.getByRole('heading',{name:'Настроить помощника'}).waitFor();
+    assert.equal(await prefs.getByLabel('Имя в обсуждениях',{exact:true}).inputValue(),'Сравнение');
+    assert.equal(await prefs.locator('#atlasModel').inputValue(),'one');
+    await button(prefs,'Закрыть').click();
+    await prefs.waitFor({state:'hidden'});
+    assert.equal(await broken.getAttribute('aria-pressed'),'true');
     assert.ok(await tasks.evaluate(el=>el.clientWidth===el.scrollWidth));
     assert.deepEqual(errors,[]);
     console.log('PASS isolated projects, joint review and dissent, consent retry, votes, history, cancellation, dark mode and mobile');

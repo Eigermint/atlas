@@ -19,6 +19,19 @@ async function run(){
   const requests=[],errors=[];
   const provider=http.createServer(async(req,res)=>{
     requests.push({method:req.method,url:req.url,secret:!!req.headers.authorization});
+    if(req.method==='POST'){
+      let body='';
+      for await(const part of req)body+=part;
+      const data=JSON.parse(body);
+      requests.at(-1).model=data.model;
+      requests.at(-1).messages=data.messages;
+      res.writeHead(200,{'Content-Type':'application/json'});
+      res.end(JSON.stringify({choices:[{message:{content:'Private test reply'}}]}));
+      return;
+    }
+    if(req.url==='/restored/models'&&requests.filter(r=>r.url==='/restored/models').length===3){
+      res.writeHead(503);res.end();return;
+    }
     if(req.url==='/old/models'){started();await block;}
     if(req.url==='/new/models'&&!req.headers.authorization){
       refreshCount++;
@@ -70,12 +83,50 @@ async function run(){
     assert.ok(await model.isDisabled());
     await address.fill(base+'/restored');
     await model.selectOption('chat/two');
+    const check=modal.getByRole('button',{name:'Проверить подключение',exact:true});
+    const confirm=modal.locator('.ap-question');
+    await check.click();
+    await confirm.getByText('chat/two',{exact:true}).waitFor();
+    await confirm.getByRole('button',{name:'Отмена',exact:true}).click();
+    assert.ok(requests.every(e=>e.method==='GET'));
+    await check.click();
+    await page.setViewportSize({width:390,height:844});
+    const shot=async n=>{
+      if(process.env.ATLAS_SHOTS)await page.screenshot({path:path.join(process.env.ATLAS_SHOTS,engine+'-'+n+'.png'),animations:'disabled'});
+    };
+    await shot('confirm');
+    assert.ok(await modal.evaluate(el=>el.scrollWidth===el.clientWidth));
+    await confirm.getByRole('button',{name:'Отправить тест'}).click();
+    await modal.getByText('Модель ответила. Подключение работает.',{exact:true}).waitFor();
+    assert.ok(!(await modal.innerText()).includes('Private test reply'));
+    const probes=requests.filter(r=>r.method==='POST');
+    assert.deepEqual(probes,[{method:'POST',url:'/restored/chat/completions',secret:false,model:'chat/two',
+      messages:[{role:'user',content:'Reply with OK only.'}]}]);
+    await shot('response');
+    await refresh.click();
+    assert.equal(await modal.locator('.ap-status').innerText(),'');
+    await modal.getByText('Доступно моделей: 2',{exact:true}).waitFor();
+    await page.setViewportSize({width:1180,height:730});
+    await refresh.click();
+    await modal.getByRole('button',{name:'Указать вручную'}).click();
+    await modal.getByRole('textbox',{name:'Модель',exact:true}).fill('manual-b');
+    await check.click();
+    await confirm.getByText('manual-b',{exact:true}).waitFor();
+    await confirm.getByRole('button',{name:'Отправить тест'}).click();
+    await modal.getByText('Модель ответила. Подключение работает.',{exact:true}).waitFor();
+    await modal.getByRole('button',{name:'К списку',exact:true}).click();
+    assert.equal(await modal.locator('.ap-status').innerText(),'');
+    assert.equal(await model.inputValue(),'chat/two');
+    assert.deepEqual(requests.filter(e=>e.method==='POST').map(e=>e.model),['chat/two','manual-b']);
+    await model.selectOption('chat/one');
+    assert.equal(await modal.locator('.ap-status').innerText(),'');
+    await model.selectOption('chat/two');
     await modal.getByRole('button',{name:'Добавить помощника',exact:true}).click();
     await modal.getByText('Подключение сохранено',{exact:true}).waitFor();
     const saved=(await app.team('settings')).models;
     assert.equal(saved.length,1);assert.equal(saved[0].model,'chat/two');assert.equal(saved[0].url,base+'/restored');
     assert.equal(saved[0].has_secret,false);
-    assert.ok(requests.every(e=>e.method==='GET'&&e.url.endsWith('/models')));
+    assert.ok(requests.filter(e=>e.method==='GET').every(e=>e.url.endsWith('/models')));
     assert.ok(requests.some(r=>r.secret&&r.url==='/new/models'));
     assert.ok(!requests.some(r=>r.secret&&r.url!=='/new/models'));
     assert.deepEqual(errors,[]);

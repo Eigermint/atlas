@@ -147,7 +147,8 @@
 .atlas-preferences .ap-footer {padding:14px var(--ap-space) 19px;border-top:1px solid var(--line);max-height:42dvh;overflow-y:auto;overscroll-behavior:contain}
 .atlas-preferences .ap-footer:has(.ap-status:empty+.ap-actions:empty+.ap-question[hidden]) {display:none}
 .atlas-preferences .ap-actions,.atlas-preferences .ap-question {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px}
-.atlas-preferences .ap-question p,.atlas-preferences .ap-confirm-grant {width:100%}
+.atlas-preferences .ap-question p,.atlas-preferences .ap-confirm-grant,.atlas-preferences .ap-probe {width:100%}
+.atlas-preferences .ap-probe strong {display:block;overflow-wrap:anywhere;margin-bottom:4px}
 .atlas-preferences .ap-confirm-grant>strong {display:block;margin-bottom:6px}
 .atlas-preferences .ap-confirm-grant .ap-summary {font-size:13px;line-height:18px}
 .atlas-preferences .ap-actions:has(button:nth-child(2))>button:first-child {margin-right:auto}

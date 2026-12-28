@@ -75,6 +75,24 @@ class Jobs(unittest.TestCase):
     def wait(self,condition):
         return eventually(self.state,condition)
 
+    def test_connection_probe_sends_only_one_fixed_message_after_consent(self):
+        cfg=self.api('settings',board=self.board)['models'][0]
+        self.api('message',board=self.board,text='Private discussion')
+        before=self.state()
+        for bad in (False,1,'yes'):
+            with self.assertRaisesRegex(HTTPError,'Подтвердите'):
+                self.api('model_probe',config=cfg,confirm=bad)
+        self.assertEqual(self.service.calls,[])
+        result=self.api('model_probe',board=self.board,config=cfg,text='Private prompt',confirm=True)
+        self.assertEqual(result,{'ok':True})
+        req,=self.service.calls
+        self.assertEqual(req['model'],cfg['model'])
+        self.assertEqual(req['messages'],[{'role':'user','content':'Reply with OK only.'}])
+        after=self.state()
+        self.assertEqual(after['feed'],before['feed'])
+        self.assertEqual(after['jobs'],[])
+        self.assertEqual(self.api('settings',board=self.board)['models'][0],cfg)
+
     def test_stale_limits_cannot_restore_revoked_grants_or_follow_another_model(self):
         model=self.models[0]
         def snapshot():

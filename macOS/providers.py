@@ -287,6 +287,12 @@ def _http(cfg, secret, prompt, deadline, cancel, cursor="", on_html=None):
             with conn.getresponse() as response:
                 code = response.status
                 _require(not 300 <= code < 400, "Перенаправление запрещено. Укажите конечный адрес API.")
+                if code == 401:
+                    raise _Failure("Сервис не принял ключ API. Проверьте его в настройках помощника.")
+                if code == 403:
+                    raise _Failure("Сервис запретил запрос. Проверьте права ключа и доступ к модели.")
+                if code == 429:
+                    raise _Failure("Достигнут лимит запросов сервиса. Проверьте баланс и повторите позже.")
                 _require(200 <= code < 300, f"Сервис отклонил запрос (HTTP {code}).")
                 if on_html is not None and response.headers.get_content_type() in _STREAM_TYPES:
                     outcome.append(_streamed(kind, response, secret, deadline, cancel, on_html))
@@ -430,6 +436,9 @@ def _sandbox(binary, kind, work, authenticated):
         profile += '(allow network-outbound (remote tcp "*:443") (literal "/private/var/run/mDNSResponder"))\n'
     auth = work / "unused"
     if authenticated and kind == "codex":
+        # Codex checks managed preferences at startup. Allow only the two read-only change counters.
+        profile += ('(allow ipc-posix-shm-read* (ipc-posix-name "apple.cfprefs.daemonv1") '
+                    f'(ipc-posix-name "apple.cfprefs.{os.getuid()}v1"))\n')
         # Только штатный CLI открывает файл входа. Приложение не копирует ключи.
         auth = Path.home() / ".codex/auth.json"
         isolated = work / ".codex"
@@ -437,7 +446,10 @@ def _sandbox(binary, kind, work, authenticated):
         (isolated / "auth.json").symlink_to(auth)
         env["CODEX_HOME"] = str(isolated)
     elif kind == "claude":
+        env["CLAUDE_CODE_TMPDIR"] = str(work)
         if authenticated:
+            # Let the native client locate its Keychain entry. File access is still confined to WORK.
+            env["HOME"] = str(Path.home())
             profile += '(allow file-read* file-map-executable process-exec (literal "/usr/bin/security"))\n'
         env.update(CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
                    CLAUDE_CODE_SKIP_PROMPT_HISTORY="1", DISABLE_AUTOUPDATER="1")
@@ -445,15 +457,38 @@ def _sandbox(binary, kind, work, authenticated):
             "-p", profile, str(binary)], env
 
 
+def _cli_problem(detail):
+    # Only fixed messages may enter shared job history. Diagnostics can contain credentials and prompts.
+    text = detail.lower()
+    if "failed to synchronize managed preferences" in text:
+        return "Не удалось прочитать системные настройки Codex. Проверьте обновления Атласа."
+    if any(s in text for s in ("not logged in", "please log in", "login required", "unauthorized",
+                               "refresh token", "invalid authentication", "authentication failed", "401 unauthorized")):
+        return "Программа не подтвердила вход. Войдите в неё на этом Mac и проверьте подключение."
+    if any(s in text for s in ("usage limit", "rate limit", "rate_limit", "quota", "too many requests")):
+        return "Достигнут лимит запросов. Проверьте лимиты подписки и повторите позже."
+    if any(s in text for s in ("model_not_found", "unsupported model", "model is not available",
+                               "is not supported when using", "does not exist or you do not have access")):
+        return "Модель недоступна для этого подключения. Выберите другую модель в настройках помощника."
+    if any(s in text for s in ("error sending request", "stream disconnected", "connection refused",
+                               "failed to connect", "dns error", "network is unreachable")):
+        return "Программа не смогла связаться с сервисом модели. Проверьте сеть и повторите попытку."
+    if "eperm" in text or "operation not permitted" in text:
+        return "macOS запретила программе выполнить действие. Проверьте путь к CLI и обновите программу."
+    if "unexpected argument" in text or "unknown option" in text:
+        return "Установленная версия CLI не поддерживает параметры запуска. Обновите программу."
+    return "Программа завершилась без ответа. Проверьте подключение в настройках помощника."
+
+
 def _process(args, env, work, payload, deadline, cancel):
     _remaining(deadline, cancel)
-    with tempfile.TemporaryFile(dir=work) as out:
+    with tempfile.TemporaryFile(dir=work) as out, tempfile.TemporaryFile(dir=work) as err:
         proc = subprocess.Popen(args, cwd=work, env=env, stdin=subprocess.PIPE, stdout=out,
-                                stderr=subprocess.DEVNULL, start_new_session=True)
+                                stderr=err, start_new_session=True)
         try:
             while True:
                 left = _remaining(deadline, cancel)
-                _require(os.fstat(out.fileno()).st_size <= _LIMIT, "Ответ CLI слишком большой.")
+                _require(max(os.fstat(f.fileno()).st_size for f in (out, err)) <= _LIMIT, "Ответ CLI слишком большой.")
                 try:
                     proc.communicate(payload, timeout=min(0.1, left))
                     break
@@ -466,8 +501,10 @@ def _process(args, env, work, payload, deadline, cancel):
                 except ProcessLookupError:
                     pass
                 proc.wait()
-        _require(proc.returncode == 0,
-                 "CLI не завершил запрос. Проверьте версию, вход по подписке и поддержку изоляции.")
+        if proc.returncode:
+            for stream in (err, out):
+                stream.seek(max(0, os.fstat(stream.fileno()).st_size - 16384))
+            raise _Failure(_cli_problem((err.read(16384) + b"\n" + out.read(16384)).decode("utf-8", "replace")))
         out.seek(0)
         data = out.read(_LIMIT + 1)
     _require(len(data) <= _LIMIT, "Ответ CLI слишком большой.")
@@ -520,10 +557,13 @@ def _cli(cfg, prompt, deadline, cancel, on_step):
             flags = ["--print", "--output-format", "json", "--safe-mode", "--no-session-persistence",
                      "--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config",
                      "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
-                     "--permission-mode", "dontAsk", "--max-turns", "1"]
+                     "--permission-mode", "dontAsk"]
         help_text = _process([*prefix, *command, "--help"], env, work, b"", deadline, cancel)
         _require(all(flag in help_text for flag in flags if flag.startswith("--")),
                  "Версия CLI не поддерживает обязательные параметры изоляции.")
+        # Claude Code 2.1 accepts this documented limit but omits it from --help.
+        if kind == "claude":
+            flags.extend(["--max-turns", "1"])
         if prompt is None:
             return _cli_catalog(kind)
         on_step("Запускаю локальную программу")
@@ -552,7 +592,7 @@ def _cli(cfg, prompt, deadline, cancel, on_step):
         elif event["type"] == "turn.completed":
             usage = event.get("usage", {})
         elif event["type"] in ("turn.failed", "error"):
-            raise _Failure("CLI сообщил об ошибке выполнения.")
+            raise _Failure(_cli_problem(line))
     _require(usage is not None, "CLI не подтвердил завершение запроса.")
     return _answer(text, usage)
 

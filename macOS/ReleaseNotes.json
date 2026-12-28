@@ -1,16 +1,18 @@
 {
-  "version": "0.4.1",
-  "build": 7,
+  "version": "0.4.2",
+  "build": 8,
   "en": [
-    "Atlas now reopens a stalled guest connection in the internet trial. Initial transfers resume from the last saved packet. The same recovery works in open projects.",
-    "Project connection shows how many packets have arrived. After a network interruption, choose Reconnect to retry sooner. Keep Atlas open on both Macs. Once access is approved, you can resume without a new invitation.",
-    "The invitation now tells you where to compare the four words. You can reopen the request from Inbox.",
-    "Atlas distinguishes a dropped connection from a failed certificate check. It still checks the certificate and respects revoked access. Update both Macs so either person can join as a guest."
+    "Fixed a macOS startup failure that stopped Codex before it could answer. Atlas now allows Codex to read the two system preference counters it needs while keeping the CLI sandbox in place.",
+    "Claude Code can now start when its help omits the one-turn option. Atlas still passes that limit, gives Claude a private temporary directory and lets the official CLI locate its own sign-in. Atlas does not import Claude credentials.",
+    "Use My assistants → Configure assistant → Check connection to send one short test after confirmation. The test uses no project data and may count toward your plan or API balance. Refreshing the list still sends no prompts.",
+    "Tasks now distinguish a failed assistant from an open team decision. Open the affected assistant’s settings directly from the task. Atlas reports common sign-in, model, quota and connection errors without exposing raw CLI output.",
+    "Update the Mac that runs the assistant. Failed requests stay in history. Open the job to retry when ready."
   ],
   "ru": [
-    "Если связь через интернет зависла, Атлас на Mac гостя сам открывает новое соединение. Загрузка продолжается с последнего сохранённого пакета. Восстановление работает и в открытых проектах.",
-    "В окне «Подключение проекта» видно, сколько пакетов получено. После обрыва нажмите «Переподключиться», если хотите повторить попытку сразу. Оставьте Атлас открытым на обоих Mac. Если доступ уже подтверждён, новая ссылка не нужна.",
-    "В приглашении указано, где появятся четыре слова для сверки. Если закрыли окно, откройте запрос во «Входящих».",
-    "Теперь Атлас различает обрыв связи и ошибку проверки сертификата. Проверка сертификата и отзыв доступа остаются в силе. Обновите оба Mac, чтобы восстановление работало у каждого из вас в роли гостя."
+    "Исправили запуск Codex на macOS. Теперь помощник может прочитать два системных счётчика настроек, сохраняя изоляцию от рабочих файлов.",
+    "Исправили запуск Claude Code, когда в справке нет параметра ограничения числа ходов. Ограничение сохранилось. Временные файлы остаются в папке задания, входом управляет сама программа Claude.",
+    "В разделе «Мои помощники» выберите «Настроить» → «Проверить подключение». После подтверждения Атлас отправит один короткий запрос без данных проекта. Он может расходовать лимит подписки или баланс API. Обновление списка моделей не отправляет вопросы.",
+    "Если помощник не ответил из-за ошибки, задача больше не требует решения команды. Из неё можно открыть настройки помощника. Атлас различает ошибки входа, доступа к модели, лимита и сети. Служебный вывод программы остаётся закрытым.",
+    "Обновите Атлас на Mac, где работает помощник. Старые вопросы не запускаются повторно сами. Откройте задание, чтобы повторить запрос."
   ]
 }

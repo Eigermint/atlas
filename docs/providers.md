@@ -2,7 +2,7 @@
 
 Each Mac has its own connections. Choose a trusted program or API address, select a model, and review the selected material before sending. Subscription tools normally send requests to their providers. A locally hosted API gateway can forward requests too. Check how your gateway handles prompts before sharing source files.
 
-| Connection | Settings | What the connection check does |
+| Connection | Settings | How Atlas loads the model list |
 |---|---|---|
 | [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) and compatible APIs | `https://api.openai.com/v1` or a custom base URL, model ID, API key | Lists models with `GET /models` |
 | [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create) | `https://api.anthropic.com/v1`, model ID, API key | Requests the [model list](https://platform.claude.com/docs/en/api/models/list) |
@@ -23,7 +23,13 @@ Open **My assistants → Add assistant** or use the connection step during first
 - Codex uses visible entries in its local model catalog. If no catalog is available, choose the program default or sign in and open Codex, then refresh.
 - Claude Code offers [program aliases](https://code.claude.com/docs/en/model-config#model-aliases). Your plan and provider determine access. The picker cannot verify that a particular subscription covers an alias.
 
-Refreshing a list sends no chat message or project contents. A listed model may be unsuitable for chat. Check its capabilities with your provider. Editing an existing connection preserves the saved selection until you explicitly change it.
+Refreshing the list sends no prompt or project contents. A listed model may still be unavailable on your plan. Editing an existing connection preserves the saved selection until you explicitly change it.
+
+### Test a response
+
+Choose **Check connection**, review the selected model, then choose **Send test**. Atlas sends the fixed prompt `Reply with OK only.` through the same provider as regular questions. The provider may count the test against your quota or API balance. Atlas sends no project files or conversation history, discards the reply after validating it and leaves your saved settings unchanged. The test waits up to 45 seconds or the configured timeout, whichever is shorter. A timeout does not guarantee that the provider cancelled the request.
+
+If a task fails on this Mac, open it in **Tasks** and select **Configure assistant**. Check the connection and save any changes. Open the original job to retry. Check the original result first to avoid duplicate charges. The other participant is responsible for connections on their own Mac.
 
 ## Permissions on each Mac
 
@@ -72,11 +78,13 @@ The **Tasks** tab shows both live and past work. Open a row for the initiating p
 
 1. Install the provider’s official native executable. Sign in personally and check that your plan permits scripted use. Atlas leaves API key environment variables out of the CLI process.
 2. Enter the absolute path to the executable or leave it blank. Atlas looks in `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. For Codex it also checks the app’s Resources directory. The executable must belong to your account or root and must exclude group and world write access.
-3. Check the connection. Atlas runs the help command in isolation. This does not submit a prompt or confirm your subscription. The first authorized request establishes model access. If a required option is missing, update the native tool or configure a separate API connection.
+3. Select a model. To build the list, Atlas runs the help command in isolation. To verify access, run the [response test](#test-a-response). If the CLI rejects a required option, update the native tool or configure a separate API connection.
 
 Each run starts in a temporary directory. Atlas sends the prompt through standard input. The system sandbox limits file access and which executables may run. If macOS cannot enforce isolation, Atlas stops the request. Apple has deprecated `sandbox-exec`, so check compatibility after system updates.
 
-Codex runs with `--ephemeral`, `--ignore-user-config`, `--ignore-rules`, and a read-only sandbox. Atlas disables the shell, search, image viewing, memory, hooks, and subagents. The official program can read its own login file through a temporary read-only link. Claude Code runs in safe mode with no tools or MCP servers, slash commands disabled, and session persistence off. The local Keychain client is available for authentication. Some login methods, managed profiles, and tool versions may be incompatible with these limits. Atlas does not switch providers automatically.
+Codex runs with `--ephemeral`, `--ignore-user-config`, `--ignore-rules`, and a read-only sandbox. Atlas disables the shell, search, image viewing, memory, hooks, and subagents. The official program can read its own login file through a temporary read-only link. On macOS, Codex can read two system counters for managed preferences.
+
+Claude Code runs in safe mode with no tools or MCP servers, slash commands disabled, and session persistence off. Atlas passes the [one-turn limit](https://code.claude.com/docs/en/cli-reference) even if help omits it. Claude Code uses the original home path for native sign-in and a private [temporary directory](https://code.claude.com/docs/en/env-vars) for each run. Atlas grants no general home-folder access and does not import Claude tokens. The local Keychain client is available for authentication. Some login methods, managed profiles, and tool versions may be incompatible with these limits. Atlas does not switch providers automatically.
 
 ## Responses and source files
 

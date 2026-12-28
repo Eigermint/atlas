@@ -1,6 +1,7 @@
 """Local preferences. No model credentials or folder names are sent to a peer."""
 import re
 import os
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -14,7 +15,7 @@ DEFAULT_PROFILE = dict(name='Этот Mac', show_cursor=True, hide_notifications
                        quiet_start='',quiet_end='',reduce='system',labels='auto')
 LIMITS = dict(initiator='self',reply='ask', variant='ask', external='ask', read='ask', write='ask',
               daily_runs=20, api_limit=0, expiry=60, attachments=False, neighbors=False)
-ACTIONS={'settings','profile','permission','model_check','model_save','model_remove',
+ACTIONS={'settings','profile','permission','model_check','model_probe','model_save','model_remove',
          'rules','repo_save','auto'}
 
 
@@ -145,6 +146,12 @@ def model_action(team,action,args):
     require(config.get('model'),'Укажите модель.')
     if config['kind'] in ('openai','anthropic') and urlsplit(config['url']).hostname not in ('127.0.0.1','::1','localhost'):
         require(secret,'Введите ключ для этого адреса.')
+    if action=='model_probe':
+        require(args.get('confirm') is True,'Подтвердите отправку тестового запроса.')
+        # This local check never includes a board, chat history or the assistant's reply.
+        config['timeout']=min(config['timeout'],45)
+        providers.ask(config,secret,'Reply with OK only.',threading.Event(),lambda _:None)
+        return {'ok':True}
     if secret:config['encrypted']=store.vault.seal(secret)
     with store.db() as db:
         models=local(db,'models',{})
@@ -228,7 +235,7 @@ def settings(team,db,board,thread):
 
 def handle(team,action,args):
     store=team.store
-    if action in ('model_save','model_check'):
+    if action in ('model_save','model_check','model_probe'):
         return model_action(team,action,args)
     with store.db(action!='settings') as db:
         if action=='settings':return settings(team,db,args.get('board',''),args.get('thread') or '')

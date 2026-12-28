@@ -257,13 +257,19 @@ args = sys.argv[1:]
 if '--help' in args:
     print('--json --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --sandbox '
           '--print --output-format --safe-mode --no-session-persistence --tools --disallowedTools '
-          '--strict-mcp-config --mcp-config --disable-slash-commands --permission-mode --max-turns')
+          '--strict-mcp-config --mcp-config --disable-slash-commands --permission-mode')
     sys.exit(0)
 assert os.getcwd() == os.environ['HOME']
 assert 'OPENAI_API_KEY' not in os.environ
 message = sys.stdin.read()
 if message == 'wait':
     time.sleep(20)
+if message == 'preferences':
+    print('thread/start failed: Failed to synchronize managed preferences. hidden@example.test',file=sys.stderr)
+    sys.exit(1)
+if message == 'missing':
+    print(json.dumps({'type':'error','message':'Not logged in: private diagnostics'}))
+    sys.exit(1)
 if message == 'error':
     print('hidden stderr',file=sys.stderr)
     sys.exit(1)
@@ -275,6 +281,7 @@ if 'exec' in args:
     print(json.dumps({'type':'turn.completed','usage':{'input_tokens':2}}))
 else:
     assert args[args.index('--tools')+1] == '' and 'mcp__*' in args and '--safe-mode' in args
+    assert args[args.index('--max-turns')+1] == '1'
     print(json.dumps({'subtype':'success','result':message,'usage':{'input_tokens':2}}))
 """
 
@@ -316,6 +323,44 @@ class CLITests(unittest.TestCase):
         self.assertEqual(listing['models'], ["atlas-a","atlas-b"])
         self.assertNotIn("private",json.dumps(listing))
         self.assertNotIn("identity",json.dumps(listing))
+
+    def test_claude_uses_the_native_home_without_granting_home_file_access(self):
+        work=self.temp/'work'
+        work.mkdir()
+        with patch.object(providers.sys, "platform", "darwin"), patch.object(os, "access", return_value=True):
+            for authenticated in (False, True):
+                args, env = providers._sandbox(self.temp/'claude', 'claude', work, authenticated)
+                self.assertEqual(env["CLAUDE_CODE_TMPDIR"],str(work))
+                self.assertEqual(env["HOME"],str(Path.home() if authenticated else work))
+                self.assertNotIn("CLAUDE_CONFIG_DIR",env)
+                self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN",env)
+                self.assertNotIn(str(Path.home()),args[args.index("-p")+1])
+                self.assertEqual("/usr/bin/security" in args[args.index("-p")+1],authenticated)
+
+    def test_codex_preference_counters_are_read_only_and_scoped(self):
+        with patch.object(providers.sys, "platform", "darwin"), patch.object(os, "access", return_value=True), \
+             patch.object(Path, "home", return_value=self.temp):
+            def profile(kind, signed):
+                args, _ = providers._sandbox(self.temp / kind, kind, self.temp, signed)
+                return args[args.index("-p")+1]
+            self.assertNotIn("apple.cfprefs", profile("claude", True))
+            self.assertNotIn("apple.cfprefs", profile("codex", False))
+            rule = next(line for line in profile("codex", True).splitlines() if "apple.cfprefs" in line)
+            self.assertTrue(rule.startswith("(allow ipc-posix-shm-read* "))
+            self.assertIn(f'"apple.cfprefs.{os.getuid()}v1"', rule)
+            self.assertIn('"apple.cfprefs.daemonv1"', rule)
+            self.assertNotIn("write", rule)
+            self.assertNotIn("name-prefix", rule)
+
+    def test_cli_reports_a_fixed_reason_without_private_output(self):
+        with patch.object(providers, "_sandbox", self.synthetic):
+            for message, reason in (("preferences", "системные настройки Codex"), ("missing", "подтвердила вход")):
+                with self.assertRaisesRegex(ValueError, reason) as error:
+                    ask(self.cfg, message)
+                self.assertNotRegex(str(error.exception), "hidden|private|@")
+        for cause, reason in (("usage limit", "лимит"), ("model_not_found", "Модель"),
+                              ("stream disconnected", "сеть"), ("unexpected argument", "версия CLI")):
+            self.assertIn(reason, providers._cli_problem(cause))
 
     def test_cli_fails_closed(self):
         with patch.object(providers.sys, "platform", "unsupported"), patch.object(providers.subprocess, "Popen") as popen:

@@ -74,7 +74,7 @@ Run `ATLAS_TESTING=1 python -B checks/suite.py retention library-memory` to chec
 
 Run `ATLAS_TESTING=1 python -B checks/suite.py live-canvas thread-mentions backups` with the relay and browser variables above. Both clients use disposable libraries, local endpoints and scripted model replies. The flow covers a real relay, one writer and one reviewer, task tracking, voting, a reload and screen-level recovery. Browser checks do not require a paid model or an external server.
 
-The packaged upgrade check reopens databases written by the public 0.3.0 and 0.4.0 hosts. It checks version authors, pins, replies, manual recovery, a round trip through the previous writer and another restart. Use a full Git checkout with the published history available.
+The packaged upgrade check reopens databases written by the public 0.3.0, 0.4.0 and 0.4.1 hosts. It checks version authors, pins, replies, manual recovery, a round trip through the previous writer and another restart. Use a full Git checkout with the published history available.
 
 To reproduce the first-run and collaboration path, run `ATLAS_TESTING=1 python -B checks/suite.py setup lesson workspace tasks journey model-picker` with the helper paths configured above. The setup and tutorial checks start with empty profiles. The workspace check follows an invitation, a rejection, a replacement link, a restart during setup, a live form edit, two isolated assistants and a vote on the same pair of screens. Fixtures use loopback HTTP services. Set `ATLAS_SHOTS` to a private output directory to collect screenshots.
 
