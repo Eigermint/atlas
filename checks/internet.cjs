@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const pw = require(process.env.ATLAS_PLAYWRIGHT || 'playwright');
-const {client} = require('./clients.cjs');
+const {client,configuredLibrary} = require('./clients.cjs');
 
 const engine=process.env.ATLAS_ENGINE||'chromium';
 const button=(scope,name)=>scope.getByRole('button',{name,exact:true});
@@ -51,6 +51,79 @@ async function stopThroughSettings(page){
   await panel.getByText('Пробная связь остановлена',{exact:true}).waitFor();
 }
 
+// Замедляем только отображение настоящей комнаты. Локальный обмен завершается независимо от окна.
+async function replay(page,board){
+  await page.evaluate(board=>{
+    const host=window.atlasHost,api=host.api;
+    window.reconnects=[];
+    window.showConnection=patch=>{
+      if(!patch){host.api=api;return;}
+      host.api=async(path,args,signal)=>{
+        if(path==='team'&&args?.action==='internet_reconnect'){
+          window.reconnects.push(args);
+          Object.assign(patch,{connection:'waiting',issue:'',error:'',can_reconnect:false});
+          return {ok:true};
+        }
+        const data=await api(path,args,signal);
+        if(path==='team'&&args?.action==='state'&&args.board===board&&
+           (patch.state!=='receiving'||data.room.state==='active'))Object.assign(data.room,patch);
+        return data;
+      };
+    };
+  },board);
+  return patch=>page.evaluate(patch=>window.showConnection(patch),patch);
+}
+async function transfer(guest,board,show){
+  const panel=connect(guest),retry=button(panel,'Переподключиться');
+  const progress=panel.getByRole('progressbar',{name:'Получено пакетов'});
+  const copy={state:'receiving',connection:'online',issue:'',error:'',can_reconnect:false};
+  await panel.getByText('Ждём первый пакет…').waitFor();
+  await panel.getByText(/Владелец подтвердил доступ/).waitFor();
+  assert.ok(await progress.isHidden()&&await retry.isHidden());
+  assert.doesNotMatch(await panel.innerText(),/%|из 0|iroh:\/\/|atlas:\/\/|[a-f0-9]{64}/);
+  await shot(guest,'waiting');
+  await show({...copy,transfer:{received:2,total:9}});
+  await panel.getByText('2 из 9',{exact:true}).waitFor();
+  assert.equal(await progress.getAttribute('value'),'2');
+  assert.equal(await progress.getAttribute('max'),'9');
+  await shot(guest,'receiving');
+  const interrupted={...copy,connection:'offline',issue:'interrupted',can_reconnect:true,
+    error:'Соединение прервалось во время передачи данных.'};
+  await show({...interrupted,transfer:{received:2,total:9}});
+  await retry.waitFor();
+  await panel.getByText(/продолжится автоматически/).waitFor();
+  await panel.getByText(/Новая ссылка не нужна/).waitFor();
+  await shot(guest,'interrupted');
+  await guest.evaluate(()=>window.atlasLanguage.set('en'));
+  await button(panel,'Reconnect').waitFor();
+  await panel.getByText('2 of 9',{exact:true}).waitFor();
+  assert.equal(await panel.getByRole('progressbar',{name:'Packets received'}).getAttribute('aria-valuetext'),'2 of 9');
+  assert.doesNotMatch(await panel.innerText(),/[А-Яа-яЁё]|iroh:\/\/|atlas:\/\/|[a-f0-9]{64}/);
+  await shot(guest,'interrupted-en');
+  await guest.evaluate(()=>window.atlasLanguage.set('ru'));
+  await retry.focus();
+  await show({...interrupted,transfer:{received:3,total:9}});
+  await panel.getByText('3 из 9',{exact:true}).waitFor();
+  assert.ok(await retry.evaluate(node=>node===document.activeElement));
+  assert.deepEqual(await guest.evaluate(()=>window.reconnects),[]);
+  await retry.press('Enter');
+  await retry.waitFor({state:'hidden'});
+  assert.deepEqual(await guest.evaluate(()=>window.reconnects),[{action:'internet_reconnect',board}]);
+  assert.equal(await progress.getAttribute('value'),'3');
+  await show({...copy,connection:'offline',issue:'tls',transfer:{received:3,total:9},
+    error:'Не удалось установить защищённое соединение.'});
+  await panel.getByText('Не удалось установить защищённое соединение.').waitFor();
+  assert.ok(await retry.isHidden());
+  await show({...copy,connection:'offline',issue:'disabled',transfer:{received:3,total:9},
+    error:'Пробный обмен через интернет выключен на этом Mac.'});
+  await panel.getByText('Пробный обмен через интернет выключен на этом Mac.').waitFor();
+  assert.ok(await retry.isHidden()&&await button(panel,'Через интернет').isVisible());
+  assert.doesNotMatch(await panel.innerText(),/автоматически/);
+  await show(null);
+  await panel.getByText('Служба на связи').waitFor();
+  assert.ok(await progress.isHidden()&&await retry.isHidden());
+}
+
 (async()=>{
   assert.ok(process.env.ATLAS_INTERNET_BINARY,'Для теста укажите ATLAS_INTERNET_BINARY');
   const temp=await fs.realpath(await fs.mkdtemp(path.join(process.env.ATLAS_CHECK_DIR||os.tmpdir(),'atlas-internet-')));
@@ -72,6 +145,7 @@ async function stopThroughSettings(page){
   try{
     stage('Запуск владельца и проверка согласия');
     a=await client(path.join(temp,'owner'));
+    await configuredLibrary(a.origin);
     const id=await createProject(a);
     browser=await pw[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE||undefined});
     const owner=await open(a,'/index.html?item='+id);
@@ -101,6 +175,10 @@ async function stopThroughSettings(page){
     process.env.ATLAS_INTERNET_TEST_PORT=String(channel.test_port);
     stage('Создание и копирование приглашения');
     await button(left,'Создать ссылку').click();
+    await left.getByText(/Четыре слова появятся здесь/).waitFor();
+    await left.getByText(/«Входящие»/).waitFor();
+    assert.equal(await words(owner).count(),0);
+    await shot(owner,'invited');
     await button(left,'Скопировать ссылку').click();
     await left.getByText(/Ссылка скопирована/).waitFor();
     const link=await owner.evaluate(()=>window.copiedLink);
@@ -108,7 +186,7 @@ async function stopThroughSettings(page){
     const board=(await settings(a)).projects.find(p=>p.source===id).board;
     stage('Запуск гостя и открытие библиотеки');
     b=await client(guestDir);
-    await require('./clients.cjs').configuredLibrary(b.origin);
+    await configuredLibrary(b.origin);
     let guest=await open(b,'/library.html',true);
     stage('Предпросмотр приглашения без подключения');
     await preview(guest,link);
@@ -133,12 +211,41 @@ async function stopThroughSettings(page){
     assert.equal((await b.api('items')).length,0);
     const guestWords=await words(guest).allTextContents();
     assert.equal(guestWords.length,4);
+    const show=await replay(guest,board);
+    await show({connection:'offline',issue:'timeout',error:'Служба не ответила вовремя.',can_reconnect:true});
+    const retry=button(connect(guest),'Переподключиться');
+    await retry.waitFor();
+    assert.ok(JSON.stringify(await words(guest).allTextContents())===JSON.stringify(guestWords));
+    await show(null);await retry.waitFor({state:'hidden'});
     await owner.bringToFront();await words(owner).first().waitFor();
     assert.ok(JSON.stringify(await words(owner).allTextContents())===JSON.stringify(guestWords));
-    await left.getByLabel('Мы сверили все четыре слова, они совпали').check();
+    stage('Возврат к запросу через «Входящие»');
+    await button(left,'Закрыть').click();await left.waitFor({state:'hidden'});
+    await button(owner,'К проектам').click();
+    await button(owner.getByRole('navigation',{name:'Рабочее пространство'}),'Входящие').click();
+    await owner.locator('#hub-stream').getByRole('button',{name:/Подтвердите новый Mac/}).click();
+    await words(owner).first().waitFor();
+    assert.ok(JSON.stringify(await words(owner).allTextContents())===JSON.stringify(guestWords));
+    assert.ok(await button(left,'Разрешить доступ').isDisabled());
+    const check=left.getByLabel('Мы сверили все четыре слова, они совпали');
+    await check.check();await check.focus();
+    const ownerView=await replay(owner,board);
+    await ownerView({connection:'offline',issue:'network',error:'Не удалось связаться со службой.'});
+    await left.getByText('Не удалось связаться со службой.').waitFor();
+    assert.ok(await check.isChecked()&&await check.evaluate(node=>node===document.activeElement));
+    assert.ok(await button(left,'Переподключиться').isHidden());
+    await ownerView(null);
+    await left.getByRole('alert').waitFor({state:'hidden'});
+    await show({state:'receiving',connection:'online',transfer:{received:0,total:0}});
     await button(left,'Разрешить доступ').click();
     await left.getByText('Служба на связи').waitFor();
-    await guest.bringToFront();await connect(guest).getByText('Служба на связи').waitFor();
+    stage('Пакеты общей копии, обрыв и ручное восстановление');
+    await guest.bringToFront();await transfer(guest,board,show);
+    await show({connection:'offline',issue:'network',error:'Не удалось связаться со службой.',can_reconnect:true});
+    await retry.waitFor();
+    await show(null);await connect(guest).getByText('Служба на связи').waitFor();
+    assert.ok(await retry.isHidden());
+    assert.deepEqual(actions.map(e=>e.action),['internet_start','share','join']);
     assert.equal((await b.api('items'))[0].id,board);
     await button(connect(guest),'Через интернет').click();
     await prefs(guest).getByText('Каналы по приглашению').waitFor();

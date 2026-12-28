@@ -148,13 +148,13 @@ def upgrade(contents, scratch, env):
     print('PASS upgrade from the original application with a temporary home and intact project history')
 
 
-def upgrade_collaboration(contents, scratch, env):
-    """Use 0.3's actual SQLite writer, including a live pin and a version with no author."""
-    previous = scratch / 'previous'
+def upgrade_collaboration(contents, scratch, env, version, commit):
+    """Round-trip the actual SQLite writers before and after version authors were added."""
+    previous = scratch / ('previous-'+version)
     previous.mkdir()
-    raw = subprocess.check_output(['git','archive','--format=tar','d1a30c9804d8dfbe53dfc0eac627904c5a3e3d21'],cwd=ROOT)
+    raw = subprocess.check_output(['git','archive','--format=tar',commit],cwd=ROOT)
     subprocess.run(['tar','-x','-C',previous], input=raw,check=True)
-    env = dict(env, ATLAS_STATE_DIR=str(scratch/'profile-03'))
+    env = dict(env, ATLAS_STATE_DIR=str(scratch/('profile-'+version)))
     board='upgrade-03'
     route='/index.html?item='+board
     project=dict(board_id=board,path=route)
@@ -164,6 +164,8 @@ def upgrade_collaboration(contents, scratch, env):
         request(old,'/api/items?id='+board,dict(rev=0,value=dict(id=board,kind='board',title='Checkout',
                 count=1,time=1234,package=pkg)))
         saved=json.loads(request(old,'/api/project',dict(project,action='save',title='Before upgrade')))
+        author=json.loads(request(old,'/api/project',dict(project,action='list')))[0].get('author','')
+        require(bool(author)==(version!='0.3.0'),'Unexpected original version author')
         anchor=json.loads(request(old,'/api/team',dict(action='anchor',board=board,anchor={'id':'a'})))
         root=json.loads(request(old,'/api/team',dict(action='message',board=board,text='Total?',
             anchor=dict(anchor,point={'x':.4,'y':.2}))))['id']
@@ -172,7 +174,7 @@ def upgrade_collaboration(contents, scratch, env):
         copies=json.loads(request(new,'/api/backups'))
         require(not copies['enabled'] and not copies['copies'],'Upgrade enabled backups without consent')
         old_version=json.loads(request(new,'/api/project',dict(project,action='list')))[0]
-        require(old_version['id']==saved['id'] and not old_version['author'],'Lost or misattributed pre-upgrade version')
+        require(old_version['id']==saved['id'] and old_version['author']==author,'Lost or misattributed pre-upgrade version')
         discussion=json.loads(request(new,'/api/team',dict(action='thread',board=board,id=root)))
         require(discussion['replies'][0]['text']=='Include tax','Existing discussion lost')
         request(new,'/api/project',dict(project,action='save',title='After upgrade'))
@@ -186,7 +188,7 @@ def upgrade_collaboration(contents, scratch, env):
         require(len(json.loads(request(new,'/api/project',dict(project,action='list'))))==3,'Version round-trip failed')
         copied=json.loads(request(new,'/api/team',dict(action='thread',board=clone['id'],id=root)))
         require(copied['replies'][0]['text']=='Include tax','Restored thread lost on restart')
-    print('PASS 0.3 → packaged host → 0.3 → packaged host, with versions, pin, reply and restored backup')
+    print(f'PASS {version} → packaged host → {version} → packaged host, with versions, pin, reply and restored backup')
 
 
 def smoke(app, dock, check_upgrade):
@@ -216,7 +218,8 @@ def smoke(app, dock, check_upgrade):
             isolated = scratch / "upgrade"
             isolated.mkdir()
             upgrade(contents, isolated, env)
-            upgrade_collaboration(contents, isolated, env)
+            upgrade_collaboration(contents, isolated, env, '0.3.0', 'd1a30c9804d8dfbe53dfc0eac627904c5a3e3d21')
+            upgrade_collaboration(contents, isolated, env, '0.4.0', 'd9c97ed38de245bffbdb6358a8431fd235ba29e7')
         probe = build_probe(scratch, assets) if dock else None
         with host(contents, scratch, env) as origin:
             library = request(origin, "/index.html?library")

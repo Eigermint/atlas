@@ -1,20 +1,16 @@
 {
-  "version": "0.4.0",
-  "build": 6,
+  "version": "0.4.1",
+  "build": 7,
   "en": [
-    "Press C and select an element. Discuss it on the canvas, mention a teammate or ask one or two assistants with @. Replies stay with the pin.",
-    "Create a variant next to the original by default, request a reply only or edit in place. Compare versions and restore the original screen even with automatic backups off.",
-    "Follow real tasks on the canvas. With a supported HTTP provider, the Mac doing the work can show a draft with scripts disabled. Your teammate sees progress and the finished screen.",
-    "Update both Macs before editing in place on a shared board. One assistant can change the screen while the other reviews the original. People vote separately.",
-    "Turn on automatic backups in Notifications & Data or make a copy manually. Restore personal projects, their version history and human messages as a new copy.",
-    "Back to projects now always opens the project list. Open the workspace menu to return to your previous view."
+    "Atlas now reopens a stalled guest connection in the internet trial. Initial transfers resume from the last saved packet. The same recovery works in open projects.",
+    "Project connection shows how many packets have arrived. After a network interruption, choose Reconnect to retry sooner. Keep Atlas open on both Macs. Once access is approved, you can resume without a new invitation.",
+    "The invitation now tells you where to compare the four words. You can reopen the request from Inbox.",
+    "Atlas distinguishes a dropped connection from a failed certificate check. It still checks the certificate and respects revoked access. Update both Macs so either person can join as a guest."
   ],
   "ru": [
-    "Нажмите C и выберите элемент. Обсудите его на холсте, упомяните коллегу или позовите одного или двух помощников через @. Ответы останутся у метки.",
-    "По умолчанию появится вариант рядом с исходником. Можно получить только ответ или изменить экран на месте. Сравнение и возврат исходника работают даже при выключенных автокопиях.",
-    "Следите за заданиями на холсте. Если HTTP-сервис поддерживает потоковую выдачу, на Mac исполнителя появится черновик с отключёнными скриптами. Коллега увидит ход работы и готовый экран.",
-    "Для правок на месте в общем проекте обновите оба Mac. Один помощник может собрать вариант, второй — оценить исходник. Участники голосуют отдельно.",
-    "В разделе «Уведомления и данные» включите автокопии или сохраните копию вручную. Восстановленный личный проект с историей версий и сообщениями людей откроется отдельной копией.",
-    "Кнопка «К проектам» всегда открывает список проектов. К предыдущему разделу можно вернуться через меню рабочего пространства."
+    "Если связь через интернет зависла, Атлас на Mac гостя сам открывает новое соединение. Загрузка продолжается с последнего сохранённого пакета. Восстановление работает и в открытых проектах.",
+    "В окне «Подключение проекта» видно, сколько пакетов получено. После обрыва нажмите «Переподключиться», если хотите повторить попытку сразу. Оставьте Атлас открытым на обоих Mac. Если доступ уже подтверждён, новая ссылка не нужна.",
+    "В приглашении указано, где появятся четыре слова для сверки. Если закрыли окно, откройте запрос во «Входящих».",
+    "Теперь Атлас различает обрыв связи и ошибку проверки сертификата. Проверка сертификата и отзыв доступа остаются в силе. Обновите оба Mac, чтобы восстановление работало у каждого из вас в роли гостя."
   ]
 }

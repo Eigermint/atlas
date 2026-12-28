@@ -23,7 +23,7 @@ from nacl.bindings import crypto_sign_BYTES
 from nacl.exceptions import CryptoError
 from nacl.public import Box
 from nacl.signing import SigningKey, VerifyKey
-from websockets.exceptions import InvalidStatus, WebSocketException
+from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidStatus, WebSocketException
 from websockets.sync.client import connect
 
 MAX_BODY = 4 << 20
@@ -32,6 +32,8 @@ MAX_EVENT = 64 << 20
 MAX_PRESENCE = 4 << 10
 PRESENCE_SECONDS = 15
 TIMEOUT = 10
+# The iroh helper may take 12s to open a stream before the TLS handshake.
+INTERNET_TIMEOUT = 20
 CHUNK = MAX_BODY * 3 // 4 - 256
 PART = struct.Struct("!16sHH")
 STAMP = struct.Struct("!Q")
@@ -248,6 +250,8 @@ ERRORS = {
     "invalid_url": "Укажите адрес HTTPS без пути, пароля и параметров.",
     "network": "Не удалось связаться со службой.",
     "timeout": "Служба не ответила вовремя.",
+    "interrupted": "Соединение прервалось во время передачи данных.",
+    "handshake": "Не удалось установить защищённое соединение.",
     "tls": "Не удалось проверить сертификат службы.",
     "pin": "Отпечаток сертификата не совпадает. Сверьте его с владельцем.",
     "redirect": "Служба попыталась перенаправить запрос. Проверьте адрес.",
@@ -378,8 +382,15 @@ def _failure(exc):
     if isinstance(exc, InvalidStatus):
         status = exc.response.status_code
         return RelayError({401: "unauthorized", 403: "forbidden", 429: "rate_limited"}.get(status, "protocol"), status)
-    if isinstance(exc, ssl.SSLError):
+    if isinstance(exc, InvalidMessage) and isinstance(exc.__cause__, EOFError):
+        return RelayError("interrupted")
+    if isinstance(exc, (ssl.SSLEOFError, ssl.SSLZeroReturnError, http.client.IncompleteRead,
+                        http.client.RemoteDisconnected, ConnectionClosed)):
+        return RelayError("interrupted")
+    if isinstance(exc, ssl.SSLCertVerificationError):
         return RelayError("tls")
+    if isinstance(exc, ssl.SSLError):
+        return RelayError("handshake")
     if isinstance(exc, TimeoutError):
         return RelayError("timeout")
     if isinstance(exc, OSError):
@@ -426,7 +437,7 @@ def _response(response):
     if len(raw) > MAX_JSON:
         raise RelayError("too_large", status)
     if expected is not None and len(raw) != expected:
-        raise RelayError("protocol", status)
+        raise RelayError("interrupted", status)
     try:
         data = _object(raw)
     except ValueError:
@@ -454,7 +465,7 @@ class _Incoming:
 
 
 class Relay:
-    def __init__(self, url: str, token: str, pin: str = "", *, forward_port=None):
+    def __init__(self, url: str, token: str, pin: str = "", *, forward_port=None, guest=None):
         _hex(token, 64)
         self.url = _origin(url, pin)
         self._target = urlsplit(self.url)
@@ -466,6 +477,9 @@ class Relay:
             self._target = urlsplit(f'https://127.0.0.1:{self._target.port}')
         elif forward_port is not None:
             raise RelayError('invalid_url')
+        # Existing streams and lease renewals keep their route until their last user exits.
+        self.guest = guest
+        self._timeout = INTERNET_TIMEOUT if guest is not None else TIMEOUT
         self._port = forward_port or self._target.port
         self._channel = threading.local()
         self._auth = {"Authorization": f"Bearer {token}"}
@@ -473,7 +487,7 @@ class Relay:
 
     def _connection(self):
         if self._ssl:
-            return http.client.HTTPSConnection(self._target.hostname, self._port, timeout=TIMEOUT, context=self._ssl)
+            return http.client.HTTPSConnection(self._target.hostname, self._port, timeout=self._timeout, context=self._ssl)
         return http.client.HTTPConnection(self._target.hostname, self._port, timeout=TIMEOUT)
 
     @contextmanager
@@ -522,11 +536,11 @@ class Relay:
         sock = None
         try:
             # Переданный сокет запрещает библиотеке следовать перенаправлениям.
-            sock = socket.create_connection(address, timeout=TIMEOUT)
+            sock = socket.create_connection(address, timeout=self._timeout)
             sock.settimeout(None)
             connection = connect(
                 uri, sock=sock, ssl=self._ssl, proxy=None, additional_headers=self._auth,
-                open_timeout=TIMEOUT, close_timeout=2, compression=None, max_size=32 << 10,
+                open_timeout=self._timeout, close_timeout=2, compression=None, max_size=32 << 10,
                 logger=logging.Logger("atlas.stream", level=logging.CRITICAL + 1),
             )
         except (OSError, ValueError, WebSocketException) as exc:

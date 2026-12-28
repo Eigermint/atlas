@@ -1,0 +1,221 @@
+"""Reproduce a live helper with a stalled transport, never contacting the public network."""
+import http.client
+import os
+from pathlib import Path
+import ssl
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from checks.test_exchange import Client, ROOT, eventually
+
+sys.path.insert(0,str(ROOT/'macOS'))
+import collaboration
+import reviews
+import transport
+import variants
+sys.path.pop(0)
+
+
+class FailureTests(unittest.TestCase):
+    def test_disconnect_is_not_a_certificate_failure(self):
+        for exc in (ssl.SSLEOFError(),ssl.SSLZeroReturnError(),http.client.IncompleteRead(b'')):
+            self.assertEqual(transport._failure(exc).code,'interrupted')
+        self.assertEqual(transport._failure(ssl.SSLCertVerificationError()).code,'tls')
+        self.assertEqual(transport._failure(transport.RelayError('pin')).code,'pin')
+        self.assertEqual(transport._failure(TimeoutError()).code,'timeout')
+        self.assertEqual(transport._failure(ssl.SSLError()).code,'handshake')
+        self.assertEqual(transport._failure(ValueError()).code,'protocol')
+        reply=transport.InvalidMessage('invalid response')
+        self.assertEqual(transport._failure(reply).code,'protocol')
+        reply.__cause__=EOFError()
+        self.assertEqual(transport._failure(reply).code,'interrupted')
+
+    def test_incomplete_response_does_not_weaken_validation(self):
+        truncated=SimpleNamespace(status=200,length=12,read=lambda _: b'{}')
+        with self.assertRaises(transport.RelayError) as error:transport._response(truncated)
+        self.assertEqual(error.exception.code,'interrupted')
+        malformed=SimpleNamespace(status=200,length=1,read=lambda _: b'{')
+        with self.assertRaises(transport.RelayError) as error:transport._response(malformed)
+        self.assertEqual(error.exception.code,'protocol')
+
+
+@unittest.skipUnless(os.environ.get('ATLAS_INTERNET_BINARY'),'Requires the isolated iroh helper')
+class Recovery(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0,str(ROOT/'macOS'))
+        self.addCleanup(sys.path.remove,str(ROOT/'macOS'))
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home=Path(tmp.name)
+        self.owner=Client(home/'owner')
+        self.addCleanup(self.owner.close)
+        self.source=self.owner.board()
+        self.url=self.owner.call('internet_start',host=True,consent=True)['url']
+        port=self.owner.call('settings')['internet']['test_port']
+        env=patch.dict(os.environ,ATLAS_TESTING='1',ATLAS_INTERNET_TEST_PORT=str(port))
+        env.start()
+        self.addCleanup(env.stop)
+        guest=home/'guest'
+        guest.mkdir()
+        self.team=collaboration.Team(SimpleNamespace(root=guest,database=guest/'library.db'))
+        self.addCleanup(self.shutdown)
+        with self.team.store.db() as db:
+            db.execute('CREATE TABLE records(space TEXT,k TEXT,rev INTEGER,body BLOB,PRIMARY KEY(space,k))')
+            reviews.initialize(db)
+
+    def shutdown(self):
+        self.team.close()
+        for worker in list(self.team.sync.threads.values()):
+            worker.join(timeout=5)
+            self.assertFalse(worker.is_alive())
+
+    def call(self,action,**kw):
+        return self.team.command(dict(action=action,**kw))
+
+    def status(self,board):
+        return self.call('state',board=board,before=1)['room']
+
+    def invite(self):
+        offer=self.owner.call('share',board=self.source,server=self.url,role='editor')
+        request=self.call('join',link=offer['link'],consent=True)
+        board=offer['board']
+        pending=eventually(lambda:self.owner.call('state',board=board)['room']['pending'],bool)
+        self.owner.call('accept',board=board,device=pending,words=request['words'])
+        return board
+
+    def online(self,board):
+        return eventually(lambda:self.status(board),lambda s:s['state']=='active' and s['connection']=='online')
+
+    def delivered_once(self,board,text):
+        # The relay can acknowledge a push before the owner processes its notification.
+        events=eventually(lambda:self.owner.call('state',board=board)['feed'],
+                          lambda rows:any(e.get('text')==text for e in rows))
+        self.assertEqual(sum(e.get('text')==text for e in events),1)
+
+    def test_certificate_error_keeps_route_and_disables_reconnect(self):
+        board=self.invite()
+        self.online(board)
+        initial=self.team.sync.internet.guests[self.url]
+        original=transport.Relay.call
+        blocked=[]
+        def pin(client,action,**args):
+            if action=='push':
+                blocked.append(client._port)
+                raise transport.RelayError('pin')
+            return original(client,action,**args)
+        with patch.object(transport.Relay,'call',pin):
+            self.call('message',board=board,text='Wait for a verified connection')
+            state=eventually(lambda:self.status(board),lambda s:s['issue']=='pin' and len(blocked)>=3)
+            self.assertFalse(state['can_reconnect'])
+            self.assertTrue(state['queued'])
+            with self.assertRaises(ValueError):self.call('internet_reconnect',board=board)
+            self.assertIs(self.team.sync.internet.guests[self.url],initial)
+
+    def test_resume_partial_snapshot_with_live_sibling(self):
+        other=self.invite()
+        self.online(other)
+        lease=self.team.sync.client(self.url)
+        initial=self.team.sync.internet.guests[self.url]
+        row=self.owner.api('items?id='+self.source)
+        html='<p>'+('a'*(7<<20))+'</p>'
+        row['value']['package']['files']['one.html']=html
+        self.owner.api('items?id='+self.source,dict(rev=row['rev'],value=row['value']))
+        # Status works on every attempt. Only the next page of this new board is stuck.
+        requests=[]
+        original=transport.Relay.call
+        def pull(client,action,**args):
+            if action=='pull' and args['project']!=other.removeprefix('shared-'):
+                requests.append((client._port,args['after']))
+                if client._port==initial.port and args['after']>0:
+                    raise transport._failure(ssl.SSLEOFError())
+            return original(client,action,**args)
+        with patch.object(transport.Relay,'call',pull):
+            board=self.invite()
+            state=eventually(lambda:self.status(board),lambda s:s['connection']=='offline')
+            self.assertEqual(state['state'],'receiving')
+            self.assertEqual(state['cursor'],1)
+            self.assertEqual(state['issue'],'interrupted')
+            self.assertEqual(state['transfer'],dict(received=1,total=3))
+            self.online(board)
+        current=self.team.sync.internet.guests[self.url]
+        self.assertIsNot(current,initial)
+        self.assertGreaterEqual(sum(p==initial.port and offset==1 for p,offset in requests),2)
+        self.assertIn((current.port,1),requests)
+        # The owner may not have queued the snapshot when the guest first polls.
+        # Once the first part was committed, no subsequent pull can start at zero.
+        offsets=[offset for _,offset in requests]
+        self.assertTrue(all(offset>=1 for offset in offsets[offsets.index(1):]))
+        self.assertTrue(initial.alive())
+        self.assertFalse(lease.call('me')['owner'])
+        self.assertEqual(self.status(other)['connection'],'online')
+        with self.team.store.db(False) as db:
+            self.assertEqual(variants.record(db,'items',board)['package']['files']['one.html'],html)
+            self.assertEqual(db.execute('SELECT count(*) FROM team_parts WHERE board=?',(board,)).fetchone()[0],0)
+        self.call('internet_stop')
+        self.assertFalse(current.alive() or initial.alive())
+        self.assertFalse(self.status(board)['can_reconnect'])
+        with self.assertRaises(ValueError):self.call('internet_reconnect',board=board)
+
+    def test_repeated_slow_push_on_active_board(self):
+        board=self.invite()
+        self.online(board)
+        eventually(lambda:self.status(board),lambda s:not s['queued'])
+        initial=self.team.sync.internet.guests[self.url]
+        original=transport.Relay.call
+        timeouts=[]
+        def send(client,action,**args):
+            if client._port==initial.port and action=='push':
+                timeouts.append(args['op'])
+                raise transport._failure(TimeoutError())
+            return original(client,action,**args)
+        # Each failed push outlasts the quick, successful subscription and empty pull.
+        clock=SimpleNamespace(monotonic=lambda:time.monotonic()+21*len(timeouts))
+        with patch('team_sync.time',clock),patch.object(transport.Relay,'call',send):
+            self.call('message',board=board,text='Slow upload')
+            eventually(lambda:self.status(board),lambda s:not s['queued'] and s['connection']=='online')
+        self.assertGreaterEqual(len(timeouts),2)
+        self.assertEqual(len(set(timeouts)),1)
+        self.assertIsNot(self.team.sync.internet.guests[self.url],initial)
+        self.delivered_once(board,'Slow upload')
+        process=initial.process
+        del initial
+        eventually(process.poll,lambda result:result is not None,timeout=5)
+
+    def test_revoke_first_connection(self):
+        board=self.invite()
+        self.online(board)
+        self.owner.call('revoke',board=board)
+        eventually(lambda:self.status(board),lambda s:s['state']=='revoked')
+        with self.assertRaises(ValueError):self.call('internet_reconnect',board=board)
+
+    def test_manual_reconnect_does_not_rejoin_or_replay(self):
+        board=self.invite()
+        self.online(board)
+        with self.assertRaises(ValueError):self.call('internet_reconnect',board=board)
+        initial=self.team.sync.internet.guests[self.url]
+        original=transport.Relay.call
+        def send(client,action,**args):
+            if client._port==initial.port and action=='push':
+                original(client,action,**args)
+                raise transport._failure(TimeoutError())
+            return original(client,action,**args)
+        eventually(lambda:self.status(board),lambda s:s['queued']==0)
+        with patch.object(transport.Relay,'call',send):
+            self.call('message',board=board,text='One delivery')
+            state=eventually(lambda:self.status(board),lambda s:s.get('can_reconnect'),timeout=5)
+            self.assertEqual(state['issue'],'timeout')
+            self.assertTrue(self.call('internet_reconnect',board=board)['ok'])
+            with self.assertRaises(ValueError):self.call('internet_reconnect',board=board)
+            eventually(lambda:self.status(board),lambda s:s['connection']=='online' and not s['queued'])
+        self.assertIsNot(self.team.sync.internet.guests[self.url],initial)
+        self.delivered_once(board,'One delivery')
+        self.owner.call('revoke',board=board)
+        eventually(lambda:self.status(board),lambda s:s['state']=='revoked')
+        with self.assertRaises(ValueError):self.call('internet_reconnect',board=board)
+
+if __name__=='__main__':
+    unittest.main()

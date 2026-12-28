@@ -117,7 +117,16 @@ class Team:
             result['words']=transport.words(info['project'],self.store.vault.open(info['invite']),info['owner'],member)
         result['queued']=info['queued'] if 'queued' in info else db.execute(
             'SELECT count(*) FROM team_outbox WHERE board=?',(board,)).fetchone()[0]
-        result['connection'],result['error']=self.sync.status.get(board,('waiting',''))
+        result['connection'],result['error'],issue=self.sync.connection(board)
+        if info['server'].startswith('iroh://') and not self.sync.internet.enabled:
+            result.update(connection='offline',error='Пробный обмен через интернет выключен на этом Mac.')
+            issue='disabled'
+        result.update(issue=issue,can_reconnect=self.sync.can_reconnect(info,issue))
+        if info['state']=='receiving':
+            # Only committed pieces of this snapshot count, not the position in the relay journal.
+            parts=db.execute("""SELECT count(*),max(count) FROM team_parts WHERE board=?
+                                GROUP BY group_id LIMIT 1""",(board,)).fetchone()
+            result['transfer']=dict(received=parts[0],total=parts[1]) if parts else dict(received=0,total=0)
         present=self.store.points.get(board)
         if present and time.monotonic()-present[0]<10:result['presence']=present[1]
         return result
@@ -182,8 +191,11 @@ class Team:
             info=self.room_info(db,board,dict(row))
             rooms.append(dict(info,board=board))
             if info['pending'] or info['state'] in ('pending','receiving'):
-                inbox.append(dict(board=board,title='Подтвердите новый Mac' if info['pending'] else 'Ждём подтверждения',
-                                  source=labels.get(board,info['server']),action='devices',thread='',unread=False))
+                title=('Подтвердите новый Mac' if info['pending'] else
+                       'Получаем общую копию…' if info['state']=='receiving' else 'Ждём подтверждения')
+                source='Через интернет' if info['server'].startswith('iroh://') else info['server']
+                inbox.append(dict(board=board,title=title,source=labels.get(board) or source,
+                                  action='devices',thread='',unread=False))
         actors={}
         def actor(board):
             # The device has one shared identity and a separate personal library identity.
@@ -566,6 +578,7 @@ class Team:
         if action=='pair':return self.sync.pair(args['url'],args['code'])
         if action=='internet_start':return self.sync.run_internet(args)
         if action=='internet_stop':return self.sync.stop_internet()
+        if action=='internet_reconnect':return self.sync.reconnect(board_id(args))
         if action=='direct_start':return self.sync.run_direct(args)
         if action=='direct_stop':
             if self.sync.direct:self.sync.direct.stop()

@@ -53,10 +53,11 @@ window.atlasConnect = (() => {
   dialog.id='atlasConnect';dialog.setAttribute('aria-labelledby',heading.id);
   dialog.append(group('ac-top',heading,close),content,status,footer);
   let current=null,pollTimer=0,busy=false;
+  const safeError=text=>/:\/\/|\b[\da-f]{32,}\b/i.test(text)?'Не удалось подтвердить связь со службой.':text;
   function message(text='',error=false){
     status.setAttribute('role',error?'alert':'status');
     status.classList.toggle('ac-error',error);
-    status.textContent=text;
+    status.textContent=error?safeError(text):text;
   }
   function reset(){
     clearTimeout(pollTimer);current=null;
@@ -86,7 +87,7 @@ window.atlasConnect = (() => {
       busy=false;close.disabled=false;dialog.removeAttribute('aria-busy');
       content.inert=footer.inert=false;
       if(dialog.open){
-        if(source?.isConnected&&dialog.contains(source))source.focus({preventScroll:true});
+        if(source?.isConnected&&!source.hidden&&dialog.contains(source))source.focus({preventScroll:true});
         else heading.focus({preventScroll:true});
       }
     }
@@ -308,7 +309,7 @@ window.atlasConnect = (() => {
       item(owner?'Роль коллеги':'Ваша роль',roles[owner?room.peer_role:room.role]));
     if(owner){
       content.append(item('Общий проект',literal(projectName(ctx)||'—')),
-        notice('Коллега получит общую копию проекта. Личные папки, секреты и разрешения на запуск помощников останутся на этом Mac.'));
+        notice('После подтверждения вы откроете коллеге доступ к общей копии. Личные папки, секреты и разрешения на запуск помощников останутся на этом Mac.'));
       const check=checkbox('Мы сверили все четыре слова, они совпали');
       content.append(check.label);
       const accept=primary('Разрешить доступ',async()=>{
@@ -344,13 +345,70 @@ window.atlasConnect = (() => {
     map.classList.toggle('ac-present',!!room.presence&&room.connection==='online');
     return map;
   }
+  function receivingScreen(ctx,room){
+    const trial=internet.isInternet(room.server);
+    if(!ctx.transfer?.progress.isConnected){
+      const title=el('h3'),count=el('span'),progress=el('progress','ac-progress'),warning=hint(''),help=notice('');
+      progress.setAttribute('aria-label','Получено пакетов');
+      warning.setAttribute('role','alert');
+      title.setAttribute('aria-live','polite');
+      screen('Подключение проекта',title,note('Владелец подтвердил доступ. После загрузки проект появится в библиотеке.'),
+        item('Получено пакетов',count),progress,warning,help);
+      if(trial)footer.append(button('Через интернет',()=>settings('internet')));
+      ctx.transfer={title,count,progress,warning,help};
+    }
+    const {title,count,progress,warning,help}=ctx.transfer;
+    const {received=0,total=0}=room.transfer||{};
+    const packets=total?received+' из '+total:received?String(received):'Ждём первый пакет…';
+    const paused=['offline','error'].includes(room.connection);
+    const resume=paused&&['network','interrupted','timeout'].includes(room.issue);
+    function update(node,text){
+      if(node.textContent!==window.atlasLanguage.t(text))node.textContent=text;
+      node.hidden=!text;
+    }
+    update(title,paused?'Передача приостановлена':'Получаем общую копию…');
+    update(count,packets);
+    progress.hidden=!total;
+    if(total){
+      progress.max=total;progress.value=received;
+      progress.setAttribute('aria-valuetext',packets);
+    }
+    if(!paused&&status.classList.contains('ac-error'))message();
+    update(warning,paused?safeError(room.error||'Нет связи со службой'):'');
+    let advice='';
+    if(trial&&room.issue==='disabled')advice='Чтобы продолжить, разрешите связь в разделе «Через интернет».';
+    else if(resume)advice=trial?
+      'Проверьте, что Атлас открыт на обоих Mac. Когда связь восстановится, передача продолжится автоматически. Новая ссылка не нужна.':
+      'Когда связь восстановится, передача продолжится автоматически. Новая ссылка не нужна.';
+    else if(!paused&&trial)advice='Оставьте Атлас открытым на обоих Mac. Это окно можно закрыть.';
+    update(help,advice);
+  }
+  function reconnectAction(ctx,room){
+    if(room.role==='owner'||!internet.isInternet(room.server)||!['active','pending','receiving'].includes(room.state))return;
+    if(!ctx.retry?.isConnected){
+      if(room.state==='pending'){
+        ctx.networkSettings=button('Через интернет',()=>settings('internet'));
+        footer.append(ctx.networkSettings);
+      }
+      ctx.retry=button('Переподключиться',async()=>{
+        if(ctx.retry.hidden)return;
+        message('Повторяем подключение…');
+        await api('internet_reconnect',{board:ctx.board});
+        ctx.warning='';message();await track(ctx);
+      },room.state==='active'?'':'ac-primary');
+      footer.insertBefore(ctx.retry,footer.querySelector('.ac-primary'));
+    }
+    if(ctx.networkSettings?.isConnected)ctx.networkSettings.hidden=room.issue!=='disabled';
+    ctx.retry.hidden=room.can_reconnect!==true;
+  }
   function statusScreen(ctx,room){
     const stopping=['denied','revoked'].includes(room.state);
     const owner=room.role==='owner',name=projectName(ctx);
     if(!room.pending&&room.state==='invited'&&owner){
-      screen('Приглашение',el('h3','','Ждём подключения коллеги'),item('Общая копия',literal(name||'—')),
-        item('Роль коллеги',roles[room.peer_role]),item('Служба проекта',endpoint(room.server)),
-        note('Когда коллега откроет ссылку, сверьте четыре слова. Исходный проект остался на этом Mac.'));
+      screen('Приглашение',el('h3','','Ждём подключения коллеги'),
+        note('Четыре слова появятся здесь, когда коллега подтвердит подключение. Если закроете окно, откройте «Входящие» и выберите «Подтвердите новый Mac».'),
+        item('Общая копия',literal(name||'—'),'Исходный проект остался на этом Mac.'),
+        item('Роль коллеги',roles[room.peer_role]),item('Служба проекта',endpoint(room.server)));
       footer.append(button('Отменить приглашение',()=>cancelInvitation(ctx),'ac-danger'));
       if(ctx.link)linkField(ctx);
       else footer.append(primary('Обновить ссылку',()=>shareScreen(ctx)));
@@ -368,8 +426,9 @@ window.atlasConnect = (() => {
       screen('Приглашение отменено',note('Доступ по прежней ссылке закрыт. Общая копия сохранена.'));
       footer.append(primary('Создать новую ссылку',()=>shareScreen(ctx)));return;
     }
+    if(room.state==='receiving')return receivingScreen(ctx,room);
     if(room.state!=='active'){
-      screen('Подключение проекта',notice(room.state==='receiving'?'Получаем общую копию…':'Ждём подтверждения устройства…'));
+      screen('Подключение проекта',notice('Ждём подтверждения устройства…'));
       return;
     }
     const connected=room.connection==='online';
@@ -383,7 +442,7 @@ window.atlasConnect = (() => {
     else screen('Обмен данными',...rows);
     const trial=internet.isInternet(room.server);
     if(!connected){
-      if(room.error)content.append(hint(room.error));
+      if(room.error)content.append(hint(safeError(room.error)));
       content.append(note(trial?'Для обмена откройте Атлас на обоих Mac и разрешите пробную связь.':'Изменения хранятся на этом Mac. После восстановления связи обмен продолжится автоматически.'));
     }
     else content.append(notice(room.queued?'Передаём сохранённые изменения.':'Очередь пуста. Получение данных службой не подтверждает, что коллега их уже просмотрел.'));
@@ -408,17 +467,26 @@ window.atlasConnect = (() => {
       const {room}=await api('state',{board:ctx.board});
       if(!active())return;
       if(!room)throw Error('Нет сведений о соединении с этим проектом.');
-      const key=JSON.stringify([room.state,room.pending,room.words,room.connection,room.error,room.queued,room.peer_name,!!room.presence]);
+      // Обрыв связи не должен сбрасывать сверку слов или заменять кнопку под указателем.
+      const live=['receiving','active'].includes(room.state);
+      const key=JSON.stringify([room.state,room.role,room.peer_role,room.server,room.pending,room.words,
+        live&&[room.connection,room.issue,room.error,room.transfer,room.queued,room.peer_name,!!room.presence]]);
+      const focused=document.activeElement;
       if(key!==ctx.roomKey){
         if(ctx.roomState!==room.state){
           const settings=await api('settings',{board:ctx.board});
           if(!active())return;
           ctx.data=settings;ctx.roomState=room.state;refresh();
         }
-        ctx.roomKey=key;
         statusScreen(ctx,room);
-        if(['offline','error'].includes(room.connection)&&room.state!=='active')message(room.error||'Повторяем подключение…',true);
+        ctx.roomKey=key;ctx.warning='';
       }
+      reconnectAction(ctx,room);
+      const warning=!live&&['offline','error'].includes(room.connection)?room.error||'Повторяем подключение…':'';
+      if(warning!==ctx.warning){
+        ctx.warning=warning;message(warning,!!warning);
+      }
+      if(!busy&&focused&&!dialog.contains(document.activeElement)&&(!focused.isConnected||focused.hidden))heading.focus({preventScroll:true});
     }finally{
       if(active()&&!['denied','revoked','inviting'].includes(ctx.roomState)){
         function next(){

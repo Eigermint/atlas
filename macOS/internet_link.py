@@ -1,5 +1,4 @@
 """An explicitly enabled route to one pinned Atlas endpoint, never a generic proxy."""
-import atexit
 import json
 import os
 from pathlib import Path
@@ -8,6 +7,8 @@ import secrets
 import select
 import subprocess
 import threading
+import time
+import weakref
 from urllib.parse import urlsplit
 
 from direct import Direct
@@ -27,6 +28,7 @@ class Link:
     def __init__(self, binary, config):
         self.process = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL, env={'PATH': '/usr/bin:/bin'})
+        self.close = weakref.finalize(self, self._stop, self.process)
         try:
             self.process.stdin.write(json.dumps(config).encode() + b'\n')
             self.process.stdin.flush()
@@ -42,20 +44,22 @@ class Link:
         except (OSError, ValueError, TypeError):
             self.close()
             raise ValueError(FAILED) from None
-        atexit.register(self.close)
 
     def alive(self):
         return self.process.poll() is None
 
-    def close(self):
-        atexit.unregister(self.close)
-        self.process.stdin.close()
+    @staticmethod
+    def _stop(process):
         try:
-            self.process.wait(timeout=3)
+            process.stdin.close()
+        except OSError:
+            pass
+        try:
+            process.wait(timeout=3)
         except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
-        self.process.stdout.close()
+            process.kill()
+            process.wait()
+        process.stdout.close()
 
 
 class Internet:
@@ -70,6 +74,8 @@ class Internet:
         self.lock = threading.RLock()
         self.service = self.host = None
         self.guests = {}
+        self.retired = weakref.WeakKeyDictionary()
+        self.last_reset = {}
         with store.db(False) as db:
             self.enabled = local(db, 'internet-enabled', False) is True
             self.url = local(db, 'internet-url', '')
@@ -133,7 +139,7 @@ class Internet:
             if url == self.url:
                 if not self.host or not self.host.alive():
                     self.serve()
-                return port(urlsplit(self.url).port)
+                return port(urlsplit(self.url).port), None
             current = self.guests.get(url)
             if not current or not current.alive():
                 if current:
@@ -143,10 +149,28 @@ class Internet:
                 if self.test:
                     config['test_port'] = port(int(os.environ.get('ATLAS_INTERNET_TEST_PORT', '0')))
                 self.guests[url] = Link(self.binary, config)
-            return self.guests[url].port
+            return self.guests[url].port, self.guests[url]
+
+    def renew(self, url, expected, manual=False):
+        # Do not tear down another board's live stream or an outstanding lease.
+        # The next dial creates one route for all new users of the same endpoint.
+        with self.lock:
+            if not self.enabled or not expected or self.guests.get(url) is not expected:
+                return False
+            now = time.monotonic()
+            if now - self.last_reset.get(url, float('-inf')) < (3 if manual else 30):
+                return False
+            self.last_reset[url] = now
+            self.retired[self.guests.pop(url)] = url
+            return True
 
     def forget(self, url):
         with self.lock:
+            self.last_reset.pop(url, None)
+            for link, owner in list(self.retired.items()):
+                if owner == url:
+                    link.close()
+                    self.retired.pop(link, None)
             guest = self.guests.pop(url, None)
             if guest:
                 guest.close()
@@ -163,6 +187,6 @@ class Internet:
         with self.lock:
             if pause:
                 self._set(False)
-            for url in list(self.guests):
+            for url in set(self.guests).union(self.retired.values()):
                 self.forget(url)
             self._stop_host()

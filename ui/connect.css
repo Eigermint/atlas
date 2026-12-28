@@ -57,6 +57,8 @@
 .atlas-connect .ac-row strong {font-weight:550}
 .atlas-connect .ac-row :is(select,button) {flex:none;width:clamp(156px,39%,256px);text-overflow:ellipsis}
 .atlas-connect .ac-row>span {text-align:right}
+.atlas-connect .ac-row:has(+.ac-progress) {border-bottom:0;padding-bottom:6px;font-variant-numeric:tabular-nums}
+.atlas-connect .ac-progress {display:block;width:100%;height:12px;accent-color:var(--ac-primary)}
 .atlas-connect .ac-copy {min-width:0}
 .atlas-connect .ac-copy .ac-note {margin-top:5px;font-size:13px}
 .atlas-connect .ac-notice {border-radius:8px;background:var(--tint);padding:14px 16px;font-size:14px;margin:17px 0 4px}

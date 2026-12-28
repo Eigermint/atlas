@@ -27,6 +27,10 @@ The provider describes its [public relays](https://docs.iroh.computer/add-a-rela
 
 After consent, Atlas can resume that route for active projects on subsequent launches. **Settings → Over the internet** lets you pause trial connections on this Mac. This leaves private-network and self-hosted connections alone. Check the queue before quitting or switching devices.
 
+If **Receiving shared copy** pauses, keep Atlas open on both Macs. **Project connection** shows how many packets have been saved once the first one arrives. After repeated network failures without progress, the guest opens a fresh connection and resumes from the last saved packet. Choose **Reconnect** to try sooner. You can close the window during transfer. An approved guest can resume without another invitation.
+
+A certificate mismatch or revoked access cannot be resolved by reconnecting. Verify the destination with the owner before continuing. Update both Macs if you take turns hosting projects.
+
 ### Use a private network
 
 On the owner's Mac, go to **Settings → Direct Mac connection**. Select a reachable private address. Port `0` chooses a free port. Start the connection and invite the other person. The app includes the destination and certificate fingerprint in the invitation. Atlas uses the selected route without silently switching to iroh.
@@ -42,6 +46,8 @@ Both apps make outbound connections to the relay. The Mac addresses can change. 
 ## Confirm the four words
 
 An invitation is for one project, one guest and one role. It lasts 15 minutes. A replacement closes the previous invitation. Keep the link private. Opening the preview displays the destination and role before joining. The guest receives project contents only after the owner accepts the specific device.
+
+After the guest joins, both Macs display the words in the connection window. If the owner closed it, open **Inbox → Confirm the new Mac**.
 
 Read the four verification words to each other on a separate trusted channel, such as a call. Compare them in order. The words are intentionally identical across interface languages. If they differ, reject the request and start again. If they match, the owner chooses **Grant access**. Open the **shared** project on each Mac.
 

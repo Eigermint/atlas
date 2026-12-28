@@ -20,6 +20,7 @@ from team_store import (PREFIX, board_id, board_url, check_event, feed, install_
                         save_local, store_event, text, uid)
 
 LIVE = ('active','confirming','pending','inviting','invited','receiving')
+TRANSIENT = frozenset(('timeout','network','interrupted'))
 
 
 class Sync:
@@ -32,6 +33,7 @@ class Sync:
         self.threads={}
         self.lock=threading.Lock()
         self.status={}
+        self.retries=set()
         self.outgoing={}
         self.clients={}
         self.announced=set()
@@ -68,7 +70,12 @@ class Sync:
                 require(url==transport._origin(url,pin or ''),'Используйте точный адрес без пути.')
                 self.vault.seed(db)
                 db.execute('INSERT INTO team_servers VALUES(?,?,?,0)',(url,pin or '',self.vault.seal(token)))
-        forwarded=self.internet.route(url) if url.startswith('iroh://') else None
+        forwarded=None
+        if url.startswith('iroh://'):
+            forwarded,guest=self.internet.route(url)
+            if guest is not None:
+                # The worker owns its client. A lease or another room may still use the old link.
+                return transport.Relay(url,token,pin,forward_port=forwarded,guest=guest)
         key=(url,pin)
         client=self.clients.get(key)
         if not client or (forwarded is not None and client._port!=forwarded):
@@ -108,10 +115,28 @@ class Sync:
         self.internet.close(pause=True)
         with self.store.db(False) as db:
             for bid, in db.execute("SELECT board FROM team_rooms WHERE server LIKE 'iroh://%'"):
-                self.set_status(bid,'offline','Пробный обмен через интернет выключен на этом Mac.')
+                self.set_status(bid,'offline','Пробный обмен через интернет выключен на этом Mac.','disabled')
                 self.store.point(bid)
                 self.outgoing.pop(bid,None)
         self.store.notify()
+        return {'ok':True}
+
+    def can_reconnect(self,info,issue):
+        url=info['server']
+        return (issue in TRANSIENT and info['role']!='owner' and info['state'] in ('pending','receiving','active')
+                and url.startswith('iroh://') and url!=self.internet.url and self.internet.enabled
+                and not self.store.stopping.is_set()
+                and time.monotonic()-self.internet.last_reset.get(url,float('-inf'))>=3)
+
+    def reconnect(self,board):
+        # The route is selected from the existing room, never from a caller-supplied address.
+        with self.store.db(False) as db:
+            info=room(db,board)
+        with self.store.changed:
+            require(info and self.can_reconnect(info,self.connection(board)[2]),'Канал уже восстанавливается.')
+            self.set_status(board,'waiting','')
+            self.retries.add(board)
+        self.wake(board)
         return {'ok':True}
 
     def run_direct(self,args):
@@ -256,7 +281,7 @@ class Sync:
         elif action=='reject':
             with self.store.db() as db:
                 db.execute("UPDATE team_rooms SET state='inviting',invite=NULL,pending='' WHERE board=?",(board,))
-        else:self.deactivate(board,'revoked')
+        else:self.deactivate(board)
         self.store.notify()
         return {'ok':True}
 
@@ -282,14 +307,16 @@ class Sync:
         require(len(packed(payload))<=transport.MAX_EVENT,'Проект больше 64 МиБ. Выберите меньше версий.')
         return payload
 
-    def deactivate(self,board,state):
+    def deactivate(self,board):
         with self.store.db() as db:
+            info=room(db,board)
+            if not info or info['state'] not in LIVE:return
+            state='denied' if info['state']=='pending' else 'revoked'
             db.execute("UPDATE team_rooms SET state=?,invite=NULL,pending='' WHERE board=?",(state,board))
             db.execute('DELETE FROM team_parts WHERE board=?',(board,))
             save_local(db,'remote-models:'+board,[])
             self.team.jobs.stop_board(db,board,False)
-            info=room(db,board)
-        if info:self.release_guest(info['server'])
+        self.release_guest(info['server'])
         self.store.point(board)
         self.outgoing.pop(board,None)
         self.announced.discard(board)
@@ -369,8 +396,10 @@ class Sync:
             if db.execute('INSERT OR IGNORE INTO team_seen VALUES(?,?)',(board,op)).rowcount:
                 db.execute('INSERT INTO team_parts VALUES(?,?,?,?,?)',
                            (board,part['group'],part['index'],part['count'],part['data']))
-                parts=db.execute('SELECT * FROM team_parts WHERE board=? AND group_id=?',(board,part['group'])).fetchall()
-                if len(parts)==part['count']:
+                params=(board,part['group'])
+                received=db.execute('SELECT count(*) FROM team_parts WHERE board=? AND group_id=?',params).fetchone()[0]
+                if received==part['count']:
+                    parts=db.execute('SELECT * FROM team_parts WHERE board=? AND group_id=?',params)
                     obj=transport.combine([dict(index=i['idx'],group=i['group_id'],count=i['count'],data=i['data']) for i in parts])
                     if obj['kind']=='snapshot':self.install(db,info,obj)
                     else:
@@ -463,6 +492,7 @@ class Sync:
                 done.set()
                 with self.store.changed:self.store.changed.notify_all()
                 sender.join()
+                failures.clear()
 
     def listen(self,board,client,current,seed,stream,failures):
         project=current['project']
@@ -489,14 +519,21 @@ class Sync:
                 self.pull(board,client,project)
                 next_check=time.monotonic()+12
 
-    def set_status(self,board,mode,message):
-        value=(mode,message)
-        if self.status.get(board)!=value:
-            self.status[board]=value
-            self.store.notify()
+    def connection(self,board):
+        return self.status.get(board,('waiting','',''))
+
+    def set_status(self,board,mode,message,issue=''):
+        value=(mode,message,issue)
+        with self.store.changed:
+            if issue not in TRANSIENT:self.retries.discard(board)
+            if self.connection(board)!=value:
+                self.status[board]=value
+                self.store.notify()
 
     def worker(self,board):
         wait=.2
+        failures=0
+        client=cursor=None
         while not self.store.stopping.is_set():
             info=None
             try:
@@ -504,28 +541,43 @@ class Sync:
                     info=room(db,board)
                     if not info or info['state'] not in LIVE:return
                 if info['server'].startswith('iroh://') and not self.internet.enabled:
-                    self.set_status(board,'offline','Пробный обмен через интернет выключен на этом Mac.')
+                    self.set_status(board,'offline','Пробный обмен через интернет выключен на этом Mac.','disabled')
                     with self.store.changed:
                         self.store.changed.wait_for(lambda:self.store.stopping.is_set() or self.internet.enabled,12)
                     continue
                 if info['state']=='inviting':
                     if self.store.stopping.wait(.5):return
                     continue
+                with self.store.changed:
+                    manual=board in self.retries
+                    self.retries.discard(board)
+                # A successful status request alone does not mean that pull or the stream works.
+                if manual or cursor!=info['cursor']:
+                    failures=0
+                    wait=.2
+                cursor=info['cursor']
+                if client and client.guest and (manual or failures>=2):
+                    if self.internet.renew(info['server'],client.guest,manual):
+                        failures=0
                 client=self.client(info['server'])
                 project=info['project']
                 ready=self.status_for(board,client,client.call('status',project=project))
                 if not ready:
+                    failures=0
+                    wait=.2
                     self.set_status(board,'waiting','')
                     if self.store.stopping.wait(.75):return
                     continue
-                wait=.2
                 self.connected(board,client,project)
             except transport.RelayError as exc:
                 if exc.status in (401,403) and info and info['state']!='confirming':
-                    self.deactivate(board,'denied' if info['state']=='pending' else 'revoked')
+                    self.deactivate(board)
                     return
-                self.set_status(board,'offline',str(exc))
+                failures=failures+1 if exc.code in TRANSIENT else 0
+                self.set_status(board,'offline',str(exc),exc.code)
             except (ValueError,TypeError,KeyError,AttributeError,sqlite3.Error,OSError,IndexError) as exc:
+                failures=0
                 self.set_status(board,'error',str(exc) if isinstance(exc,ValueError) else 'Не удалось применить изменение. Копия сохранена.')
-            if self.store.stopping.wait(wait):return
+            with self.store.changed:
+                self.store.changed.wait_for(lambda:self.store.stopping.is_set() or board in self.retries,wait)
             wait=min(10,wait*1.7)
