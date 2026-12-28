@@ -5,13 +5,15 @@ import threading
 import time
 
 import projects
+import live_activity
 import team_settings
+import threads
 from onboarding import SetupAdvisor
 import transport
 import variants
 from team_changes import (action_anchor, apply_resolution, conflict_status, path_for, resolve,
                           select_primary, snapshot)
-from team_store import (PREFIX, SETTINGS, Store, board_id, board_url, by_event, check_event,
+from team_store import (PREFIX, SETTINGS, Store, board_id, board_url, by_event, check_event, digest,
                         get_version, local, may_edit, now, packed, pins, remember_version, require,
                         room, save_local, store_event, text, uid)
 from team_sync import Sync
@@ -51,11 +53,31 @@ def validate_anchor(anchor):
     if 'point' in anchor:validate_point(anchor['point'])
 
 
+def note_threads(db,board):
+    rows=db.execute("""SELECT json_extract(CAST(body AS TEXT),'$.note'),id
+        FROM team_feed WHERE board=? AND kind='message'
+          AND json_type(CAST(body AS TEXT),'$.note')='text'
+          AND coalesce(json_extract(CAST(body AS TEXT),'$.thread'),'')=''
+        ORDER BY seq""",(board,))
+    return dict(rows)
+
+
+def note_anchor(db,root,board,identifier):
+    _,note=projects.get_comment(db,board,text(identifier,64))
+    source=dict(id=note['screen_id'],label=note['label'],selector=note['selector'])
+    anchor=action_anchor(db,root,board,source,note['sha256'])
+    require(not note.get('anchor_visual') or note['anchor_visual']==anchor['version'],
+            'Экран изменился, укажите элемент на актуальной версии.')
+    anchor['point']=validate_point(dict(x=note['x'],y=note['y']))
+    return note,anchor
+
+
 class Team:
     def __init__(self,host):
         from team_jobs import Jobs
         self.root=host.root
         self.store=Store(host.database)
+        self.store.inplace_nonce=uid()
         self.setup=SetupAdvisor(self.store)
         self.sync=Sync(self)
         self.rules=team_settings.validate_rules
@@ -80,7 +102,7 @@ class Team:
         for name in ('team_parts','team_rejected','team_outbox','team_seen','team_feed','team_reads','team_snapshots',
                      'team_auto','team_jobs','team_keys','team_rooms'):
             db.execute(f'DELETE FROM {name} WHERE board=?',(board,))
-        for key in ('permit:','repo:','rules:','remote-models:','source:','thread-reads:'):
+        for key in ('permit:','repo:','rules:','remote-models:','inplace:','source:','thread-reads:'):
             db.execute('DELETE FROM team_local WHERE k=?',(key+board,))
         team_settings.invalidate_votes(db,board)
         prefix='edit:'+board+':'
@@ -208,7 +230,10 @@ class Team:
         if args.get('event'):return dict(board=board,feed=entries)
         repo=local(db,'repo:'+board,{})
         return dict(board=board,room=info,profile=team_settings.profile(db),actor=actor,feed=entries,
+                    inplace=team_settings.supports_inplace(self.store,db,board),
                     pins=[] if args.get('before') else pins(db,board),
+                    activity=[] if args.get('before') else live_activity.activity(self.jobs,db,board,actor),
+                    noteThreads={} if args.get('before') else note_threads(db,board),
                     repository=dict(configured=bool(repo.get('root')),files=len(repo.get('paths',[]))),
                     rules=local(db,'rules:'+board,SETTINGS),jobs=self.jobs.list(db,board),
                     models=self.jobs.choices(db,board),rev=self.store.serial,more=more)
@@ -239,21 +264,45 @@ class Team:
         self.store.notify()
         return {'ok':True}
 
-    def message(self,db,board,args):
+    def discussion(self,db,board,args):
         detached=args.get('detached') is True
         source={} if detached else args.get('anchor') or {}
-        anchor=action_anchor(db,self.root,board,source)
-        if 'point' in source:
-            require(anchor['version']==source.get('version'),'Экран изменился, укажите элемент на актуальной версии.')
-            anchor['point']=validate_point(source['point'])
+        require(isinstance(source,dict),'Неверная ссылка на элемент.')
         thread=text(args.get('thread') or '',64,True)
         if thread:
             question=by_event(db,board,thread)
             require(question['kind']=='message','Неверное обсуждение.')
-            if not anchor and not detached:anchor=question['anchor']
+            if args.get('action')=='message' and not detached and not args.get('note'):
+                if not source or source==question.get('anchor'):
+                    return question['anchor'],thread,None
+        note=None
+        if args.get('note'):
+            note,original=note_anchor(db,self.root,board,args['note'])
+            existing=note_threads(db,board).get(note['id'],'')
+            require(not thread or thread==existing,'Неверное обсуждение.')
+            thread=existing
+            require(not source or source.get('id')==original['id'],'Неверная ссылка на элемент.')
+            source={} if detached else {**original,'ids':source.get('ids') or original['ids']}
+            note=dict(note=note['id'],anchor=original,text=note['text'])
+        anchor=action_anchor(db,self.root,board,source)
+        if 'point' in source:
+            require(anchor['version']==source.get('version'),'Экран изменился, укажите элемент на актуальной версии.')
+            anchor['point']=validate_point(source['point'])
+        return anchor,thread,note
+
+    def note_root(self,db,board,note):
+        # Both devices may open the same legacy note offline before their first sync.
+        identifier=digest([board,'review',note['note']])[:32]
+        return self.store.event(db,board,'message',event_id=identifier,thread='',generated=True,**note)['id']
+
+    def message(self,db,board,args):
+        may_edit(db,board)
+        anchor,thread,note=self.discussion(db,board,args)
+        if note and not thread:thread=self.note_root(db,board,note)
+        if note and 'text' not in args:return dict(id=thread,thread=thread)
         item=self.store.event(db,board,'message',text=text(args['text'],16000),anchor=anchor,thread=thread)
         self.jobs.schedule(db,board,item)
-        return {'id':item['id']}
+        return dict(id=item['id'],thread=thread or item['id'])
 
     def ballots(self,db,board,ids):
         require(isinstance(ids,list) and 1<=len(ids)<=32,'Выделите экран.')
@@ -358,7 +407,11 @@ class Team:
         save_local(db,vote_key,votes)
         if len(votes['people'])<count:return False
         if field=='accept':
-            if initial_rows is None:select_primary(db,self.root,board,anchor)
+            if initial_rows is None:
+                author=None
+                if count==2:author='Оба участника'
+                elif info and actor==info['peer']:author=info['peer_name'] or 'Коллега'
+                select_primary(db,self.root,board,anchor,author=author)
             save_local(db,'accepted:'+board+':'+anchor['id'],stamp)
         else:save_local(db,'approved:'+board+':'+anchor['id'],stamp)
         return True
@@ -422,11 +475,16 @@ class Team:
                 safe.append(dict(id=item['id'],name=text(item['name'],80),model=text(item['model'],160),
                                  actions=[a for a in ('reply','variant','read','write','neighbors','attachments')
                                           if a in item.get('actions',[])]))
+            team_settings.accept_capabilities(self.store,db,board,event)
             save_local(db,'remote-models:'+board,safe)
             db.execute('UPDATE team_rooms SET peer_name=? WHERE board=?',(text(event['name'],80),board))
             return
         check_event(event)
         require(actor==event['actor'],'Подмена автора.')
+        if kind=='ask' and event.get('placement')=='inplace':
+            # 0.3 rejects this wire mode before it can create a job.
+            require(event.get('task')=='variant' and event.get('mode')=='inplace','Неверный тип задания.')
+            event={**event,'mode':'single'}
         if db.execute('SELECT 1 FROM team_feed WHERE board=? AND id=?',(board,event['id'])).fetchone():return
         require(kind in ('message','clarification','rules','vote','decision','auto','job','ask','review-request',
                           'proposal','answer','consensus','agree','cancel','status','summary'),
@@ -434,10 +492,38 @@ class Team:
         text(event.get('text',''),128000,True)
         anchor=event.get('anchor',{})
         validate_anchor(anchor)
-        if anchor:
+        if kind=='proposal' and event.get('placement')=='inplace':
+            row=db.execute("""SELECT output FROM team_jobs WHERE board=? AND id=? AND executor=?
+                           AND request=? AND task='variant' AND screen=? AND output!=''""",
+                           (board,event['job'],actor,event['request'],anchor['id'])).fetchone()
+            require(row,'Неизвестное задание.')
+            change=json.loads(row[0])
+            if change.get('conflicted'):
+                event.pop('before',None)
+                event.pop('checkpoint',None)
+                event.update(placement='beside',text='Совпали изменения. Сравните сохранённые версии.')
+            else:
+                require(change['anchor']['version']==anchor['version'],'Неверная ссылка.')
+            event.update(change)
+        elif anchor:
             snap=snapshot(db,self.root,board)
             if projects.signature(snap['package'])==anchor.get('snapshot'):
                 remember_version(db,board,snap)
+        if kind=='job' and event.get('state')=='completed':
+            row=db.execute("""SELECT output FROM team_jobs WHERE board=? AND id=? AND executor=?
+                           AND request=? AND task='variant' AND output!=''""",
+                           (board,event['job'],actor,event['request'])).fetchone()
+            if row and json.loads(row[0]).get('conflicted'):
+                event['text']='Совпали изменения. Сравните сохранённые версии.'
+        if kind=='message' and 'resolution' in event:
+            threads.validate(db,board,event)
+        if kind=='message' and 'note' in event:
+            note_id=text(event['note'],64)
+            _,note=projects.get_comment(db,board,note_id)
+            require(not event.get('thread') and event['id']==digest([board,'review',note_id])[:32]
+                    and note['screen_id']==anchor.get('id') and event['text']==note['text']
+                    and anchor.get('selector')==note['selector']
+                    and anchor.get('point')=={'x':note['x'],'y':note['y']},'Неверное обсуждение.')
         if kind=='clarification':
             text(event['text'],4000)
             require(db.execute('SELECT 1 FROM team_jobs WHERE board=? AND id=? AND request=?',
@@ -466,7 +552,8 @@ class Team:
             apply_resolution(db,self.root,board,event)
         store_event(db,board,event)
         db.execute('UPDATE team_rooms SET peer_name=? WHERE board=?',(event['name'],board))
-        if kind=='message':self.jobs.schedule(db,board,event)
+        if kind=='message' and not event.get('generated') and 'resolution' not in event:
+            self.jobs.schedule(db,board,event)
         if kind not in ('message','clarification','decision','vote','auto','rules'):
             self.jobs.received(db,info,event)
 
@@ -498,6 +585,7 @@ class Team:
         if action=='ballots':
             with self.store.db(False) as db:
                 return self.ballots(db,board_id(args),args.get('ids'))
+        if action=='thread':return threads.command(self,args)
         if action in self.jobs.ACTIONS:return self.jobs.command(action,args)
         board=board_id(args)
         with self.store.db() as db:

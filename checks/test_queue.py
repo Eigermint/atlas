@@ -203,6 +203,32 @@ class Queue(unittest.TestCase):
             self.assertEqual(local(db,'thread-reads:local'), {last:501})
         self.assertEqual(len(self.call('dashboard')['activity']), 500)
 
+    def test_paged_pin_discussion_has_no_request_documents_or_foreign_messages(self):
+        anchor = self.call('anchor', board='local', anchor=dict(id='b'))
+        root = self.call('message', board='local', text='Оплата', anchor=dict(anchor, point=dict(x=.2, y=.3)))['id']
+        args = dict(board='local', id=root)
+        with self.store.db() as db:
+            for n in range(45):
+                self.store.event(db, 'local', 'message', thread=root, text=str(n), anchor={})
+                self.store.event(db, 'local', 'message', thread='', text='Не относится к метке', anchor={})
+            self.store.event(db, 'local', 'ask', thread=root, text='Сравнить', context=dict(html='x' * 500000))
+        page = self.call('thread', **args)
+        self.assertTrue(page['more'])
+        self.assertEqual(len(page['replies']), 40)
+        self.assertNotIn('context', page['replies'][-1])
+        previous = self.call('thread', before=page['replies'][0]['seq'], **args)
+        self.assertFalse(previous['more'])
+        self.assertEqual([r['text'] for r in previous['replies'] + page['replies'][:-1]], [str(n) for n in range(45)])
+        self.assertEqual(page['root']['id'], root)
+        self.call('thread', resolution='closed', **args)
+        self.assertTrue(self.call('state',board='local')['pins'][0]['closed'])
+        self.call('message', board='local', thread=root, text='Ещё вопрос')
+        self.assertFalse(self.call('thread', **args)['closed'])
+        with self.assertRaises(ValueError):
+            self.call('thread', board='local',id=page['replies'][0]['id'])
+        with self.assertRaises(ValueError):
+            self.call('thread', before=-1, **args)
+
     def test_long_history_does_not_load_html_into_python(self):
         with self.store.db() as db:
             context = dict(screens=[dict(html='private HTML'+'x'*65536)])

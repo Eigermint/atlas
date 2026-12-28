@@ -343,13 +343,7 @@ window.createAtlasTasks=function(container,ui){
     catch{return false;}
   }
 
-  const resize=new ResizeObserver(entries=>{
-    for(const entry of entries){
-      const frame=entry.target.querySelector('iframe');
-      if(!frame)continue;
-      frame.style.transform='scale('+entry.contentRect.width/Number(frame.width)+')';
-    }
-  });
+  const resize=new ResizeObserver(nav.fitPreview);
 
   function screenPreview(item,s,index,pkg){
     const card=el('div','aq-screen');
@@ -365,10 +359,11 @@ window.createAtlasTasks=function(container,ui){
     frame.setAttribute('aria-hidden','true');frame.title=s.title||s.id;
     // A peer may not have this revision yet. Never substitute today's board for a historical answer.
     const saved=pkg?.screens.find(screen=>screen.id===s.id);
-    frame.width=saved?.width||800;frame.height=saved?.height||500;
+    const doc=saved?screenDocument(saved,false,pkg):screenDocument({file:'snapshot.html'},false,{files:{'snapshot.html':s.html}});
+    const size=screenSize(saved||{},doc);
+    frame.width=size.width;frame.height=size.height;
     view.style.aspectRatio=frame.width+'/'+frame.height;
-    nav.frameLoading(view,frame);
-    frame.srcdoc=saved?source(saved,false,pkg):source({file:'snapshot.html'},false,{files:{'snapshot.html':s.html}});
+    nav.frameLoading(view,frame,doc);
     view.append(frame);card.append(view);
     return card;
   }
@@ -408,6 +403,7 @@ window.createAtlasTasks=function(container,ui){
     });
     if(serial!==generation)return;
     const left=outcome(item,request,answers,draft,reviews);
+    if(request.proposal&&here(item))left.append(ui.inplaceActions(request.proposal));
     const right=reference(item,{anchor:request.anchor,screens},pkg);
     const focused=document.activeElement?.dataset.job;
     resize.disconnect();details.replaceChildren(left,right);

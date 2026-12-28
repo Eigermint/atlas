@@ -87,6 +87,10 @@ def initialize(db):
         seq INTEGER PRIMARY KEY, board TEXT NOT NULL, id TEXT NOT NULL, actor TEXT NOT NULL,
         kind TEXT NOT NULL, at INTEGER NOT NULL, body BLOB NOT NULL, UNIQUE(board,id));
     CREATE INDEX IF NOT EXISTS feed_room ON team_feed(board,seq);
+    CREATE INDEX IF NOT EXISTS feed_thread ON team_feed(board,json_extract(CAST(body AS TEXT),'$.thread'),seq);
+    CREATE INDEX IF NOT EXISTS note_roots ON team_feed(board,seq)
+        WHERE kind='message' AND json_type(CAST(body AS TEXT),'$.note')='text'
+        AND COALESCE(json_extract(CAST(body AS TEXT),'$.thread'),'')='';
     CREATE INDEX IF NOT EXISTS pin_messages ON team_feed(board,seq)
         WHERE kind='message' AND json_type(CAST(body AS TEXT),'$.anchor.point')='object'
         AND COALESCE(json_extract(CAST(body AS TEXT),'$.thread'),'')='';
@@ -138,13 +142,22 @@ def pin_rows(db, board, before=2**63-1):
                        AND COALESCE(json_extract(CAST(body AS TEXT),'$.thread'),'')='' ORDER BY seq""",(board,before))
 
 
+def thread_closed(db, board, identifier):
+    row=db.execute("""SELECT json_extract(CAST(body AS TEXT),'$.resolution')
+                      FROM team_feed WHERE board=? AND json_extract(CAST(body AS TEXT),'$.thread')=?
+                      AND kind='message' ORDER BY seq DESC LIMIT 1""",(board,identifier)).fetchone()
+    return bool(row and row[0]=='closed')
+
+
 def pins(db, board):
     # Markers are part of the canvas even when the discussion has scrolled out of the recent feed.
     result=[]
     for mid,seq,body in pin_rows(db,board):
         event=json.loads(body)
+        if event.get('note'):continue  # The original review already has its own marker.
         anchor=event['anchor']
         result.append(dict(id=mid,seq=seq,name=event['name'],text=event['text'][:200],
+                           closed=thread_closed(db,board,mid),
                            anchor={key:anchor[key] for key in ('id','point','version')}))
     return result
 
@@ -190,13 +203,16 @@ def get_version(db, board, version):
     return json.loads(row[0])
 
 
-def public_snapshot(snapshot, share_notes, share_comments):
+def public_snapshot(snapshot, share_notes, share_comments, share_history=True):
     pkg={k:v for k,v in snapshot['package'].items() if k not in ('view','removedScreens','draft','directory','key')}
     files={s['file'] for s in pkg['screens']}
     pkg['files']={k:v for k,v in pkg['files'].items() if k in files or not k.lower().endswith(('.htm','.html'))}
     layout={k:v for k,v in snapshot['layout'].items() if k in ('positions','primary')}
-    return {'title':snapshot['title'],'package':pkg,'layout':layout,
-            'comments':snapshot['comments'] if share_comments else [],
+    comments=snapshot['comments'] if share_comments else []
+    if not share_history:
+        # A new room must not point at private review versions that were never copied.
+        comments=[projects.without_history(n) for n in comments]
+    return {'title':snapshot['title'],'package':pkg,'layout':layout,'comments':comments,
             'notes':snapshot['notes'] if share_notes else {}}
 
 
@@ -347,6 +363,9 @@ class Store:
         info=may_edit(db,board)
         if not info or not info['peer'] or info['state']!='active':
             return
+        # A 0.3 executor must reject this mode even if it was downgraded after the handshake.
+        if event.get('kind')=='ask' and event.get('task')=='variant' and event.get('placement')=='inplace':
+            event={**event,'mode':'inplace'}
         packets=transport.pack(self.vault.seed(db),info['peer'],info['project'],info['epoch'],event)
         db.executemany('INSERT INTO team_outbox(board,op,data) VALUES(?,?,?)',
                        [(board,p['op'],p['body']) for p in packets])

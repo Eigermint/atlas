@@ -81,7 +81,7 @@ def superseded(db,board,section,event):
     return result
 
 
-def after_package(store,db,board,before,after):
+def after_package(store,db,board,before,after,*,replacement=None,writer=None):
     if not board.startswith(PREFIX):
         return
     may_edit(db,board)
@@ -89,11 +89,16 @@ def after_package(store,db,board,before,after):
     projects.checked_snapshot(dict(package=after,title=after.get('name'),layout={},notes={},comments=[]))
     updates=patch(before,after)
     if any(updates.values()):
-        enqueue(store,db,board,{'kind':'patch','changes':updates},'fields',updates['fields'])
+        event={'kind':'replace' if replacement else 'patch','changes':updates}
+        if replacement:
+            event['replacement']=replacement
+            event['source_version']=projects.visual_key(before,projects.screen_index(before)[replacement])
+            if writer:event['writer']=writer
+        enqueue(store,db,board,event,'fields',updates['fields'])
 
 
-def split_conflict(items,files,key,left,right):
-    winner,other=sorted((left,right),key=digest)
+def split_conflict(items,files,key,left,right,*,keep_local=False):
+    winner,other=(left,right) if keep_local else sorted((left,right),key=digest)
     name=key+'-conflict-'+digest(other)[:12]
     base=PurePosixPath(other['screen']['file'])
     new_path=str(base.with_name(base.stem+'-'+digest(other)[:12]+base.suffix))
@@ -166,7 +171,41 @@ def track_incoming(db,board,actor,section,keys,current,revision,issues,version=N
         conflict(db,board,actor,details,identifier)
 
 
-def apply_patch(db,root,board,actor,changes,revision=None,replaced=()):
+def replacement_checkpoint(db,board,actor,event,current,prior):
+    """Only locally verified revisions can later be restored from a peer's proposal."""
+    from team_settings import invalidate_votes
+    changes=event['changes']
+    sid=text(event['replacement'],512)
+    require(set(changes['screens'])=={sid} and not any(changes[k] for k in ('fields','order','assets')),INVALID)
+    base,incoming=changes['screens'][sid]
+    require(incoming and incoming['screen']['id']==sid and isinstance(incoming['html'],str),INVALID)
+    source=text(event['source_version'],64)
+    same_base=digest(current.get(sid))==base
+    if same_base:
+        require(sid in current and incoming['screen']==current[sid]['screen'],INVALID)
+        variants.check_inplace(prior['package'],current[sid]['screen'])
+        same_base=source==projects.visual_key(prior['package'],current[sid]['screen'])
+    author=room(db,board)['peer_name'] or 'Коллега'
+    if 'writer' in event:
+        writer=text(event['writer'],32)
+        row=db.execute("""SELECT label,request FROM team_jobs WHERE board=? AND id=? AND screen=?
+                          AND task='variant' AND executor=? AND state IN ('running','cancelling') AND output=''""",
+                       (board,writer,sid,actor)).fetchone()
+        require(row,INVALID)
+        author,rid=row
+        question=by_event(db,board,rid)
+        require(question.get('placement')=='inplace' and question['anchor']['version']==source
+                and digest({'screen':incoming['screen'],'html':question['context']['screens'][0]['html']})==base,INVALID)
+    # A cancellation request can cross a committed result in transit. Only the executor
+    # confirms cancellation. A concurrent local edit still goes through split_conflict.
+    invalidate_votes(db,board,sid)
+    if not same_base:
+        return dict(conflicted=True,author=author)
+    vid=projects.save_version(db,board,'До изменения на месте','inplace',prior,author=author)
+    return dict(checkpoint=vid,before=remember_version(db,board,prior))
+
+
+def apply_patch(db,root,board,actor,changes,revision=None,replaced=(),replacement=None):
     prior=snapshot(db,root,board)
     pkg=copy.deepcopy(prior['package'])
     current=screen_states(pkg)
@@ -176,6 +215,11 @@ def apply_patch(db,root,board,actor,changes,revision=None,replaced=()):
             set(changes['fields'])<=set(FIELDS),'Некорректная правка проекта.')
     require(isinstance(changes['order'],list) and all(isinstance(s,str) for s in changes['order']),
             'Неверный порядок экранов.')
+    local_change={}
+    if replacement:
+        local_change=replacement_checkpoint(db,board,actor,replacement,current,prior)
+        proposed_id=replacement['replacement']
+        pair=[proposed_id]
     merge_map(db,board,pkg,changes['fields'],conflicts,'fields',replaced)
     merge_map(db,board,files,changes['assets'],conflicts,'assets')
     for key,(base,incoming) in changes['screens'].items():
@@ -185,9 +229,13 @@ def apply_patch(db,root,board,actor,changes,revision=None,replaced=()):
             require(incoming['screen'].get('id')==key and isinstance(incoming['html'],str),'Неверный экран.')
         if incoming==current_item:
             continue
-        if digest(current_item)!=base:
+        stale_assets=local_change.get('conflicted') and digest(current_item)==base
+        if stale_assets or digest(current_item)!=base:
             if current_item and incoming:
-                other=split_conflict(current,files,key,current_item,incoming)
+                other=split_conflict(current,files,key,current_item,incoming,keep_local=stale_assets)
+                if replacement:
+                    proposed_id=key if current[key]==incoming else other
+                    pair=[other if proposed_id==key else key,proposed_id]
                 conflicts.append(dict(section='screens',key=key,other=other))
             else:
                 conflicts.append(dict(section='removed',key=key))
@@ -205,8 +253,15 @@ def apply_patch(db,root,board,actor,changes,revision=None,replaced=()):
         if file in taken and taken[file]!=s['html']:
             raise ValueError('Несколько редакций претендуют на один файл.')
         files[file]=taken[file]=s['html']
-    vid=projects.save_version(db,board,'До объединения изменений','conflict',prior) if conflicts else None
+    author=local_change.pop('author',None)
+    vid=projects.save_version(db,board,'До объединения изменений','conflict',prior,author=author) if conflicts else None
     save_package(db,board,pkg)
+    if replacement and 'writer' in replacement:
+        a=screen_anchor(pkg,{'id':proposed_id,'ids':pair})
+        a['snapshot']=remember_version(db,board,{**prior,'package':pkg})
+        local_change['anchor']=a
+        db.execute('UPDATE team_jobs SET output=? WHERE board=? AND id=?',
+                   (json.dumps(local_change),board,replacement['writer']))
     track_incoming(db,board,actor,'fields',changes['fields'],pkg,revision,conflicts,vid)
 
 
@@ -266,8 +321,10 @@ def apply_layout(db,board,actor,event):
 
 def receive_edit(db,root,board,actor,e):
     kind=e['kind']
-    if kind=='patch':
-        apply_patch(db,root,board,actor,e['changes'],e.get('edit_id'),superseded(db,board,'fields',e))
+    if kind in ('patch','replace'):
+        require(('replacement' in e)==(kind=='replace'),INVALID)
+        apply_patch(db,root,board,actor,e['changes'],e.get('edit_id'),superseded(db,board,'fields',e),
+                    e if kind=='replace' else None)
     elif kind=='layout':
         apply_layout(db,board,actor,e)
     elif kind=='note':
@@ -290,7 +347,8 @@ def receive_edit(db,root,board,actor,e):
     elif kind=='version':
         snap=e['snapshot']
         projects.checked_snapshot(snap)
-        projects.save_version(db,board,text(e['title'],160),'named',snap)
+        projects.save_version(db,board,text(e['title'],160),'named',snap,
+                              author=room(db,board)['peer_name'] or 'Коллега')
     elif kind=='comment':
         snap=snapshot(db,root,board)
         note=e['note']
@@ -423,7 +481,7 @@ def action_anchor(db,root,board,data,expected_sha256=None):
     return anchor
 
 
-def select_primary(db,root,board,anchor):
+def select_primary(db,root,board,anchor,author=None):
     snap=snapshot(db,root,board)
     rows=projects.screen_index(snap['package'])
     sid=anchor['id']
@@ -436,4 +494,4 @@ def select_primary(db,root,board,anchor):
     if board.startswith(PREFIX):save_local(db,revision_key(board,'primary',parent),{'edit':uid()})
     variants.write(db,'layouts',key,layout)
     projects.save_version(db,board,'Принято · '+str(rows[sid].get('title',sid))[:128],
-                          'accepted',{**snap,'layout':layout})
+                          'accepted',{**snap,'layout':layout},author=author)

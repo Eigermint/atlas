@@ -1,0 +1,281 @@
+'use strict';
+// A writer and a second assistant run on separate isolated profiles, over a real local relay.
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const http=require('node:http');
+const {randomUUID}=require('node:crypto');
+const {once}=require('node:events');
+const path=require('node:path');
+const os=require('node:os');
+const {client,configuredLibrary,services}=require('./clients.cjs');
+const pw=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
+const engine=process.env.ATLAS_ENGINE||'chromium';
+const button=(root,name)=>root.getByRole('button',{name,exact:true});
+const shot=async(p,id)=>{
+  if(!process.env.ATLAS_SHOTS)return;
+  await p.evaluate(()=>document.fonts.ready);
+  await p.screenshot({path:path.join(process.env.ATLAS_SHOTS,engine+'-'+id+'.png'),animations:'disabled'});
+};
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function until(user,board,ready){
+  const limit=Date.now()+14000;
+  while(Date.now()<limit){
+    const state=await user.team('state',{board});
+    if(ready(state))return state;
+    await pause(125);
+  }
+  throw Error('Нет изменений в общем проекте');
+}
+const base=`<!doctype html><meta charset="utf-8"><style>
+  *{box-sizing:border-box}body{margin:0;color:#142e33;background:#fbfaf7;font:15px system-ui}
+  header{height:248px;position:relative;background:#214742;color:white;overflow:hidden}
+  svg{position:absolute;width:100%;height:100%}header strong{position:absolute;left:22px;top:22px;font-size:21px}
+  h1{font-size:35px;position:absolute;left:21px;bottom:15px;margin:0;letter-spacing:-.05em}
+  main{padding:21px}small{color:#35695f;background:#e6eeea;padding:6px 9px;border-radius:8px}
+  h2{margin:26px 0 7px;font-size:20px}p{margin:0;color:#476567;font-size:14px;line-height:1.55}
+  section{margin-top:22px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  section span{padding:12px;border:1px solid #dfe4e1;border-radius:9px}section span:first-child{background:#e5efeb;border-color:#629a90}
+  footer{position:fixed;bottom:0;left:0;right:0;border-top:1px solid #d9e3de;padding:19px 21px;display:flex;align-items:center;gap:15px}
+  footer strong{font-size:20px}button{flex:1;background:#17423b;color:white;border:0;border-radius:12px;font:550 16px system-ui;height:52px}
+  </style><header><svg viewBox="0 0 390 248" preserveAspectRatio="xMidYMid slice">
+    <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#418995"/><stop offset=".62" stop-color="#f0d7ae"/><stop offset="1" stop-color="#bc816b"/></linearGradient></defs>
+    <path d="M0 0h390v248H0z" fill="url(#sky)"/><circle fill="#ffefc2" cx="285" cy="94" r="44"/>
+    <path fill="#75989a" d="M0 147l120-73 49 12 35 40 56-23 61 47 69-69v167H0"/>
+    <path fill="#3c7576" d="M0 72l68 45 45 2 110 64 42-11 110-96 15 20v152H0"/>
+    <path fill="#1e5553" d="M0 112l140 62 100 8L390 129v119H0"/>
+    <path fill="#a5beb3" d="M0 181h295l-126 18 143 7-307 30 55-29z"/>
+    <path fill="#153d3b" d="M0 158l105 40 90 2-54 9 112 3-99 22 161-30 75-38v82H0"/>
+  </svg><strong>nord.</strong><h1>Лофотены</h1></header>
+  <main><small>7 дней</small> &nbsp; <small>Норвегия</small><h2>Путешествие к фьордам</h2>
+  <p>Прогулки вдоль скал, рыбацкие деревни и ночёвка в доме на берегу.</p>
+  <section><span>12 июл</span><span>19 июл</span><span>26 июл</span></section></main>`;
+const original=base+'<footer><button>Выбрать дату</button></footer>';
+const price=base+'<footer><div><strong>84 900 ₽</strong><p>за человека</p></div><button>К датам</button></footer>';
+async function fixture(a,b,relay,url){
+  await Promise.all([configuredLibrary(a.origin),configuredLibrary(b.origin)]);
+  await a.team('profile',{name:'Никита',language:'ru'});
+  await b.team('profile',{name:'Лена',language:'ru'});
+  const id=randomUUID(),title='Nord · Поездки';
+  const screens=[{id:'one',title:'Маршрут',file:'one.html',width:390,height:610}];
+  await a.api('items?id='+id,{rev:0,value:{id,title,kind:'board',count:1,time:Date.now(),
+    package:{key:id,schema:1,name:title,screens,files:{'one.html':original}}}});
+  const pair=JSON.parse(relay.pair());await a.team('pair',pair);
+  const {board,link}=await a.team('share',{board:id,role:'editor',server:pair.url});
+  const pending=await b.team('join',{link});
+  const {room}=await until(a,board,s=>s.room.pending);
+  await a.team('accept',{board,device:room.pending,words:pending.words});
+  await until(b,board,s=>s.room.state==='active');
+  await a.team('rules',{board,accept:'both',develop:'both'});
+  for(const [user,name,model] of [[a,'Дизайнер','writer'],[b,'Критик','reader']]){
+    const {id}=await user.team('model_save',{config:{kind:'openai',name,model,url}});
+    await user.team('permission',{board,model:id,policy:{initiator:'team',reply:'allow',variant:'allow'}});
+  }
+  for(const u of [a,b])await until(u,board,s=>s.models.length===2&&s.rules.accept==='both');
+  return {board,id};
+}
+async function place(p){
+  await p.locator('#stage').focus();
+  await p.keyboard.press('c');
+  const frame=p.locator('.card[data-id=one] .viewport iframe').first();
+  await frame.waitFor();
+  const r=await frame.boundingBox();
+  await p.mouse.click(r.x+r.width*.73,r.y+r.height*.922);
+  await p.locator('.live-thread').waitFor();
+}
+async function submit(p,prompt,mode='beside'){
+  const card=p.locator('.live-thread');
+  const type=card.locator('select.live-placement');
+  if(mode==='beside')assert.equal(await type.inputValue(),'beside');
+  else await type.selectOption(mode);
+  await card.locator('textarea').fill(prompt);
+  await card.locator('.live-submit').click();
+  const dialog=p.locator('.at-ask');
+  await dialog.waitFor();
+  assert.equal(await dialog.getByLabel('Действие',{exact:true}).inputValue(),mode==='beside'?'variant':mode);
+  await button(dialog,'Проверить запрос').click();
+  await button(dialog,mode==='inplace'?'Изменить на месте':'Отправить запрос').click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await p.locator('body').getAttribute('data-mode'),'canvas');
+}
+async function scenario(p,q,a,b,board,control){
+  for(const [page,user] of [[p,a],[q,b]]){
+    await page.goto(user.origin+'/index.html?item='+board);
+    await page.locator('.live-roster .live-avatar.peer').waitFor();
+    await page.locator('#navtoggle[aria-expanded=true]').click();
+    await page.locator('#fit').click();
+    await page.waitForFunction(()=>!document.getElementById('world').getAnimations().length);
+  }
+  await q.bringToFront();await place(q);
+  const own=p.locator('.live-thread'),other=q.locator('.live-thread');
+  await other.locator('textarea').fill('Сколько стоит поездка? Покажем цену за человека у кнопки?');
+  await other.locator('.live-submit').click();
+  await other.getByText(/^Сколько стоит/).waitFor();
+  await other.locator('textarea').fill('Вернусь к этому вопросу');
+  await button(other,'Закрыть обсуждение').click();
+  await q.locator('.ws-point').first().click();
+  assert.equal(await other.locator('textarea').inputValue(),'Вернусь к этому вопросу');
+  await other.locator('textarea').fill('');
+  await p.bringToFront();
+  const pin=p.locator('.card[data-id=one] .ws-point');
+  await pin.click();
+  await own.getByText(/^Сколько стоит/).waitFor();
+  const prompt='@Дизайнер добавь цену рядом с кнопкой. @Критик проверь узкий экран.';
+  await own.locator('textarea').fill(prompt);
+  await button(own,'Запустить двоих').waitFor();
+  await shot(p,'thread');
+  await submit(p,prompt);
+  await own.locator('.live-job').nth(1).waitFor();
+  await p.locator('.live-preview iframe').waitFor();
+  await p.locator('.live-agent span').nth(1).waitFor();
+  assert.equal(await p.locator('.live-preview iframe').getAttribute('sandbox'),'');
+  assert.equal(await p.locator('.live-preview iframe').count(),1);
+  assert.ok(!(await p.locator('.live-preview iframe').getAttribute('srcdoc')).includes('private analysis'));
+  assert.equal(await p.locator('.card').count(),1);
+  const remote=await until(b,board,s=>s.activity.length===2);
+  assert.ok(remote.activity.every(item=>item.anchor.point));
+  const remoteWriter=remote.activity.find(a=>!a.local);
+  assert.deepEqual(await b.team('live',{board,job:remoteWriter.job,after:0}),{revision:0,chars:0});
+  assert.equal(remote.pins.length,1);
+  assert.equal(await q.locator('.live-preview iframe').count(),0);
+  await shot(p,'working');
+  await button(p,'Пауза просмотра').click();
+  await button(p,'Продолжить просмотр').click();
+  await own.getByRole('button',{name:'Следить'}).first().click();
+  await own.getByRole('button',{name:'Перестать следить'}).waitFor();
+  control.finish();
+  await own.getByText('Вариант готов').waitFor();
+  await own.getByText('На узком экране кнопка помещается.').waitFor();
+  await p.locator('.live-preview iframe').waitFor({state:'detached'});
+  await own.locator('.ws-choice').nth(1).waitFor();
+  await p.locator('.card[data-id=one-v2]').waitFor();
+  await shot(p,'choice');
+  await button(own,'Сравнить варианты').click();
+  await p.locator('#compareView[open]').waitFor();
+  await p.locator('#closeCompare').click();
+  await own.locator('.ws-choice').last().click();
+  await q.bringToFront();
+  await other.locator('.ws-choice').first().click();
+  await other.getByText('Голоса разделились').waitFor();
+  await other.locator('.ws-choice').last().click();
+  await other.getByText('Принято вдвоём · B').waitFor();
+  await q.locator('.card.live-approved[data-live-pair=B]').waitFor();
+  await shot(q,'approved');
+  await button(other,'Завершить обсуждение').click();
+  await other.locator('.live-status').waitFor();
+  await p.bringToFront();
+  await own.locator('.live-status').waitFor();
+  await own.locator(':scope > .live-action').click();
+  await own.locator('textarea').waitFor();
+  await submit(p,'Что теперь @Дизайнер посоветуешь?','reply');
+  await own.getByText('Оставил бы кнопку внизу.').waitFor();
+  const {feed}=await a.team('state',{board});
+  assert.equal(feed.filter(e=>e.kind==='message'&&!e.thread).length,1);
+  assert.ok(feed.filter(e=>['ask','answer','proposal'].includes(e.kind)).every(e=>e.thread===remote.pins[0].id));
+  await button(own,'Закрыть обсуждение').click();
+  await pin.click();
+  await own.getByText('Оставил бы кнопку внизу.').waitFor();
+  await p.setViewportSize({width:540,height:730});
+  await p.waitForFunction(()=>document.querySelector('.live-thread').getBoundingClientRect().right<=innerWidth);
+  await shot(p,'narrow');
+  await p.setViewportSize({width:1440,height:910});
+  await button(own,'Закрыть обсуждение').click();
+  await p.locator('#fit').click();await p.waitForFunction(()=>!document.getElementById('world').getAnimations().length);
+  await place(p);
+  await submit(p,'@Дизайнер обнови цену на текущем экране','inplace');
+  await own.getByText('Экран обновлён').waitFor();
+  await button(own,'Закрыть обсуждение').click();
+  await p.reload();
+  await p.locator('.ws-point.is-past').last().click();
+  await own.getByText('Обсуждение прошлой версии').waitFor();
+  await button(own,'До и после').click();
+  await p.locator('#compareView[open]').waitFor();
+  await p.frameLocator('#comparePanes iframe').first().getByRole('button',{name:'Выбрать дату'}).waitFor();
+  await p.frameLocator('#comparePanes iframe').last().getByRole('button',{name:'К датам'}).waitFor();
+  await shot(p,'before-after');
+  await p.locator('#closeCompare').click();
+  await button(own,'Открыть в диалогах').click();
+  await button(p.locator('.at-feed'),'Вернуть исходный').click();
+  await button(p.locator('.team-dialog[open]'),'Вернуть исходный').click();
+  await p.getByText('Исходный экран восстановлен.',{exact:true}).waitFor();
+  const result=await a.api('items?id='+board);
+  assert.equal(result.value.package.screens.length,2);
+  assert.equal(result.value.package.files['one.html'],original);
+  assert.equal((await a.api('backups')).enabled,false);
+  const versions=await a.api('project',{action:'list',board_id:board,path:'/index.html?item='+board});
+  assert.ok(versions.some(v=>v.kind==='inplace'&&v.author==='Дизайнер'));
+  for(const mode of ['jobs','canvas','chat']){
+    if(mode!=='jobs'){
+      await p.goto(a.origin+'/index.html?item='+board);
+      await p.locator('#mode-canvas').waitFor();
+    }
+    await p.locator('#mode-'+mode).click();
+    if(mode==='jobs'){
+      await p.locator('.aq-request').first().click();
+      await p.waitForFunction(()=>{
+        const frame=document.querySelector('.aq-cover iframe');
+        if(!frame||!frame.style.transform)return false;
+        const r=frame.getBoundingClientRect(),box=frame.parentElement.getBoundingClientRect();
+        return r.height>0&&r.top>=box.top-1&&r.bottom<=box.bottom+1&&r.left>=box.left-1&&r.right<=box.right+1;
+      });
+    }
+    await button(p,'К проектам').click();
+    await p.getByRole('heading',{name:'Проекты',exact:true}).waitFor();
+    assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get('section'),'home');
+  }
+}
+(async()=>{
+  const temp=await fs.realpath(await fs.mkdtemp(path.join(process.env.ATLAS_CHECK_DIR||os.tmpdir(),'atlas-board-')));
+  let relay,a,b,browser,p,q;
+  const errors=[],calls=[];
+  let finish;
+  const gate=new Promise(resolve=>{finish=resolve;});
+  const provider=http.createServer(async(req,res)=>{
+    let body='';
+    for await(const part of req)body+=part;
+    const {messages,stream,model}=JSON.parse(body);
+    calls.push(model);
+    if(stream){
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      const send=delta=>res.write('data: '+JSON.stringify({choices:[{index:0,delta}]})+'\n\n');
+      send({reasoning_content:'private analysis'});
+      send({content:price.slice(0,-9)});
+      await gate;
+      send({content:price.slice(-9)});
+      res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    }else{
+      if(model==='reader')await gate;
+      res.writeHead(200,{'Content-Type':'application/json'});
+      const content=model==='reader'?'На узком экране кнопка помещается.':'Оставил бы кнопку внизу.';
+      res.end(JSON.stringify({choices:[{message:{content}}]}));
+    }
+  });
+  let board;
+  try{
+    provider.listen(0,'127.0.0.1');await once(provider,'listening');
+    relay=await services(temp);await relay.start();
+    a=await client(path.join(temp,'a'));b=await client(path.join(temp,'b'));
+    ({board}=await fixture(a,b,relay,'http://127.0.0.1:'+provider.address().port+'/v1'));
+    browser=await pw[engine].launch({headless:true,executablePath:process.env.ATLAS_EXECUTABLE||undefined});
+    const options={locale:'ru-RU',viewport:{width:1440,height:910},reducedMotion:'reduce'};
+    p=await browser.newPage({...options,colorScheme:'dark'});
+    q=await browser.newPage({...options,colorScheme:'light'});
+    for(const page of [p,q]){
+      page.setDefaultTimeout(12800);
+      page.on('pageerror',e=>errors.push(e.message));
+    }
+    await scenario(p,q,a,b,board,{finish});
+    assert.deepEqual(errors,[]);
+    assert.equal(calls.length,4);
+    console.log('PASS',engine,'thread, remote reader and writer, isolated preview, joint vote, in-place recovery and project return');
+  }catch(err){
+    if(p)await shot(p,'failed').catch(()=>{});
+    if(q)await shot(q,'failed-peer').catch(()=>{});
+    if(board)console.error(errors,calls,(await a.team('state',{board})).jobs.map(j=>[j.label,j.state,j.step]));
+    throw err;
+  }finally{
+    finish();await browser?.close();
+    await Promise.all([a?.stop(),b?.stop()]);
+    await relay?.stop();provider.close();
+    await fs.rm(temp,{recursive:true,force:true});
+  }
+})().catch(err=>{console.error(err);process.exitCode=1;});

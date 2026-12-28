@@ -8,6 +8,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+import live_activity
 import providers
 import projects
 import sandbox_changes
@@ -17,7 +18,7 @@ import variants
 from library_preview import preview_package
 from team_changes import action_anchor, after_package, path_for, snapshot
 from team_store import (PREFIX, board_id, by_event, digest, feed, get_version, local, may_edit, now,
-                        packed, require, room, save_local, text, uid)
+                        packed, require, room, save_local, text, thread_closed, uid)
 
 FINAL={'completed','declined','failed','cancelled','expired','interrupted'}
 STEPS={'queued','permission','running','waiting','review','reserved','ready'}|FINAL
@@ -25,6 +26,23 @@ MODES={'single':1,'both':2,'consensus':2}
 DASHBOARD_HISTORY=100
 BOARD_HISTORY=200
 DECISION_BATCH=300
+
+
+def inplace(request):
+    return request.get('task')=='variant' and request.get('placement')=='inplace'
+
+
+def check_writer(store,db,board,sid,exclude=''):
+    require(board!='board:atlas-desktop-workspace',
+            'В рабочей папке можно создать только вариант рядом.')
+    team_settings.require_inplace(store,db,board)
+    busy=db.execute("""SELECT 1 FROM team_jobs j JOIN team_feed f
+            ON j.board=f.board AND j.request=f.id AND f.kind='ask'
+            WHERE j.board=? AND j.screen=? AND j.task='variant' AND j.id!=? AND j.expires>?
+              AND j.state NOT IN (SELECT value FROM json_each(?))
+              AND json_extract(CAST(f.body AS TEXT),'$.placement')='inplace' LIMIT 1""",
+            (board,sid,exclude,now(),json.dumps(sorted(FINAL)))).fetchone()
+    require(not busy,'Этот экран уже меняет другой помощник.')
 
 
 def job_id(request,model,phase):
@@ -94,8 +112,8 @@ def attachment(value):
     return dict(name=name,text=body)
 
 
-def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None):
-    history=db.execute("""SELECT json_extract(CAST(body AS TEXT),'$.text') FROM team_feed
+def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None,*,replace=False,initial=None):
+    history=initial if initial is not None else db.execute("""SELECT json_extract(CAST(body AS TEXT),'$.text') FROM team_feed
               WHERE board=? AND kind IN ('message','clarification','ask','answer','consensus')
               AND (id=? OR coalesce(json_extract(CAST(body AS TEXT),'$.thread'),'')=?)
               ORDER BY seq DESC LIMIT 25""",(board,thread,thread))
@@ -107,6 +125,7 @@ def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None):
         snap=snapshot(db,root,board,paths)
         rows=projects.screen_index(snap['package'])
         ids=list(anchor['ids'])
+        if replace:variants.check_inplace(snap['package'],rows[anchor['id']])
         if neighbors:
             ordered=list(rows)
             for sid in anchor['ids']:
@@ -128,11 +147,12 @@ def context_for(db,root,board,thread,anchor,paths='',neighbors=False,file=None):
 
 
 class Jobs:
-    ACTIONS={'task_detail','task_decisions','ask','preview','clarify','opinions','approve','decline','cancel','retry','result','tool_issue','tool_revoke'}
+    ACTIONS={'live','restore_inplace','task_detail','task_decisions','ask','preview','clarify','opinions','approve','decline','cancel','retry','result','tool_issue','tool_revoke'}
     def __init__(self,team):
         self.team=team
         self.store=team.store
         self.pending={}
+        self.drafts={}
         self.request_frames={}
         self.lock=threading.Lock()
         self.stopped=self.store.stopping
@@ -173,6 +193,7 @@ class Jobs:
         self.stopped.set()
         with self.lock:
             for stop in self.pending.values():stop.set()
+            self.drafts.clear()
 
     def choices(self,db,board):
         mine=[dict(id=m['id'],name=m['name'],model=m['model'],kind=m['kind'],remote=False,
@@ -184,8 +205,9 @@ class Jobs:
         require(mode in MODES and isinstance(models,list) and len(models)==MODES[mode]
                 and all(isinstance(m,str) for m in models) and len(set(models))==len(models),
                 'Выберите нужное количество разных помощников.')
-        options={m['id']:m for m in self.choices(db,board)}
-        require(all(m in options for m in models),'Приглашённый помощник недоступен.')
+        choices=self.choices(db,board)
+        options={m['id']:m for m in choices}
+        require(all(sum(c['id']==m for c in choices)==1 for m in models),'Приглашённый помощник недоступен.')
         return [options[mid] for mid in models]
 
     def list(self,db,board=None):
@@ -279,20 +301,31 @@ class Jobs:
         task=args.get('task','reply')
         require(task in ('reply','variant','code'),'Неверный тип задания.')
         require(task=='reply' or mode!='consensus','Согласование доступно для вопроса.')
-        anchor={} if args.get('detached') is True else action_anchor(db,self.team.root,board,args.get('anchor'))
+        anchor,thread,note=self.team.discussion(db,board,args)
+        root=args.get('root') is True and not thread and not note
+        placement=args.get('placement','beside')
+        reviewer=args.get('reviewer') is True
+        require(placement=='beside' or (task=='variant' and placement=='inplace'),'Неверный тип задания.')
+        require(not reviewer or (task=='variant' and mode=='both'),'Неверный тип задания.')
         if task!='reply':require(anchor and len(anchor['ids'])==1,'Выберите один экран.')
+        if placement=='inplace':
+            require(not automatic and (mode=='single' or reviewer),'Изменять экран может только один помощник.')
+            require(not (args.get('anchor') or {}).get('version') or args['anchor']['version']==anchor['version'],
+                    'Экран изменился, укажите элемент на актуальной версии.')
+            check_writer(self.store,db,board,anchor['id'])
         if task=='code':
             require(local(db,'approved:'+board+':'+anchor['id'])==anchor['version'],
                     'Сначала согласуйте передачу этой редакции в разработку.')
-        thread=text(args.get('thread') or '',64,True)
-        if thread:by_event(db,board,thread)
         extra=args.get('neighbors') is True
         file=args.get('attachment')
         require(not extra or (anchor and all('neighbors' in m['actions'] for m in models)),
                 'Выберите экран и разрешите соседние экраны для всех выбранных помощников.')
         require(file is None or all('attachments' in m['actions'] for m in models),
                 'Вложения должны быть разрешены для всех выбранных помощников.')
-        context=context_for(db,self.team.root,board,thread,anchor,neighbors=extra,file=file)
+        # A new pin has no prior thread. Never substitute recent unrelated board conversations.
+        initial=[] if root else [(note['text'],)] if note and not thread else None
+        context=context_for(db,self.team.root,board,thread,anchor,neighbors=extra,file=file,
+                            replace=placement=='inplace',initial=initial)
         me=self.store.actor(db,board)
         targets=[dict(id=m['id'],name=m['name'],executor=info['peer'] if m['remote'] else me) for m in models]
         raw=text(args.get('text'),12000)
@@ -300,16 +333,33 @@ class Jobs:
         settings=[(m if m['remote'] else [model_for(db,m['id']),team_settings.policy(db,board,m['id'])])
                   for m in models]
         language='en' if args.get('language')=='en' else 'ru'
-        revision=digest([task,mode,raw,targets,thread,anchor,context,settings,language])
+        revision=digest([task,mode,raw,targets,thread,anchor,context,settings,language,placement,reviewer,root,note])
         if args.get('action')=='preview':
-            return dict(context=context,anchor=anchor,targets=models,version=revision)
+            return dict(context=context,anchor=anchor,targets=models,version=revision,placement=placement,thread=thread)
+        confirmed=args.get('confirmed') is True and not automatic
+        if placement=='inplace':
+            require(confirmed and args.get('version')==revision,'Подтвердите изменение на месте после проверки запроса.')
+        if reviewer:require(confirmed and args.get('version')==revision,'Контекст изменился. Откройте его заново.')
         if args.get('version') or args.get('confirmed') or file is not None or extra:
             require(args.get('version')==revision,'Контекст изменился. Откройте его заново.')
-        request=self.store.event(db,board,'ask',task=task,mode=mode,thread=thread,anchor=anchor,
-                                 text=raw,targets=targets,context=context,automatic=automatic,
-                                 language=language)
-        self.create(db,board,request,'initial',targets,confirmed=args.get('confirmed') is True and not automatic)
-        return {'ok':True,'id':request['id']}
+        if note and not thread:thread=self.team.note_root(db,board,note)
+        if root:
+            thread=self.store.event(db,board,'message',text=raw,anchor=anchor,thread='',generated=True)['id']
+        common=dict(thread=thread,anchor=anchor,text=raw,context=context,automatic=automatic,language=language)
+        fields=dict(placement=placement) if task=='variant' else {}
+        if root:fields['isRoot']=True
+        if reviewer:fields['reviewer']=True
+        selected=targets[:1] if reviewer else targets
+        request=self.store.event(db,board,'ask',task=task,mode='single' if reviewer else mode,
+                                 targets=selected,**common,**fields)
+        self.create(db,board,request,'initial',selected,confirmed=confirmed)
+        result=dict(ok=True,id=request['id'],thread=thread)
+        if reviewer:
+            review=self.store.event(db,board,'ask',task='reply',mode='single',targets=targets[1:],
+                                    reviewOf=request['id'],**common)
+            self.create(db,board,review,'initial',targets[1:],confirmed=confirmed)
+            result['review']=review['id']
+        return result
 
     def create(self,db,board,request,phase,targets,confirmed=False):
         me=self.store.actor(db,board)
@@ -363,7 +413,7 @@ class Jobs:
             db.execute('DELETE FROM team_auto WHERE board=? AND thread=?',(board,thread))
             key='auto:'+board+':'+thread
             config=local(db,key,{})
-            if not config.get('enabled') or config['limit']<=0:continue
+            if not config.get('enabled') or config['limit']<=0 or thread_closed(db,board,thread):continue
             try:
                 message=by_event(db,board,item)
                 self.submit(db,board,dict(task='reply',text=message['text'],thread=thread,
@@ -404,11 +454,21 @@ class Jobs:
         for kind,body in rows:
             content,model,approved=json.loads(body)
             outputs[kind].append(dict(text=content,model=model,approved=bool(approved)))
+        proposal=db.execute("""SELECT body FROM team_feed WHERE board=? AND kind='proposal'
+            AND json_extract(CAST(body AS TEXT),'$.request')=? AND json_extract(CAST(body AS TEXT),'$.placement')='inplace'
+            ORDER BY seq DESC LIMIT 1""",(board,request)).fetchone() if inplace(req) else None
         return dict(question=req.get('text',''),mode=req.get('mode'),task=req.get('task'),thread=req.get('thread',''),
+                    proposal=json.loads(proposal[0]) if proposal else None,
                     anchor=anchor,screens=screens,package=package,answers=outputs['answer'],
                     draft=outputs['summary'][-1] if outputs['summary'] else None,reviews=outputs['agree'])
 
     def command(self,action,args):
+        if action=='live':
+            with self.store.db(False) as db:
+                return live_activity.poll(self,db,board_id(args),text(args.get('job'),64),args.get('after',0))
+        if action=='restore_inplace':
+            from team_executor import restore_inplace
+            return restore_inplace(self,board_id(args),text(args.get('id'),64))
         if action=='task_detail':
             with self.store.db(False) as db:
                 return self.detail(db,board_id(args),text(args['id'],64),args.get('previews') is True)
@@ -452,16 +512,18 @@ class Jobs:
                     return dict(job=display(job),steps=steps,stamp=stamp,published=json.loads(shared[0]) if shared else None,output=json.loads(job['output']) if own and job['output'] else None,
                                 question=req.get('text',''),thread=req.get('thread',''),mode=req.get('mode'),initiator=req.get('name'),materials=req.get('context',{}),local_files=repo.get('paths',[]),
                                 endpoint=model.get('url') or model.get('kind'),model_name=model.get('model'),
-                                anchor=req.get('anchor'),local_root=repo.get('root'),expires=job['expires'])
+                                anchor=req.get('anchor'),local_root=repo.get('root'),expires=job['expires'],
+                                placement=req.get('placement','beside'),reviewOf=req.get('reviewOf'))
                 require(own or (action=='cancel' and job['actor']==self.store.actor(db,board)),
                         'Задание выполняется на другом Mac.')
                 if action=='retry':
                     require(job['task']!='tool','Создайте новое задание для внешнего инструмента.')
                     require(job['state'] in ('expired','cancelled','failed','interrupted','declined'),'Задание ещё активно.')
                     request=by_event(db,board,job['request'])
+                    require(not inplace(request),'Подтвердите изменение на месте после проверки запроса.')
                     require(not any(k in request['context'] for k in ('attachment','neighbors')),
                             'Повторно выберите материалы и проверьте запрос.')
-                    result=self.submit(db,board,dict(request,models=[job['model']],mode='single'))
+                    result=self.submit(db,board,dict(request,models=[job['model']],mode='single',reviewer=False))
                 elif action=='cancel':
                     require(job['state'] not in FINAL,'Задание уже завершено.')
                     if own:self.cancel(db,job)
@@ -473,6 +535,9 @@ class Jobs:
                 else:
                     require(job['state']=='permission','Запрос уже обработан.')
                     if action=='approve':
+                        if inplace(by_event(db,board,job['request'])):
+                            require(args.get('placement')=='inplace','Подтвердите изменение на месте после проверки запроса.')
+                            check_writer(self.store,db,board,job['screen'],job['id'])
                         require(job['expires']>now(),'Истёк срок запроса.')
                         require(args.get('stamp')==self.permission(db,job)[1],
                                 'Настройки изменились. Откройте задание заново.')
@@ -486,6 +551,7 @@ class Jobs:
     def cancel(self,db,job,reason='Отменено'):
         with self.lock:
             if job['id'] in self.pending:self.pending[job['id']].set()
+            self.drafts.pop((job['board'],job['id']),None)
         self.status(db,job,'cancelled',reason)
 
     def access_changed(self,db,board=None,model=None,code=False):
@@ -505,6 +571,7 @@ class Jobs:
             if job['executor']==actor:
                 with self.lock:
                     if job['id'] in self.pending:self.pending[job['id']].set()
+                    self.drafts.pop((board,job['id']),None)
                 if report:
                     self.status(db,job,'cancelled','Отменено')
                     continue
@@ -521,7 +588,8 @@ class Jobs:
         policy=team_settings.policy(db,board,job['model'])
         if job['actor']!=self.store.actor(db,board):
             require(policy['initiator']=='team','Запуск с другого Mac запрещён.')
-        context=by_event(db,board,job['request'])['context']
+        request=by_event(db,board,job['request'])
+        context=request['context']
         require('neighbors' not in context or policy['neighbors'],'Включение соседних экранов запрещено.')
         require('attachment' not in context or policy['attachments'],'Вложения запрещены владельцем.')
         needed=['reply']
@@ -534,6 +602,12 @@ class Jobs:
             require(repo.get('paths'),'Владелец должен выбрать исходники.')
         require(all(policy[k]!='deny' for k in needed),'Запрещено настройками владельца.')
         stamp=digest([policy,cfg,repo,job['request']])
+        if inplace(request):
+            team_settings.require_inplace(self.store,db,board)
+            # A normal variant grant, including "always", may never replace a source.
+            stamp=digest([stamp,'inplace',job['executor'],team_settings.permission_version(
+                board,room(db,board),cfg,policy)])
+            return job['grant']==stamp,stamp
         return (all(policy[k]=='allow' for k in needed) or job['grant']==stamp),stamp
 
     def grant(self,db,job):
@@ -574,6 +648,10 @@ class Jobs:
             self.status(db,job,'expired','Истёк срок запроса.')
             self.store.notify()
             return
+        # The peer may have queued the request while this app was restarting.
+        if (job['task']=='variant' and not team_settings.supports_inplace(self.store,db,job['board'])
+                and inplace(by_event(db,job['board'],job['request']))):
+            return
         try:
             allowed,_=self.permission(db,job)
             if job['state']=='permission':return
@@ -601,7 +679,9 @@ class Jobs:
         from team_executor import execute
         try:execute(self,job,stop)
         finally:
-            with self.lock:self.pending.pop(job['id'],None)
+            with self.lock:
+                self.pending.pop(job['id'],None)
+                self.drafts.pop((job['board'],job['id']),None)
             self.store.notify()
 
     def received(self,db,info,event):

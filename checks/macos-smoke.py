@@ -148,6 +148,47 @@ def upgrade(contents, scratch, env):
     print('PASS upgrade from the original application with a temporary home and intact project history')
 
 
+def upgrade_collaboration(contents, scratch, env):
+    """Use 0.3's actual SQLite writer, including a live pin and a version with no author."""
+    previous = scratch / 'previous'
+    previous.mkdir()
+    raw = subprocess.check_output(['git','archive','--format=tar','d1a30c9804d8dfbe53dfc0eac627904c5a3e3d21'],cwd=ROOT)
+    subprocess.run(['tar','-x','-C',previous], input=raw,check=True)
+    env = dict(env, ATLAS_STATE_DIR=str(scratch/'profile-03'))
+    board='upgrade-03'
+    route='/index.html?item='+board
+    project=dict(board_id=board,path=route)
+    pkg=dict(schema=1,key=board,name='Checkout',files={'a.html':'<button>Pay</button>'},
+             screens=[dict(id='a',file='a.html',title='Order')])
+    with host(contents,scratch,env,previous) as old:
+        request(old,'/api/items?id='+board,dict(rev=0,value=dict(id=board,kind='board',title='Checkout',
+                count=1,time=1234,package=pkg)))
+        saved=json.loads(request(old,'/api/project',dict(project,action='save',title='Before upgrade')))
+        anchor=json.loads(request(old,'/api/team',dict(action='anchor',board=board,anchor={'id':'a'})))
+        root=json.loads(request(old,'/api/team',dict(action='message',board=board,text='Total?',
+            anchor=dict(anchor,point={'x':.4,'y':.2}))))['id']
+        request(old,'/api/team',dict(action='message',board=board,thread=root,text='Include tax'))
+    with host(contents,scratch,env) as new:
+        copies=json.loads(request(new,'/api/backups'))
+        require(not copies['enabled'] and not copies['copies'],'Upgrade enabled backups without consent')
+        old_version=json.loads(request(new,'/api/project',dict(project,action='list')))[0]
+        require(old_version['id']==saved['id'] and not old_version['author'],'Lost or misattributed pre-upgrade version')
+        discussion=json.loads(request(new,'/api/team',dict(action='thread',board=board,id=root)))
+        require(discussion['replies'][0]['text']=='Include tax','Existing discussion lost')
+        request(new,'/api/project',dict(project,action='save',title='After upgrade'))
+        archive=json.loads(request(new,'/api/backups',dict(action='run')))['copies'][0]
+        clone=json.loads(request(new,'/api/backups',dict(action='restore',id=archive['id'])))
+        require(clone['id']!=board,'Backup restore replaced an existing project')
+    with host(contents,scratch,env,previous) as old:
+        require(json.loads(request(old,'/api/items?id='+board))['value']['package']==pkg,'Old host cannot reopen the board')
+        request(old,'/api/project',dict(project,action='save',title='Older client'))
+    with host(contents,scratch,env) as new:
+        require(len(json.loads(request(new,'/api/project',dict(project,action='list'))))==3,'Version round-trip failed')
+        copied=json.loads(request(new,'/api/team',dict(action='thread',board=clone['id'],id=root)))
+        require(copied['replies'][0]['text']=='Include tax','Restored thread lost on restart')
+    print('PASS 0.3 → packaged host → 0.3 → packaged host, with versions, pin, reply and restored backup')
+
+
 def smoke(app, dock, check_upgrade):
     contents = app / "Contents"
     assets = contents / "Resources/ROOT"
@@ -175,13 +216,15 @@ def smoke(app, dock, check_upgrade):
             isolated = scratch / "upgrade"
             isolated.mkdir()
             upgrade(contents, isolated, env)
+            upgrade_collaboration(contents, isolated, env)
         probe = build_probe(scratch, assets) if dock else None
         with host(contents, scratch, env) as origin:
             library = request(origin, "/index.html?library")
             viewer = request(origin, "/index.html?item=test-task")
             require(b"atlasAppearance" in library, "Missing theme control")
             for page, files in ((library, ("setup.js","setup-lesson.js","setup-art.js","setup.css","library-feed.js","navigation.js","model-picker.js")),
-                                (viewer, ("workspace.js","workspace.css","tasks.js","tasks.css","chat.js","navigation.js","model-picker.js"))):
+                                (viewer, ("workspace.js","workspace.css","tasks.js","tasks.css","chat.js","navigation.js","model-picker.js",
+                                          "activity.js","live.js","live.css","mentions.js","preferences.js","preferences.css"))):
                 for name in files:
                     route = "/ui/" + name
                     require(route.encode() in page and request(origin,route) == (ROOT/"ui"/name).read_bytes(),
@@ -191,6 +234,8 @@ def smoke(app, dock, check_upgrade):
             require((assets/"examples/live.html").read_bytes() == (ROOT/"examples/live.html").read_bytes(),
                     "Packaged example differs from source")
             require(json.loads(request(origin, "/api/intro")) == {"rev":0,"value":None}, "Expected fresh setup")
+            copies=json.loads(request(origin, "/api/backups"))
+            require(not copies['enabled'] and not copies['copies'], "Fresh profile should have no automatic copies")
             progress = {"version":1,"done":False,"page":"learn","goal":"solo","lesson":{"scene":"mark","note":"Resume here"}}
             request(origin,"/api/intro",{"rev":0,"value":progress})
             require(json.loads(request(origin,"/api/intro"))["value"] == progress, "Lesson state missing")

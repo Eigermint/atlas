@@ -112,9 +112,9 @@ window.createAtlasFeed=function(root,ui){
     const picker=nav.picker(projects,invalid?'':scope,board=>ui.navigate(page,board));
     if(invalid)picker.selectedIndex=-1;
     const replacing=toolbar.contains(document.activeElement);
-    const back=nav.previous()?button(nav.backLabel(),nav.back,'feed-back'):null;
-    if(back)back.prepend(toolIcon('arrow-left'));
-    toolbar.replaceChildren(...(back?[back]:[]),picker);
+    const back=button('К проектам',()=>nav.section('home'),'feed-back');
+    back.prepend(toolIcon('arrow-left'));
+    toolbar.replaceChildren(back,picker);
     if(replacing)picker.focus({preventScroll:true});
     body.hidden=page==='work'&&!invalid;tasks.hidden=!body.hidden;
     body.replaceChildren();

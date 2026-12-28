@@ -1,22 +1,20 @@
 {
-  "version": "0.3.0",
-  "build": 5,
+  "version": "0.4.0",
+  "build": 6,
   "en": [
-    "Open Discussions or Tasks from the sidebar to see all projects. Choose a conversation or question, visit its canvas and return to the same place.",
-    "Tell personal and shared copies apart before inviting someone or changing access. Search Settings and review permissions before saving.",
-    "Detach a screen from a draft to leave its HTML out of the request. Viewing a version, attaching it and voting now have separate controls.",
-    "Track questions, individual assistant approvals and new messages separately. Older requests that still need your approval stay in the queue.",
-    "Atlas loads project covers as they come into view and uses less graphics memory when you zoom out with a live prototype. Switching views preserves live input.",
-    "Choose a model from a list during setup or in Settings. Refresh it without sending a question.",
-    "Remove and restore variants of a built-in example even after deleting an older copy. Select for MCP now names the review target and leaves library access unchanged."
+    "Press C and select an element. Discuss it on the canvas, mention a teammate or ask one or two assistants with @. Replies stay with the pin.",
+    "Create a variant next to the original by default, request a reply only or edit in place. Compare versions and restore the original screen even with automatic backups off.",
+    "Follow real tasks on the canvas. With a supported HTTP provider, the Mac doing the work can show a draft with scripts disabled. Your teammate sees progress and the finished screen.",
+    "Update both Macs before editing in place on a shared board. One assistant can change the screen while the other reviews the original. People vote separately.",
+    "Turn on automatic backups in Notifications & Data or make a copy manually. Restore personal projects, their version history and human messages as a new copy.",
+    "Back to projects now always opens the project list. Open the workspace menu to return to your previous view."
   ],
   "ru": [
-    "Слева в «Диалогах» и «Задачах» теперь видны все проекты. Откройте вопрос, перейдите на холст и вернитесь к тому же месту.",
-    "Личные и общие копии различимы до приглашения и изменения прав. В настройках есть поиск и пояснение, какой доступ получит помощник.",
-    "После отвязки экрана его HTML больше не подставляется в запрос из черновика. Просмотр версии, вложение и голос разделены.",
-    "Вопросы, разрешения на запуск помощников и новые сообщения считаются отдельно. Старые запросы, которые ещё ждут разрешения, остаются в очереди.",
-    "Обложки загружаются по мере появления на экране. Общий вид доски с запущенным макетом расходует меньше графической памяти. Введённый текст сохраняется при переключении разделов проекта.",
-    "Выбирайте модель из списка при первом запуске и в настройках. Обновить список можно без отправки вопроса.",
-    "Варианты во встроенном примере можно удалить и восстановить, даже если раньше вы удалили старую копию. «Выбрать для MCP» указывает помощнику текущий холст и не меняет доступ к библиотеке."
+    "Нажмите C и выберите элемент. Обсудите его на холсте, упомяните коллегу или позовите одного или двух помощников через @. Ответы останутся у метки.",
+    "По умолчанию появится вариант рядом с исходником. Можно получить только ответ или изменить экран на месте. Сравнение и возврат исходника работают даже при выключенных автокопиях.",
+    "Следите за заданиями на холсте. Если HTTP-сервис поддерживает потоковую выдачу, на Mac исполнителя появится черновик с отключёнными скриптами. Коллега увидит ход работы и готовый экран.",
+    "Для правок на месте в общем проекте обновите оба Mac. Один помощник может собрать вариант, второй — оценить исходник. Участники голосуют отдельно.",
+    "В разделе «Уведомления и данные» включите автокопии или сохраните копию вручную. Восстановленный личный проект с историей версий и сообщениями людей откроется отдельной копией.",
+    "Кнопка «К проектам» всегда открывает список проектов. К предыдущему разделу можно вернуться через меню рабочего пространства."
   ]
 }

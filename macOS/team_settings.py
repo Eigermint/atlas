@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import direct
 import providers
 import sandbox_changes
-from team_store import (SETTINGS, board_id, by_event, digest, local, may_edit, require, room,
+from team_store import (PREFIX, SETTINGS, board_id, by_event, digest, local, may_edit, require, room,
                         save_local, text, uid)
 
 DEFAULT_PROFILE = dict(name='Этот Mac', show_cursor=True, hide_notifications=True,
@@ -44,10 +44,43 @@ def public_models(db,board):
             for m,config in models.items() if (rules:=grants.get(m)) and rules.get('initiator')=='team' and rules.get('reply')!='deny']
 
 
+def challenge(store,info):
+    return digest([store.inplace_nonce,info['board'],info['peer'],info['epoch']])[:32]
+
+
+def supports_inplace(store,db,board):
+    info=room(db,board)
+    if not info:
+        return not board.startswith(PREFIX) and board!='board:atlas-desktop-workspace'
+    return bool(info['state']=='active' and info['role']!='viewer' and info['peer_role']!='viewer'
+                and local(db,'inplace:'+board,{}).get('echo')==challenge(store,info))
+
+
+def require_inplace(store,db,board):
+    require(supports_inplace(store,db,board),
+            'Для изменения на месте обновите Атлас на обоих Mac и дождитесь подключения.')
+
+
 def advertise(store,db,board):
     info=room(db,board)
     if info and info['state']=='active' and info['role']!='viewer' and info['peer_role']!='viewer':
-        store.queue(db,board,{'kind':'models','name':profile(db)['name'],'models':public_models(db,board)})
+        peer=local(db,'inplace:'+board,{})
+        store.queue(db,board,dict(kind='models',name=profile(db)['name'],models=public_models(db,board),
+                                  inplace=True,challenge=challenge(store,info),echo=peer.get('challenge','')))
+
+
+def accept_capabilities(store,db,board,event):
+    # The peer must explicitly echo this launch's challenge. Old stored models are insufficient.
+    key='inplace:'+board
+    previous=local(db,key,{})
+    token=event.get('challenge')
+    if event.get('inplace') is not True or not isinstance(token,str) or not re.fullmatch('[a-f0-9]{32}',token):
+        save_local(db,key,{})
+        return
+    echo=event.get('echo')
+    save_local(db,key,dict(challenge=token,echo=echo if echo==challenge(store,room(db,board)) else ''))
+    if token!=previous.get('challenge'):
+        advertise(store,db,board)
 
 
 def revoke_grants(store,db,identifier):

@@ -13,6 +13,9 @@ Start with a clean clone of [washka20/atlas](https://github.com/washka20/atlas).
 | [macOS/main.swift](../macOS/main.swift) | AppKit, WKWebView, native menus, theme, notifications and links |
 | [macOS/Updates.swift](../macOS/Updates.swift), [ui/updates.js](../ui/updates.js) | Signed release discovery, update status and installation |
 | [macOS/host.py](../macOS/host.py) | Loopback API and local assets |
+| [ui/live.js](../ui/live.js), [ui/mentions.js](../ui/mentions.js), [macOS/threads.py](../macOS/threads.py) | Pinned discussions, mention selection and paginated replies |
+| [ui/activity.js](../ui/activity.js), [macOS/live_activity.py](../macOS/live_activity.py) | Target markers, consent checks and bounded in-memory draft previews |
+| [macOS/backups.py](../macOS/backups.py), [macOS/projects.py](../macOS/projects.py) | Changes since the last local backup, retention, private restore and portable version archives |
 | [macOS/collaboration.py](../macOS/collaboration.py), [team_sync.py](../macOS/team_sync.py) | Sharing, access checks, outbox, delivery and replay |
 | [macOS/team_jobs.py](../macOS/team_jobs.py), [team_executor.py](../macOS/team_executor.py) | Approval, dispatch, context and results |
 | [server/](../server/) | Go relay, storage and local administrative commands |
@@ -68,6 +71,10 @@ ATLAS_TESTING=1 ATLAS_ENGINE=chromium ATLAS_SHOTS="$work/chromium" python -B che
 A focused browser run accepts one or more suite names, for example `ATLAS_TESTING=1 python -B checks/suite.py team invite conflicts`. The internet cases require `ATLAS_INTERNET_BINARY`. They use actual local endpoints and keep discovery off. The gesture tests generate input events and inspect camera transforms and browser frame timings for 3, 32 and 100 screens. Also try a physical trackpad and check scroll momentum before a public launch.
 
 Run `ATLAS_TESTING=1 python -B checks/suite.py retention library-memory` to check preview lifetime and the size of the library index. The test runs 18 cycles across six widths, checks camera movement and live form state, and verifies that hidden views release preview documents. The canvas can reuse up to 1,048,576 pixels of completed thumbnails between views (4 MiB of raw RGBA data). The limit covers cached thumbnails. Browser surfaces, the local service and live prototypes have their own memory costs. A separate native measurement is needed for the total footprint.
+
+Run `ATLAS_TESTING=1 python -B checks/suite.py live-canvas thread-mentions backups` with the relay and browser variables above. Both clients use disposable libraries, local endpoints and scripted model replies. The flow covers a real relay, one writer and one reviewer, task tracking, voting, a reload and screen-level recovery. Browser checks do not require a paid model or an external server.
+
+The packaged upgrade check reopens a database written by the public 0.3.0 host. It checks version authors, pins, replies, manual recovery, a round trip through the previous writer and another restart. Use a full Git checkout with the published history available.
 
 To reproduce the first-run and collaboration path, run `ATLAS_TESTING=1 python -B checks/suite.py setup lesson workspace tasks journey model-picker` with the helper paths configured above. The setup and tutorial checks start with empty profiles. The workspace check follows an invitation, a rejection, a replacement link, a restart during setup, a live form edit, two isolated assistants and a vote on the same pair of screens. Fixtures use loopback HTTP services. Set `ATLAS_SHOTS` to a private output directory to collect screenshots.
 

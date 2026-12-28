@@ -5,6 +5,7 @@ import sqlite3
 import threading
 import time
 
+import live_activity
 import providers
 import projects
 import sandbox_changes
@@ -12,8 +13,8 @@ import team_settings
 import transport
 import variants
 from team_changes import action_anchor, after_package, path_for, snapshot
-from team_jobs import FINAL, MODES, STEPS, attachment, get_job, job_id, model_for
-from team_store import by_event, digest, local, may_edit, now, packed, require, room, text, uid
+from team_jobs import FINAL, MODES, STEPS, attachment, check_writer, get_job, inplace, job_id, model_for
+from team_store import by_event, digest, get_version, local, may_edit, now, packed, remember_version, require, room, text, uid
 
 
 def results(db,board,request,kind):
@@ -70,6 +71,15 @@ def receive(jobs,db,info,e):
     if kind=='ask':
         task=e['task']
         require(task in ('reply','variant','code','tool'),'Неизвестный тип задания.')
+        if 'reviewOf' in e:
+            require(task=='reply' and e.get('mode')=='single' and 'placement' not in e,'Неверный тип задания.')
+            original=by_event(db,board,text(e['reviewOf'],32))
+            require(original['kind']=='ask' and original['task']=='variant' and original.get('reviewer') is True
+                    and original['actor']==e['actor'] and original['thread']==e['thread']
+                    and original['anchor']==e['anchor'] and original['context']==e['context']
+                    and original['text']==e['text'],'Неверный запрос.')
+        if 'reviewer' in e:
+            require(e['reviewer'] is True and task=='variant' and e['mode']=='single','Неверный тип задания.')
         if task=='tool':
             require(re.fullmatch('[a-f0-9]{32}',e['job']) and e['label'] in ('MCP','CLI'),'Неверный инструмент.')
             db.execute("""INSERT INTO team_jobs(board,id,request,actor,executor,model,label,task,phase,
@@ -82,6 +92,13 @@ def receive(jobs,db,info,e):
                 isinstance(e['context'],dict) and e['at']<=now()+120000,'Неверный запрос.')
         require(task=='reply' or e['mode']!='consensus','Согласование только для ответов.')
         validate_context(e)
+        if 'placement' in e:
+            require(task=='variant' and e['placement'] in ('beside','inplace'),'Неверный тип задания.')
+            if inplace(e):
+                require(e['mode']=='single' and not e.get('automatic') and
+                        e['anchor']['id']==e['context']['screens'][0]['id'] and
+                        e['anchor']['version']==e['context']['screens'][0].get('version'),
+                        'Изменять экран может только один помощник.')
         mine=jobs.store.actor(db,board)
         for t in targets:
             require(t['executor'] in (mine,info['peer']) and re.fullmatch('[a-f0-9]{32}',t['id']),
@@ -122,6 +139,8 @@ def prompt(db,job,question,code):
     direction='Reply in English.' if locale=='en' else 'Отвечай по-русски.'
     instruction='Analyse the question and give a concrete, verifiable recommendation.'
     payload={'question':question['text'],'context':question['context'],'selected':question['anchor']}
+    if question.get('reviewOf') and job['task']=='reply':
+        instruction='Review the original screen independently. Give concrete feedback in prose only. Do not generate HTML.'
     if job['task']=='variant':
         instruction='ATLAS_PROPOSE_HTML. Return exactly one complete revised HTML document. No markdown or commentary.'
     elif job['task']=='code':
@@ -137,23 +156,94 @@ def prompt(db,job,question,code):
     return '\n'.join((direction,rules,instruction,json.dumps(payload,ensure_ascii=False)))
 
 
-def variant(team,db,board,request,source,html,job):
-    location=path_for(board)
-    require('<' in html and '>' in html,'Исполнитель не вернул HTML.')
-    old=variants.run(db,team.root,board,location,{'action':'package'})[0]
-    target=projects.screen_index(old).get(source['id'])
-    require(target and variants.digest(old['files'][target['file']])==source['sha256']
-            and projects.visual_key(old,target)==source.get('version',request['anchor'].get('version')),
+def checked_source(pkg,source):
+    target=projects.screen_index(pkg).get(source['id'])
+    require(target and variants.digest(pkg['files'][target['file']])==source['sha256']
+            and projects.visual_key(pkg,target)==source['version'],
             'Исходный экран изменился. Вариант не применён.')
-    change=dict(action='create',html=html,screen_id=source['id'],expected_sha256=source['sha256'])
-    result=variants.run(db,team.root,board,location,change)
+    return target
+
+
+def write_screen(team,db,board,source,html,replace,job=None):
+    import backups
+    may_edit(db,board)
+    location=path_for(board)
+    previous=snapshot(db,team.root,board) if replace else None
+    old=previous['package'] if replace else variants.run(db,team.root,board,location,{'action':'package'})[0]
+    target=checked_source(old,source)
+    sid=source['id']
+    details={}
+    if replace:
+        check_writer(team.store,db,board,sid,job['id'] if job else '')
+        variants.check_inplace(old,target,html)
+        vid=projects.save_version(db,board,'До изменения на месте · '+str(target.get('title') or sid)[:110],
+                                  'inplace',previous,author=job['label'] if job else None)
+        details=dict(placement='inplace',checkpoint=vid,before=remember_version(db,board,previous))
+    if job:backups.before_ai(db,team.root,board)
+    change=dict(action='edit' if replace else 'create',html=html,screen_id=sid,expected_sha256=source['sha256'])
+    result=variants.run(db,team.root,board,location,change,inplace=replace)
     updated=variants.run(db,team.root,board,location,{'action':'package'})[0]
-    after_package(team.store,db,board,old,updated)
-    anchor=action_anchor(db,team.root,board,{'id':result['id'],'ids':[source['id'],result['id']]})
-    team.store.event(db,board,'proposal',text='Новый вариант · '+result['screen']['title'],
+    after_package(team.store,db,board,old,updated,replacement=sid if replace else None,
+                  writer=job['id'] if replace and job else None)
+    anchor=action_anchor(db,team.root,board,{'id':result['id'],'ids':[sid] if replace else [sid,result['id']]})
+    if replace:team_settings.invalidate_votes(db,board,sid)
+    return dict(id=result['id'],sha256=result['sha256'],anchor=anchor,**details)
+
+
+def variant(team,db,board,request,source,html,job):
+    require('<' in html and '>' in html,'Исполнитель не вернул HTML.')
+    replace=inplace(request)
+    source={**source,'version':source.get('version',request['anchor'].get('version'))}
+    data=write_screen(team,db,board,source,html,replace,job)
+    label='Экран изменён · ' if replace else 'Новый вариант · '
+    details={k:data[k] for k in ('placement','checkpoint','before') if k in data}
+    team.store.event(db,board,'proposal',text=label+str(data['anchor']['title']),
                      thread=request['thread'],request=request['id'],job=job['id'],model=job['model'],
-                     label=job['label'],anchor=anchor)
-    return dict(id=result['id'],sha256=result['sha256'],anchor=anchor)
+                     label=job['label'],anchor=data['anchor'],**details)
+    return data
+
+
+def restoration(store,db,board,identifier):
+    may_edit(db,board)
+    event=by_event(db,board,identifier)
+    require(event['kind']=='proposal' and event.get('placement')=='inplace','Неверный запрос.')
+    job=get_job(db,board,event['job'])
+    request=by_event(db,board,job['request'])
+    sid=job['screen']
+    require(job['executor']==event['actor'] and request['id']==event['request'] and inplace(request)
+            and request['anchor']['id']==event['anchor']['id']==sid,'Неверный запрос.')
+    require(not db.execute("""SELECT 1 FROM team_feed WHERE board=? AND kind='decision'
+                 AND json_extract(CAST(body AS TEXT),'$.restored')=?""",(board,identifier)).fetchone(),
+            'Исходная версия уже восстановлена.')
+    check_writer(store,db,board,sid)
+    return event,request
+
+
+def restore_inplace(jobs,board,identifier):
+    with jobs.store.db(False) as db:
+        event,_=restoration(jobs.store,db,board,identifier)
+        sid=event['anchor']['id']
+        info=room(db,board)
+    lease=acquire(jobs,info,'inplace',sid)
+    try:
+        with jobs.store.db() as db:
+            event,request=restoration(jobs.store,db,board,identifier)
+            before=get_version(db,board,event['before'])['package']
+            expected=request['context']['screens'][0]
+            target=checked_source(before,expected)
+            current=action_anchor(db,jobs.team.root,board,{'id':sid})
+            require(current['version']==event['anchor']['version'],'Версия изменилась. Сначала сравните с актуальным вариантом.')
+            html=before['files'][target['file']]
+            after=get_version(db,board,event['anchor']['snapshot'])['package']
+            current_source=projects.screen_index(after)[sid]
+            source=dict(id=sid,version=current['version'],sha256=variants.digest(after['files'][current_source['file']]))
+            result=write_screen(jobs.team,db,board,source,html,True)
+            jobs.store.event(db,board,'decision',decision='record',restored=identifier,
+                             text='Исходная версия восстановлена.',thread=request['thread'],anchor=result['anchor'])
+            jobs.store.notify()
+            return dict(ok=True,**result)
+    finally:
+        release(jobs,lease)
 
 
 def spend(db,board,mid,count):
@@ -224,20 +314,37 @@ def verify_approval(jobs,db,board,job,request):
 
 def reserve(jobs,job):
     board=job['board']
-    if job['task']!='code':return None
+    if job['task'] not in ('code','variant'):return None
     with jobs.store.db(False) as db:
-        info=room(db,board)
-        other=db.execute("""SELECT 1 FROM team_jobs WHERE board=? AND screen=? AND task='code'
-            AND id!=? AND state='running'""",(board,job['screen'],job['id'])).fetchone()
-        require(not other,'На этом экране уже выполняется задание.')
+        info=may_edit(db,board)
+        if job['task']=='variant':
+            request=by_event(db,board,job['request'])
+            if not inplace(request):return None
+            check_writer(jobs.store,db,board,job['screen'],job['id'])
+            pkg=variants.run(db,jobs.team.root,board,path_for(board),{'action':'package'})[0]
+            variants.check_inplace(pkg,checked_source(pkg,request['context']['screens'][0]))
+        else:
+            other=db.execute("""SELECT 1 FROM team_jobs WHERE board=? AND screen=? AND task='code'
+                AND id!=? AND state='running'""",(board,job['screen'],job['id'])).fetchone()
+            require(not other,'На этом экране уже выполняется задание.')
+    return acquire(jobs,info,'code' if job['task']=='code' else 'inplace',job['screen'])
+
+
+def acquire(jobs,info,kind,screen):
     if not info:return None
     client=jobs.team.sync.client(info['server'])
-    lease=dict(project=info['project'],target=digest(['code',job['screen']])[:32],epoch=info['epoch'],lease=uid())
+    lease=dict(project=info['project'],target=digest([kind,screen])[:32],epoch=info['epoch'],lease=uid())
     client.call('lock',**lease)
     return client,lease
 
 
-def ask_with_lease(lock,model,secret,message,stop,step,interval=30):
+def release(jobs,lock):
+    if lock:
+        try:lock[0].call('unlock',**lock[1])
+        except transport.RelayError as err:jobs.team.error('unlock',err)
+
+
+def ask_with_lease(lock,model,secret,message,stop,step,interval=30,**options):
     done=threading.Event()
     lost=threading.Event()
     def renew():
@@ -248,7 +355,7 @@ def ask_with_lease(lock,model,secret,message,stop,step,interval=30):
                 break
     worker=threading.Thread(target=renew,daemon=True,name='atlas-lease')
     worker.start()
-    try:answer=providers.ask(model,secret,message,stop,step)
+    try:answer=providers.ask(model,secret,message,stop,step,**options)
     finally:
         done.set()
         worker.join()
@@ -275,6 +382,9 @@ def execute(jobs,job,stop):
             message=prompt(db,job,q,source)
             spend(db,board,job['model'],len(message))
             secret=jobs.store.vault.open(model['encrypted']) if model.get('encrypted') else ''
+            if job['task']=='variant':
+                job['preview_scope']=live_activity.scope(db,job)
+                job['preview_replace']=inplace(q)
             jobs.status(db,job,'running','Изучает выбранные материалы')
         jobs.store.notify()
         def step(value):
@@ -283,15 +393,25 @@ def execute(jobs,job,stop):
                     check(jobs,db,job,stop)
                     jobs.status(db,job,'running',value)
                 jobs.store.notify()
+        options={}
+        if job['task']=='variant' and model['kind'] in ('openai','anthropic','ollama'):
+            started=False
+            def fragment(html,chars):
+                nonlocal started
+                if not started:
+                    step('Собирает интерфейс')
+                    started=True
+                live_activity.publish(jobs,job,stop,html,chars)
+            options['on_html']=fragment
         if lock:
-            answer,lost=ask_with_lease(lock,model,secret,message,stop,step)
+            answer,lost=ask_with_lease(lock,model,secret,message,stop,step,**options)
             if lost:
                 with jobs.store.db() as db:
                     check(jobs,db,job,stop)
                     jobs.status(db,job,'interrupted','Связь прервана. Ответ сохранён на этом Mac без применения.',
                                 json.dumps(dict(unapplied=answer['text'],usage=answer['usage']),ensure_ascii=False))
                 return
-        else:answer=providers.ask(model,secret,message,stop,step)
+        else:answer=providers.ask(model,secret,message,stop,step,**options)
         with jobs.store.db() as db:finish(jobs,db,job,q,answer,source,stop)
     except (ValueError,TypeError,KeyError,OSError,sqlite3.Error,IndexError) as error:
         with jobs.store.db() as db:
@@ -303,6 +423,6 @@ def execute(jobs,job,stop):
                     db.execute("UPDATE team_jobs SET state='failed',step=? WHERE board=? AND id=?",
                                (reason[:1000],board,job['id']))
     finally:
-        if lock:
-            try:lock[0].call('unlock',**lock[1])
-            except transport.RelayError as err:jobs.team.error('unlock',err)
+        with jobs.lock:
+            jobs.drafts.pop((board,job['id']),None)
+        release(jobs,lock)

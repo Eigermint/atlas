@@ -48,11 +48,26 @@ window.atlasScope=(()=>{
     for(const job of jobs)if(!job.finished)questions.add(JSON.stringify([job.board,job.request]));
     return questions.size;
   }
-  function frameLoading(view,frame){
+  function fitPreview(entries){
+    for(const entry of entries){
+      const frame=entry.target.querySelector('iframe');
+      if(!frame)continue;
+      const {width,height}=entry.contentRect;
+      const k=Math.min(width/Number(frame.width),height/Number(frame.height));
+      const x=(width-frame.width*k)/2,y=(height-frame.height*k)/2;
+      frame.style.transform='translate('+x+'px,'+y+'px) scale('+k+')';
+    }
+  }
+  function frameLoading(view,frame,doc){
     const waiting=el('span','atlas-preview-wait','Загружаем…');
     waiting.setAttribute('aria-hidden','true');
     view.prepend(waiting);view.setAttribute('aria-busy','true');
     frame.onload=()=>{waiting.remove();view.removeAttribute('aria-busy');frame.onload=null;};
+    // An isolated subframe can report a larger layout viewport on a scaled display.
+    const width=Number(frame.width),limit=doc.createElement('style');
+    limit.textContent='@media(min-width:'+(width+1)+'px){html{max-width:'+width+'px}}';
+    doc.head.append(limit);
+    frame.srcdoc='<!doctype html>\n'+doc.documentElement.outerHTML;
   }
   function picker(projects,board,change){
     const input=el('select','scope-picker');
@@ -142,6 +157,6 @@ window.atlasScope=(()=>{
     if(!library&&data)saveView(true);
     return goToScene('/index.html?library#'+hash,Promise.all([saveQueue,writeQueue]));
   }
-  return {icon,sections,kind,label,available,picker,count,frameLoading,section,discuss:board=>section('chat',board),
+  return {icon,sections,kind,label,available,picker,count,frameLoading,fitPreview,section,discuss:board=>section('chat',board),
     bind,depart,push,checkpoint,previous,backLabel,back};
 })();

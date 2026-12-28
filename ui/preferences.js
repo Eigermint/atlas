@@ -18,7 +18,7 @@ window.atlasPreferences = (() => {
   const keywords = {
     profile:'Имя в обсуждениях, курсор',
     appearance:'Тема, язык, движение, подписи кадров, колесо мыши, масштаб',
-    notifications:'Тихие часы, экспорт, история версий',
+    notifications:'Тихие часы, экспорт, история версий, резервные копии, автокопии, восстановление',
     helpers:'Добавить помощника, модель, подключение, ключ API, Codex, Claude, Ollama',
     access:'Права помощника, доступ, ответы, файлы, внешняя модель, варианты, правки',
     limits:'Вложения, экраны, срок ожидания, запуски',
@@ -437,10 +437,92 @@ window.atlasPreferences = (() => {
       row('Колесо мыши',mode,'В режиме сдвига Ctrl + колесо меняет масштаб.'),
       note('Два пальца двигают холст. Щипок меняет масштаб у указателя. Esc возвращает управление из прототипа.'));
   }
+  function backups(){
+    const signal=pageEvents.signal, groupTitle=title('Резервные копии');
+    const enabled=toggle(false), before=toggle(false);
+    const interval=choice({5:'5 минут',15:'15 минут',30:'30 минут',60:'1 час'});
+    const limit=choice({5:'5',10:'10',20:'20'});
+    const details=group('ap-backup-options',
+      row('Интервал',interval),row('Хранить копий',limit,'На каждый личный проект.'),
+      row('Перед изменениями от ИИ',before,'Для личных проектов. При правке на месте исходник всегда остаётся в истории.'));
+    const list=group('ap-backup-list'), latest=node('span'), info=node('small'), error=note('');
+    error.classList.add('ap-error');error.setAttribute('role','alert');
+    latest.setAttribute('role','status');list.id='ap-backup-list';
+    const all=button('',()=>{list.hidden=!list.hidden;all.setAttribute('aria-expanded',String(!list.hidden));},'ap-backup-link');
+    all.setAttribute('aria-controls',list.id);all.setAttribute('aria-expanded','false');
+    details.hidden=list.hidden=true;
+    const manual=button('Создать сейчас',async()=>{
+      show('Создаём копии…');
+      const result=await request({action:'run'});
+      if(!signal.aborted)show(result.error|| (result.created?'Копии созданы':'Нет личных проектов для копирования.'),!!result.error);
+    });
+    const controls=[enabled,interval,limit,before];
+    for(const c of controls){
+      c.disabled=true;c.dataset.instant='';
+      c.onchange=()=>execute(async()=>{
+        const payload={action:'configure',revision:current.revision,enabled:enabled.checked,interval:+interval.value,limit:+limit.value,beforeAI:before.checked};
+        show('Сохраняем…');
+        try {
+          const result=await request(payload);
+          if(!signal.aborted)show(result.error||'Изменения сохранены',!!result.error);
+        } catch(e) {
+          if(!signal.aborted){renderState();await request();}
+          throw e;
+        }
+      });
+    }
+    const meta=group('ap-backup-meta',latest,info);
+    const panel=group('ap-backups',group('ap-list-heading',groupTitle,manual),
+      row('Создавать автоматически',enabled,'При включении — первая копия, затем только при изменениях.'),
+      details,group('ap-backup-summary',meta,all),error,list,
+      note('На этом Mac сохраняются экраны личных проектов, версии, заметки, метки и переписка людей.'),
+      note('Не входят общие проекты, примеры, рабочая папка, ответы ИИ, задания, служебные запросы и права доступа.'),
+      note('До 256 МБ и 200 копий суммарно. Выключение автокопий не удаляет прежние.'));
+    form.append(panel);
+    let current,requestId=0;
+    const time=at=>new Date(at).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'});
+    function restore(copy){
+      const warning=group('ap-confirm-grant',literal(node('strong','',copy.title)),
+        note('Открыть копию как отдельный личный проект? Исходный проект останется без изменений.'));
+      if(dirty)warning.append(note('Несохранённые настройки уведомлений будут отменены.'));
+      question(warning,'Восстановить копию',async()=>{
+        const result=await window.atlasHost.api('backups',{action:'restore',id:copy.id});
+        if(signal.aborted)return;
+        dirty=false;dialog.close();refresh();
+        await goToScene(result.path,Promise.all([saveQueue,writeQueue]));
+      },'ap-primary');
+    }
+    function renderState(){
+      if(!current)return;
+      const s=current;
+      for(const c of controls)c.disabled=false;
+      enabled.checked=s.enabled;interval.value=s.interval;limit.value=s.limit;before.checked=s.beforeAI;
+      details.hidden=!s.enabled;
+      all.textContent=t('Все копии')+' ('+s.count+')';all.disabled=!s.count;
+      if(!s.count){list.hidden=true;all.setAttribute('aria-expanded','false');}
+      const empty=s.enabled&&s.checked&&!s.error?'Пока нет сохранённых личных проектов для копирования.':'Пока нет копий';
+      latest.textContent=s.latest?t('Последняя копия')+' · '+time(s.latest):t(empty);
+      const [unit,divisor]=s.bytes<1024?['byte',1]:s.bytes<1048576?['kilobyte',1024]:['megabyte',1048576];
+      info.textContent=s.bytes?new Intl.NumberFormat(document.documentElement.lang,{style:'unit',unit,maximumFractionDigits:1}).format(s.bytes/divisor):'';
+      error.textContent=s.error||'';
+      const kinds={auto:'Автоматически',manual:'Вручную',before:'Перед изменениями от ИИ'};
+      list.replaceChildren(...s.copies.map(copy=>row(copy.title,button('Восстановить',()=>restore(copy)),
+        node('small','',time(copy.at)+' · '+t(kinds[copy.kind])),true)));
+    }
+    async function request(payload){
+      const ticket=++requestId;
+      const result=await window.atlasHost.api('backups',payload,signal);
+      if(!signal.aborted&&ticket===requestId){current=result;renderState();}
+      return result;
+    }
+    request().catch(e=>{if(!signal.aborted)error.textContent=e.message;});
+    window.addEventListener('atlas-language',renderState,{signal});
+  }
   function notifications(){
+    backups();
     const p=data.profile,hide=toggle(p.hide_notifications);
     const start=input(p.quiet_start||'','time'),end=input(p.quiet_end||'','time');
-    form.append(note('Настройки действуют на этом Mac.'),
+    form.append(title('Уведомления'),note('Настройки действуют на этом Mac.'),
       row('Скрывать текст уведомлений',hide,'Оставлять сообщение о событии без содержимого обсуждения.'),
       title('Тихие часы'),group('ap-grid',field('Начало',start),field('Окончание',end)),
       note('Оставьте оба поля пустыми, чтобы отключить тихие часы.'));

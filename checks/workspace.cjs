@@ -176,7 +176,7 @@ const camera=p=>p.evaluate(()=>[getComputedStyle(document.getElementById('world'
     await page.locator('#discussionPin').click();
     const frame=await card.locator('.live-frame').boundingBox();
     await page.mouse.click(frame.x+frame.width*.55,frame.y+frame.height*.54);
-    const note=page.locator('.review-dialog[open]');
+    const note=page.locator('.live-thread');
     await note.locator('textarea').fill('Keep the gap. It makes the missing data visible.');
     await note.locator('button[type=submit]').click();
     await peer.locator('.at-message').filter({hasText:'Keep the gap.'}).waitFor();
@@ -186,7 +186,8 @@ const camera=p=>p.evaluate(()=>[getComputedStyle(document.getElementById('world'
     await shot(peer,'discussion');
     await change(peer,'canvas');
     await peer.locator('.ws-point').click();
-    await peer.locator('#teamPanel .at-message.at-found').waitFor();
+    await peer.locator('.live-thread').getByText(/Keep the gap/).waitFor();
+    assert.equal(await peer.locator('#teamPanel').isVisible(),false);
     await change(peer,'chat');await change(page,'chat');
     await peer.bringToFront();
     const pinned=peer.locator('.at-message').filter({hasText:'Keep the gap.'});
@@ -210,6 +211,9 @@ const camera=p=>p.evaluate(()=>[getComputedStyle(document.getElementById('world'
     assert.deepEqual(JSON.parse(await context.textContent()).screens.map(s=>s.id).sort(),['gap','line']);
     assert.equal(calls.length,0);
     await modal.getByRole('button',{name:'Send request'}).click();
+    const request=peer.locator('.at-message[data-kind=ask] .at-link');
+    await peer.locator('.at-message[data-kind=answer]').first().waitFor();
+    await request.first().click();
     await peer.locator('body[data-mode=jobs]').waitFor();
     await peer.locator('#atlasTasks').getByText(/Connecting the endpoints/).waitFor();
     await shot(peer,'two-opinions');
@@ -225,6 +229,8 @@ const camera=p=>p.evaluate(()=>[getComputedStyle(document.getElementById('world'
     await modal.getByRole('button',{name:'Send request'}).click();
     await page.locator('.at-message[data-kind=consensus]').waitFor();
     assert.equal(calls.length,7);
+    await peer.locator('.at-message[data-kind=consensus]').waitFor();
+    await request.last().click();
     await peer.locator('#atlasTasks').getByText(/Mark the six-minute gap/).waitFor();
     await shot(peer,'joint');
     await change(peer,'chat');await shot(peer,'joint-chat');
@@ -238,6 +244,7 @@ const camera=p=>p.evaluate(()=>[getComputedStyle(document.getElementById('world'
     await choice(peer,'gap').getByText(/withdraw/i).waitFor();
     await peer.waitForFunction(()=>!document.querySelector('.ws-vote .ws-approved'));
     await choice(page,'gap').click();await peer.locator('.ws-vote .ws-approved').waitFor();
+    await peer.getByRole('button',{name:'Back to main chat'}).click();
     await peer.locator('.at-message').filter({hasText:'Keep the gap.'}).getByRole('button',{name:'Discuss',exact:true}).click();
     await composer(peer).fill('Can we also show the duration?');
     await composer(peer).press('Enter');

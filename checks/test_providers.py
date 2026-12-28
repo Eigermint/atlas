@@ -1,4 +1,5 @@
 """Только локальные HTTP-ответы, одноразовые программы и синтетические исходники."""
+import io
 import json
 import os
 from pathlib import Path
@@ -62,6 +63,68 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(body).encode())
         except OSError:
             pass
+
+
+class StreamTests(unittest.TestCase):
+    def stream(self, kind, events, secret="", cancel=None):
+        def wire(record):
+            item = record if isinstance(record, str) else json.dumps(record, ensure_ascii=False)
+            return (item + "\n") if kind == "ollama" else ("data: " + item + "\r\n\r\n")
+        data = "".join(map(wire, events)).encode()
+        self.seen = []
+        return providers._streamed(kind, io.BytesIO(data), secret, time.monotonic() + 2,
+                                   cancel or threading.Event(), lambda value, n: self.seen.append(value))
+
+    def test_only_visible_text_reaches_preview_and_final(self):
+        full = "<main>Привет</main>"
+        for kind, stream in [
+            ("openai", [
+                {"choices":[{"index":0,"delta":{"reasoning_content":"private"}}]},
+                {"choices":[{"delta":{"content":full}}]},
+                {"choices":[{"delta":{},"finish_reason":"stop"}]},
+                {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":4}},
+                "[DONE]"]),
+            ("anthropic", [
+                {"type":"message_start","message":{"usage":{"input_tokens":2}}},
+                {"type":"content_block_start","index":0,"content_block":{"type":"thinking"}},
+                {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"private"}},
+                {"type":"content_block_stop","index":0},
+                {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}},
+                {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":full}},
+                {"type":"content_block_stop","index":1},
+                {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}},
+                {"type":"message_stop"}]),
+            ("ollama", [
+                {"message":{"thinking":"private","content":""},"done":False},
+                {"message":{"content":full},"done":False},
+                {"message":{"content":""},"done":True,"prompt_eval_count":2,"eval_count":4}]),
+        ]:
+            with self.subTest(kind=kind):
+                result = self.stream(kind, stream)
+                self.assertEqual(self.seen, [full])
+                self.assertEqual(result, {"text":full,"usage":{"input_tokens":2,"output_tokens":4}})
+
+    def test_incomplete_stream_tool_calls_hidden_content_and_secret(self):
+        def delta(**fields):
+            return {"choices":[{"delta":fields}]}
+        for stream in [[delta(content="<p>partial")], [delta(content="<p>partial"), "[DONE]"],
+                       [delta(content="<think>private</think>"), "[DONE]"],
+                       [delta(tool_calls=[{}]), "[DONE]"], [delta(content="<p>abc"), delta(content="def"), "[DONE]"],
+                       [{"choices":[{"delta":{"content":"<p>cut"},"finish_reason":"length"}]}, "[DONE]"]]:
+            with self.subTest(stream=stream):
+                with self.assertRaises(ValueError):
+                    self.stream("openai", stream, "abcdef")
+                self.assertFalse(any("private" in value or "abc" in value for value in self.seen))
+
+    def test_stream_cancel_and_byte_budget(self):
+        stopped = threading.Event()
+        stopped.set()
+        with self.assertRaisesRegex(ValueError, "отменён"):
+            self.stream("ollama", [], cancel=stopped)
+        with patch.object(providers, "_LIMIT", 40), self.assertRaisesRegex(ValueError, "слишком большой"):
+            self.stream("ollama", [{"message":{"content":"x" * 100},"done":True}])
+        sample = "<article>" + "x" * providers._DRAFT_LIMIT
+        self.assertEqual(len(providers._visible_fragment(sample, "")), providers._DRAFT_LIMIT)
 
 
 class HTTPTests(unittest.TestCase):

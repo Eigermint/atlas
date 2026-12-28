@@ -567,6 +567,28 @@ class Exchange(unittest.TestCase):
         self.wait(self.b,lambda s:sum(e.get('decision')=='develop' for e in s['feed'])==3)
         self.assertTrue(self.vote_on(self.b,'two','develop')['approved'])
 
+    def test_comments_without_private_history_restore_on_both_macs(self):
+        import hashlib
+        target='/index.html?item='+self.left
+        source=self.a.api('items?id='+self.left)['value']['package']['files']['one.html']
+        comment=dict(action='comment',id=self.left,path=target,title='Мастер',screen_id='one',screen_title='Карточка',
+                     file='one.html',selector='p',label='Абзац',sha256=hashlib.sha256(source.encode()).hexdigest(),
+                     x=.2,y=.3,text='Проверить цену')
+        self.a.api('review',comment)
+        personal=dict(board_id=self.left,path=target)
+        self.assertIn('anchor_version',self.a.api('project',dict(action='current',**personal))['comments'][0])
+        self.share(include_comments=True,include_history=False)
+        project=dict(board_id=self.board,path='/index.html?item='+self.board)
+        for who in (self.a,self.b):
+            current=who.api('project',dict(project,action='current'))
+            self.assertNotIn('anchor_version',current['comments'][0])
+            self.assertEqual(who.api('project',dict(project,action='list')),[])
+            vid=who.api('project',dict(project,action='save',title='Общая версия'))['id']
+            result=who.api('project',dict(project,action='restore',version_id=vid))
+            restored=who.api('project',dict(board_id=result['id'],path=result['path'],action='current'))
+            self.assertEqual(restored['comments'][0]['text'],'Проверить цену')
+        self.assertIn('anchor_version',self.a.api('project',dict(action='current',**personal))['comments'][0])
+
     def test_pins_and_version_votes(self):
         self.share()
         a=self.a.call('anchor',board=self.board,anchor={'id':'one'})

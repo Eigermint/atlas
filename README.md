@@ -31,7 +31,7 @@
 
 **Try it in a browser.** [Download the source](https://github.com/washka20/atlas/archive/refs/heads/main.zip), unzip it and open [examples/live.html](examples/live.html) in a browser. Run the stopwatch, change the quantity in the estimate, then return to the stopwatch. Both screens keep their state. The offline viewer needs no account, server or build step.
 
-**Work on a Mac.** Download [Apple silicon](https://github.com/washka20/atlas/releases/download/v0.3.0/Atlas-0.3.0-macOS-arm64.dmg) or [Intel](https://github.com/washka20/atlas/releases/download/v0.3.0/Atlas-0.3.0-macOS-x86_64.dmg) for macOS 14 and later. Drag Atlas to Applications, eject the disk image and open the installed copy. These builds are ad hoc signed and have no Apple notarization. See [installation and source builds](docs/macos.md).
+**Work on a Mac.** Download [Apple silicon](https://github.com/washka20/atlas/releases/download/v0.4.0/Atlas-0.4.0-macOS-arm64.dmg) or [Intel](https://github.com/washka20/atlas/releases/download/v0.4.0/Atlas-0.4.0-macOS-x86_64.dmg) for macOS 14 and later. Drag Atlas to Applications, eject the disk image and open the installed copy. These builds are ad hoc signed and have no Apple notarization. See [installation and source builds](docs/macos.md).
 
 **Stay up to date.** Starting with 0.2.0, Atlas checks the [latest stable release](https://github.com/washka20/atlas/releases/latest). Preview the changes, save your work and choose when to restart. The update button stays visible until you install the release. [How updates work](docs/updates.md)
 
@@ -54,18 +54,30 @@
 
 Imagine an address form that suggests a correction. One reviewer wants to keep the value the customer typed. The other wants to show both options.
 
-From the sidebar, **Discussions** and **Tasks** show the whole library. Pick a question to open its conversation or follow **Open on canvas** to the referenced screen. The back button names your previous destination. The project label tells you whether a reply stays on this Mac or appears in the shared copy.
+From the sidebar, **Discussions** and **Tasks** show the whole library. Pick a question to open its conversation or follow **Open on canvas** to the referenced screen. **Back to projects** always opens the project list. Use the workspace menu to return to the last view. The project label tells you whether a reply stays on this Mac or appears in the shared copy.
 
 Within a project, switch between **Discussions** (`1`), **Canvas** (`2`) and **Tasks** (`3`) without reloading the prototype. Your draft, camera and the text entered in a live frame stay in place.
 
 1. **Run both versions.** Create a variant, Shift-select the two frames and compare them live. Each side keeps its own inputs and navigation.
-2. **Ask about one element.** Use the pin tool on the submit button. Your teammate can click the pin to read the discussion or follow the message back to that screen.
+2. **Ask about one element.** Press `C`, click the submit button and write your comment. Mention one or two assistants with `@` or choose **Ask assistant**. Read their replies at the pin.
 3. **Choose the review format.** Ask one assistant, collect two independent opinions, or request a joint answer. Both models must approve the same draft for Atlas to mark it as agreed. You can reopen their original answers.
 4. **Decide what ships.** Choose the primary variant. A separate approval controls source changes. The model prepares a local comparison and a patch for review. Your working tree stays untouched.
 
 ![Two assistants agree on how to show missing data while the reviewers compare two versions of the chart](docs/images/review.png)
 
 *The interface above is running against two isolated profiles and local test models. Responses are fixtures.*
+
+## Watch a variant take shape
+
+A pin keeps the discussion, the requested change and the vote together. Choose **Side-by-side variant** to keep the original and create a second screen. **Edit and feedback** sends the same starting point to two assistants. One edits a screen and the other reviews the original. Use **Swap roles** before approving the request to change who writes.
+
+![Two test assistants working on the same pinned discussion, with a script-free preview beside the original](docs/images/live-canvas.png)
+
+The helper markers show the actual target and stage of work. For a streaming HTTP connection, a script-free draft appears on the Mac running the writer. Both people see progress and can test the finished screen. For an answer without changes, pick **Reply only**.
+
+Choose **Edit in place** to replace one screen. Review the request first. Atlas keeps a checkpoint and offers **Before and after** and **Restore original**. Update both Macs for in-place editing in a shared project. [See the complete workflow](docs/collaboration.md#discuss-a-screen).
+
+For personal projects, [automatic backups](docs/macos.md#personal-project-backups) are opt-in. You can also save a copy manually and restore it as a new project.
 
 ## Share only the project you choose
 

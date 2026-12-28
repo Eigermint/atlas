@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Loopback transport for the Atlas desktop window and local browsers."""
-import reviews, projects
+import backups, reviews, projects
 import argparse
 import hashlib
 import json
@@ -141,10 +141,13 @@ class Handler(BaseHTTPRequestHandler):
             if language in ('system','ru','en'):
                 extra.append(f'<script data-atlas-desktop>window.atlasLanguage.set("{language}")</script>')
             styles=('team.css','preferences.css','connect.css','workspace.css','tasks.css')
-            scripts=('navigation.js','model-picker.js','preferences.js','connect.js','team.js','tasks.js','workspace.js','chat.js')
+            scripts=('navigation.js','model-picker.js','preferences.js','connect.js','team.js','tasks.js')
             if 'library' in parse_qs(urlsplit(self.path).query,keep_blank_values=True):
                 styles+=('setup.css',)
-                scripts=('setup-art.js','setup-lesson.js','setup.js',*scripts[:-2],'library-feed.js')
+                scripts=('setup-art.js','setup-lesson.js','setup.js',*scripts,'library-feed.js')
+            else:
+                styles+=('live.css',)
+                scripts+=('workspace.js','activity.js','live.js','mentions.js','chat.js')
             for name in styles+('updates.css',)+scripts+('updates.js',):
                 if not (self.server.assets/'ui'/name).is_file():continue
                 if name.endswith('.css'):
@@ -156,6 +159,10 @@ class Handler(BaseHTTPRequestHandler):
     def api(self,path,q,obj):
         method=self.command;workspace=self.server.root/'workspace'
         team=self.server.team
+        if path=='/api/backups':
+            if method not in ('GET','POST'):raise Problem(405,'Используйте POST.')
+            try:return self.server.backups.command(obj)
+            except ValueError as exc:raise Problem(400,str(exc)) from exc
         if path=='/api/intro':
             if method not in ('GET','POST'):raise Problem(405,'Используйте POST.')
             from onboarding import progress
@@ -496,6 +503,7 @@ def main():
     db.close()
     import collaboration
     server.team=collaboration.Team(server)
+    server.backups=backups.Backups(server.team.store,root)
     origin=f'http://127.0.0.1:{server.server_port}'
     bridge.dump(state/'address.json',{'origin':origin,'library':origin+'/library.html'})
     print(origin,flush=True)
@@ -510,6 +518,7 @@ def main():
     threading.Thread(target=supervise,daemon=True).start()
     try:server.serve_forever(poll_interval=.15)
     finally:
+        server.backups.close()
         server.team.close()
         server.server_close()
 if __name__=='__main__':

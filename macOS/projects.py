@@ -16,6 +16,10 @@ else:
 FORMAT='atlas-project'
 def initialize(db):
     db.execute('CREATE TABLE IF NOT EXISTS project_versions(board TEXT,id TEXT,title TEXT,kind TEXT,created TEXT,payload BLOB,PRIMARY KEY(board,id))')
+    # The 0.3 host and its MCP bridge still write six-column version records.
+    db.execute('CREATE TABLE IF NOT EXISTS project_authors(board TEXT,id TEXT,author TEXT NOT NULL,PRIMARY KEY(board,id))')
+    db.execute("""CREATE TRIGGER IF NOT EXISTS clear_version_author AFTER DELETE ON project_versions
+                  BEGIN DELETE FROM project_authors WHERE board=OLD.board AND id=OLD.id; END""")
 def stamp():
     return datetime.now(timezone.utc).isoformat()
 def packed(value):
@@ -58,13 +62,29 @@ def current(db,root,board,path):
     notes={json.loads(k)[1]:json.loads(v)['text'] for k,v in db.execute("SELECT k,body FROM records WHERE space='notes' AND substr(k,1,length(?))=?",(prefix,prefix))}
     return {'title':title,'package':pkg,'layout':layout,'notes':notes,'comments':reviews.context(db,board)['comments']}
 def versions(db,board):
-    return [dict(zip(('id','title','kind','created'),r)) for r in db.execute('SELECT id,title,kind,created FROM project_versions WHERE board=? ORDER BY created DESC,id',(board,))]
+    return [dict(zip(('id','title','kind','created','author'),r)) for r in db.execute(
+        """SELECT id,title,kind,created,coalesce(author,'') FROM project_versions
+           LEFT JOIN project_authors USING(board,id) WHERE board=? ORDER BY created DESC,id""",(board,))]
 def version(db,board,vid):
     row=db.execute('SELECT payload FROM project_versions WHERE board=? AND id=?',(board,vid)).fetchone()
     if row is None:raise ValueError('Версия не найдена.')
     return json.loads(row[0])
-def save_version(db,board,name,kind,snap):
-    vid=str(uuid4());db.execute('INSERT INTO project_versions VALUES(?,?,?,?,?,?)',(board,vid,name,kind,stamp(),packed(snap)));return vid
+def insert_version(db,board,vid,name,kind,created,snap,author=''):
+    if not isinstance(author,str) or len(author)>160:raise ValueError('Некорректный автор версии.')
+    db.execute('INSERT INTO project_versions VALUES(?,?,?,?,?,?)',(board,vid,name,kind,created,packed(snap)))
+    if author:
+        db.execute('INSERT INTO project_authors VALUES(?,?,?)',(board,vid,author))
+    return vid
+def save_version(db,board,name,kind,snap,author=None):
+    if author is None:
+        row=None
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='team_local'").fetchone():
+            row=db.execute("SELECT body FROM team_local WHERE k='profile'").fetchone()
+        author=json.loads(row[0]).get('name') if row else None
+        author=author or 'Этот Mac'
+    # A CLI may open a library before the desktop app has run its additive migration.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='project_authors'").fetchone():initialize(db)
+    return insert_version(db,board,str(uuid4()),name,kind,stamp(),snap,author)
 def get_comment(db,board,nid):
     for rid,raw in db.execute('SELECT id,body FROM review_comments WHERE board=?',(board,)):
         n=json.loads(raw)
@@ -177,15 +197,55 @@ def checked_snapshot(snap):
         if not all(type(n.get(k)) in (float,int) and 0<=n[k]<=1 for k in ('x','y')) or type(n.get('revision',0))!=int:raise ValueError('Некорректная метка.')
         ids.add(n['id'])
 
+def backup_threads(db,board):
+    """Only human conversation is part of a private backup. Never copy jobs or their input."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='team_feed'").fetchone():return []
+    items=[]
+    for raw, in db.execute("SELECT body FROM team_feed WHERE board=? AND kind='message' ORDER BY seq",(board,)):
+        event=json.loads(raw)
+        item={key:event[key] for key in ('id','name','at','text','thread','note','resolution') if key in event}
+        a=event.get('anchor') or {}
+        item['anchor']={key:a[key] for key in ('id','ids','label','title','selector','version','point') if key in a}
+        items.append(item)
+    return items
+
+def restore_threads(db,board,items):
+    """Restore plain messages in a fresh local project, without queueing or invoking assistants."""
+    if not items:return
+    from collaboration import validate_anchor
+    from team_store import check_event,local,require,store_event,text
+    require(isinstance(items,list),'Неверное обсуждение.')
+    actor=local(db,'local-id')
+    roots=set()
+    for item in items:
+        require(isinstance(item,dict) and set(item)<={'id','name','at','text','thread','note','resolution','anchor'},
+                'Неверное обсуждение.')
+        event=dict(item,kind='message',actor=actor)
+        check_event(event)
+        text(event['text'],16000)
+        validate_anchor(event['anchor'])
+        thread=text(event.get('thread',''),64,True)
+        require(not thread or thread in roots,'Неверное обсуждение.')
+        if 'resolution' in event:
+            require(thread and event['resolution'] in ('open','closed'),'Неизвестный статус обсуждения.')
+        if 'note' in event:text(event['note'],64)
+        if not thread:roots.add(event['id'])
+        store_event(db,board,event)
+
 def compact(archive):
     # Revisions usually share fonts, images, styles and unchanged HTML.
     blobs={}
-    for snap in [archive['project']]+[h['snapshot'] for h in archive['versions']]:
+    def intern(snap):
         pkg=snap['package'];refs={}
         for path,body in pkg['files'].items():
             digest=variants.digest(body);blobs[digest]=body;refs[path]=digest
         pkg['files']=refs
-    archive.update(schema=2,blobs=blobs)
+    intern(archive['project'])
+    history=[]
+    for entry in archive['versions']:
+        intern(entry['snapshot'])
+        history.append(entry)
+    archive.update(schema=2,blobs=blobs,versions=history)
     return archive
 
 def unpack(archive):
@@ -200,7 +260,12 @@ def unpack(archive):
             snap['package']['files']={path:blobs[key] for path,key in refs.items()}
     return archive
 
-def restore(db,root,snap,history,title):
+def without_history(note):
+    current={k:v for k,v in note.items() if k not in ('anchor_version','decisions','proposal','reason')}
+    if current.get('status')=='review':current['status']='open'
+    return current
+
+def restore(db,root,snap,history,title,*,shared=False):
     checked_snapshot(snap)
     if not isinstance(history,list):raise ValueError('Некорректная история.')
     ids=set()
@@ -214,7 +279,11 @@ def restore(db,root,snap,history,title):
                 if proposal:
                     if not isinstance(proposal,dict):raise ValueError('Некорректное решение.')
                     refs.append(proposal.get('version_id'))
-            if any(ref and ref not in ids for ref in refs):raise ValueError('В архиве отсутствует версия, на которую ссылается замечание.')
+            if any(ref and ref not in ids for ref in refs):
+                if not shared:raise ValueError('В архиве отсутствует версия, на которую ссылается замечание.')
+                # Older rooms could contain comments with links to the owner's unshared history.
+                sanitized=without_history(n)
+                n.clear();n.update(sanitized)
     existing=set()
     for key,body in db.execute("SELECT k,body FROM records WHERE space='items'"):
         mark=variants.record(db,'library-meta',key) or {}
@@ -235,7 +304,7 @@ def restore(db,root,snap,history,title):
     for sid,text in snap['notes'].items():
         variants.write(db,'notes',packed([bid,sid]).decode(),{'writer':'import','seq':1,'text':text})
     for v in history:
-        db.execute('INSERT INTO project_versions VALUES(?,?,?,?,?,?)',(bid,v['id'],v['title'],v['kind'],v['created'],packed(v['snapshot'])))
+        insert_version(db,bid,v['id'],v['title'],v['kind'],v['created'],v['snapshot'],v.get('author',''))
     return {'id':bid,'title':title,'path':'/index.html?item='+bid}
 def command(db,root,obj):
     action=obj.get('action')
@@ -254,6 +323,6 @@ def command(db,root,obj):
         v=next((v for v in history if v['id']==obj.get('version_id')),None)
         if not v:raise ValueError('Версия не найдена.')
         past=version(db,board,v['id']);history=[h for h in history if h['created']<=v['created']]
-        return restore(db,root,past,[{**h,'snapshot':version(db,board,h['id'])} for h in history],past['title']+' · '+v['title'])
-    if action=='export':return compact({'format':FORMAT,'schema':1,'project':snap,'versions':[{**v,'snapshot':version(db,board,v['id'])} for v in history]})
+        return restore(db,root,past,[{**h,'snapshot':version(db,board,h['id'])} for h in history],past['title']+' · '+v['title'],shared=board.startswith('shared-'))
+    if action=='export':return compact({'format':FORMAT,'project':snap,'versions':({**v,'snapshot':version(db,board,v['id'])} for v in history)})
     raise ValueError('Неизвестная команда проекта.')

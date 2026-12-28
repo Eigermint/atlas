@@ -76,10 +76,12 @@ window.atlasCollab=(()=>{
     side.append(el('h3','','История версий'));
     const versions=history.filter(v=>v.kind!=='anchor');
     for(const item of versions.slice(0,8)){
-      const make=['review','accepted','backup','conflict'].includes(item.kind)?el:rawNode;
+      const make=['review','accepted','backup','conflict','inplace'].includes(item.kind)?el:rawNode;
       const a=make('a','at-open-screen',item.title);
       a.href=path+'#history='+encodeURIComponent(item.id);
-      a.append(window.atlasLanguage.date(item.created,'time'));side.append(a);
+      a.append(window.atlasLanguage.date(item.created,'time'));
+      if(item.author)a.append(['Этот Mac','Коллега'].includes(item.author)?el('small','',item.author):raw(item.author,'small'));
+      side.append(a);
     }
     if(!versions.length)side.append(el('p','at-hint','Здесь появятся сохранённые версии.'));
     body.append(stack,side);modal.append(body);modal.showModal();
@@ -236,11 +238,12 @@ window.atlasCollab=(()=>{
     peer.style.transform='translate('+value.x+'px,'+value.y+'px) scale('+(1/camera.k)+')';
     clearTimeout(positionTimer);positionTimer=setTimeout(()=>{peer.hidden=true;},10000);
   }
+  let boardRead=0;
   async function updateBoard() {
     if(!panel||!current())return;
-    const board=current();
+    const board=current(),read=++boardRead;
     const result=await call('state',{board});
-    if(current()!==board)return;
+    if(current()!==board||read!==boardRead)return;
     roomState=result;
     const info=result.room;
     const count=window.atlasScope.count(result.jobs);
@@ -256,6 +259,7 @@ window.atlasCollab=(()=>{
       label.classList.toggle('at-alert',!!info.error||!!info.queued);
       updatePeer(info);
       if(!document.hidden){await host.syncBoard(true);await host.sharedChoices();}
+      if(current()!==board||read!==boardRead)return;
       const viewer=info.role==='viewer'||info.state==='revoked';
       document.body.classList.toggle('team-readonly',viewer);
       if(viewer)setText(label,info.state==='revoked'?'Доступ отозван':'Только просмотр');
@@ -335,7 +339,8 @@ window.atlasCollab=(()=>{
       row.querySelector('button').focus({preventScroll:true});
     }).catch(report);
     stage.addEventListener('pointermove',e=>{
-      if(!roomState?.profile.show_cursor||roomState?.room?.state!=='active'||performance.now()-lastMouse<100)return;
+      if(!roomState?.profile.show_cursor||roomState?.room?.state!=='active'||performance.now()-lastMouse<100||
+        e.target.closest('.live-layer,.controls,.selection-tools'))return;
       lastMouse=performance.now();
       const bounds=stage.getBoundingClientRect();
       call('presence',{board:current(),point:{x:(e.clientX-bounds.left-camera.x)/camera.k,
@@ -431,9 +436,46 @@ window.atlasCollab=(()=>{
     await updateBoard();
     return chat.locate(id);
   }
-  const controls={call,open,preferences,current,button,dialog,raw,selectTab,copy,updateBoard,dashboard,navigate,openRequest,
+  function inplaceActions(proposal,modal){
+    const board=current(),a=proposal.anchor,bar=el('div','at-actions live-undo');
+    const before=proposal.before,after=a?.snapshot;
+    if(!before||!after){
+      bar.append(el('small','at-hint','Эта редакция недоступна на данном Mac.'));
+      return bar;
+    }
+    const compare=button('До и после',async()=>{
+      const [old,next]=await Promise.all([before,after].map(version=>call('previous',{board,version})));
+      if(board!==current()||!bar.isConnected)return;
+      modal?.close();
+      const t=window.atlasLanguage.t;
+      const previous=t('До')+' · '+t('Исходный');
+      const updated=t('После')+' · '+(proposal.label||t('Изменить на месте'));
+      openCompare({pkg:old.package,notes:old.notes,id:a.id,caption:previous,locked:true},
+        {pkg:next.package,notes:next.notes,id:a.id,caption:updated,locked:true},
+        {label:workspace.mode()==='chat'?'К диалогу':workspace.mode()==='jobs'?'К задаче':'На холст'});
+    },'at-link live-action');
+    compare.prepend(window.atlasScope.icon('git-compare-arrows'));bar.append(compare);
+    if(roomState?.room?.role==='viewer'||!window.atlasScope.available(roomState?.room||roomState))return bar;
+    const restore=button('Вернуть исходный',async()=>{
+      const confirm=dialog('Вернуть исходный экран?'),error=el('small','at-problem');
+      confirm.append(raw(a.title||a.id,'strong'),el('p','','Вернётся только этот экран. Текущая версия останется в истории.'));
+      const proceed=button('Вернуть исходный',async()=>{
+        try{
+          await call('restore_inplace',{board,id:proposal.id});
+          confirm.close();modal?.close();restore.disabled=true;
+          await host.syncBoard(true);await updateBoard();
+          tell('Исходный экран восстановлен.');
+        }catch(e){error.textContent=e.message;proceed.disabled=true;}
+      },'at-primary');
+      confirm.append(error,proceed);confirm.showModal();
+    },'at-link live-action');
+    restore.classList.add('live-restore');
+    restore.disabled=roomState.feed.some(e=>e.restored===proposal.id);
+    bar.append(restore);return bar;
+  }
+  const controls={call,open,preferences,current,button,dialog,raw,selectTab,copy,updateBoard,dashboard,navigate,openRequest,inplaceActions,
     focusRequest:id=>workspace.focusRequest(id),pair:id=>workspace?.pair(id),icon:name=>workspace.icon(name),mode:key=>workspace?.mode(key),ask:event=>chat.ask(event),job:id=>chat.job(id),decision:a=>chat.decision(a),
-    thread:(id,focus)=>chat.thread(id,focus),showEvent:reveal,locate:id=>chat.locate(id),
+    thread:(id,focus)=>chat.thread(id,focus),bindMentions:input=>chat.bindMentions(input),locate:id=>chat.locate(id),
     askSelection:()=>chat.askSelection(),attachScreen:id=>chat.attachScreen(id),
     chatPosition:()=>chat.position(),restoreChat:(id,saved)=>chat.restore(id,saved),
     beforeThread:id=>workspace?.changeThread(id),
@@ -473,5 +515,5 @@ window.atlasCollab=(()=>{
     return true;
   }
   const createQueue=(container,create)=>window.createAtlasTasks(container,{...controls,icon:window.atlasScope.icon,create});
-  return {open,dashboard,frameLink,mount,chooseVariant,reveal,createQueue,overview:()=>overview};
+  return {open,dashboard,frameLink,mount,chooseVariant,reveal,openPin:args=>workspace?.openPin(args),canvasWidth:()=>workspace?.canvasWidth(),createQueue,overview:()=>overview};
 })();

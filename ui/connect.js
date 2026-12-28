@@ -374,15 +374,20 @@ window.atlasConnect = (() => {
     }
     const connected=room.connection==='online';
     const state={online:'Служба на связи',offline:'Нет связи со службой',waiting:'Подключение…',error:'Ошибка обмена'};
-    screen('Обмен данными',el('h3','',state[room.connection]||'Проверяем соединение'),
+    const rows=[el('h3','',state[room.connection]||'Проверяем соединение'),
       item('Общая копия',literal(name||'—')),connectionMap(ctx,room),
-      item('Изменений в очереди',room.queued));
+      item('Изменений в очереди',room.queued)];
+    // A live status refresh can arrive between pointerdown and click on the footer.
+    const reuse=ctx.activeFooter?.parentNode===footer;
+    if(reuse)content.replaceChildren(...rows);
+    else screen('Обмен данными',...rows);
     const trial=internet.isInternet(room.server);
     if(!connected){
       if(room.error)content.append(hint(room.error));
       content.append(note(trial?'Для обмена откройте Атлас на обоих Mac и разрешите пробную связь.':'Изменения хранятся на этом Mac. После восстановления связи обмен продолжится автоматически.'));
     }
     else content.append(notice(room.queued?'Передаём сохранённые изменения.':'Очередь пуста. Получение данных службой не подтверждает, что коллега их уже просмотрел.'));
+    if(reuse)return;
     if(owner)footer.append(button('Участники и доступ',()=>settings('devices')));
     if(trial)footer.append(button('Через интернет',()=>settings('internet')));
     else footer.append(button('Проверить связь',async()=>{
@@ -393,6 +398,7 @@ window.atlasConnect = (() => {
     }));
     if(ctx.afterSetup)footer.append(primary('Продолжить',()=>dialog.close()));
     else if(window.currentCatalogKey?.()!==ctx.board)footer.append(projectLink(ctx));
+    ctx.activeFooter=footer.firstElementChild;
   }
   async function track(ctx){
     clearTimeout(pollTimer);

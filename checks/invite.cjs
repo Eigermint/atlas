@@ -135,17 +135,31 @@ async function shot(page,label){
     assert.equal((await b.api('items'))[0].id,board);
     assert.equal((await a.api('items?id='+id)).value.id,id);
     await shot(guest,'online');
+    await button(left,'Участники и доступ').evaluate(b=>b.dataset.stable='true');
     await relay.stop();
     await b.team('message',{board,text:'Проверка очереди'});
     await right.getByText('Нет связи со службой').waitFor();
     await right.locator('.ac-row').filter({hasText:'Изменений в очереди'}).getByText('1',{exact:true}).waitFor();
     await shot(guest,'offline');
+    await owner.bringToFront();
+    await left.getByText('Нет связи со службой').waitFor();
+    assert.equal(await button(left,'Участники и доступ').getAttribute('data-stable'),'true');
+    await guest.bringToFront();
     await relay.start();await right.getByText('Служба на связи').waitFor();
     await right.getByText(/Очередь пуста/).waitFor();
     await owner.bringToFront();
     await owner.waitForFunction(async id=>(await window.atlasHost.api('team',{action:'state',board:id})).feed.some(e=>e.text==='Проверка очереди'),board);
     assert.equal((await a.team('state',{board})).feed.filter(e=>e.text==='Проверка очереди').length,1);
+    await left.getByText('Служба на связи').waitFor();
+    assert.equal(await button(left,'Участники и доступ').getAttribute('data-stable'),'true');
     await button(left,'Участники и доступ').click();
+    try{
+      await button(settings,'Отозвать доступ').waitFor({timeout:7500});
+    }catch(error){
+      await shot(owner,'access-failed');
+      console.error(errors,await owner.locator('dialog[open]').evaluateAll(list=>list.map(d=>[d.id,d.querySelector('h2')?.textContent])));
+      throw error;
+    }
     await button(settings,'Отозвать доступ').click();
     await button(settings.locator('.ap-question'),'Отозвать доступ').click();
     await settings.locator('.ap-status').filter({hasText:'Доступ отозван'}).waitFor();

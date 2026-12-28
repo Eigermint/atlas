@@ -55,10 +55,13 @@ def tool(name,args):
                     if name in actions:
                         from macOS import variants
                         path=json.loads(bound[1])['path']
+                        if name!='read_board_screen':
+                            from macOS import backups
+                            backups.before_ai(db,ROOT.parent,args['board_id'])
                         if name=='edit_screen_variant':
                             from macOS import projects
                             old=projects.current(db,ROOT.parent,args['board_id'],path)
-                            projects.save_version(db,args['board_id'],'Перед правкой · '+args['screen_id'],'backup',old)
+                            projects.save_version(db,args['board_id'],'Перед правкой · '+args['screen_id'],'backup',old,author='MCP')
                         return variants.run(db,ROOT.parent,args['board_id'],path,{**args,'action':actions[name]})
                     from macOS import projects
                     return projects.submit(db,ROOT.parent,json.loads(bound[1])['path'],args)

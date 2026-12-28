@@ -186,6 +186,8 @@ async function startBatch(p,root,question) {
     await tasks.getByRole('heading',{name:'Нужен ли доступ',exact:true}).waitFor();
     await tasks.getByRole('button',{name:/Открыть на холсте/}).click();
     await p.waitForFunction(id=>new URLSearchParams(location.search).get('item')===id&&window.atlasCanvas?.selection().id==='b',b);
+    await button(p,'К проектам').waitFor();
+    await p.locator('.ws-menu summary').click();
     await button(p,'К задаче').click();
     await tasks.getByRole('heading',{name:'Нужен ли доступ'}).waitFor();
     assert.equal(await otherRequest.getAttribute('aria-pressed'),'true');

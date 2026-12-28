@@ -120,6 +120,17 @@
 .atlas-preferences .ap-helper-actions {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:60%}
 .atlas-preferences .ap-row>input[type=number] {width:130px;text-align:right;font-variant-numeric:tabular-nums}
 .atlas-preferences .ap-row>button {color:var(--accent)}
+.atlas-preferences .ap-backups .ap-list-heading {flex-wrap:wrap;padding-top:0}
+.atlas-preferences .ap-backups .ap-list-heading button {color:var(--accent)}
+.atlas-preferences .ap-backup-summary {display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding-top:10px}
+.atlas-preferences .ap-backup-meta {display:flex;align-items:baseline;gap:2px 9px;flex-wrap:wrap;min-width:0;font-size:14px}
+.atlas-preferences .ap-backup-link {color:var(--accent);background:none;padding-inline:0}
+.atlas-preferences .ap-backups .ap-note:not(:first-child) {margin-top:5px}
+.atlas-preferences .ap-backups .ap-error {color:var(--ap-danger)}
+.atlas-preferences .ap-backups .ap-error:empty {display:none}
+.atlas-preferences .ap-backup-list {margin-top:5px}
+.atlas-preferences .ap-backup-list .ap-row {padding:10px 0}
+.atlas-preferences .ap-backup-list .ap-row .ap-copy {flex-basis:134px}
 .atlas-preferences .ap-field {display:flex;flex-direction:column;gap:7px;min-width:0;margin:16px 0;font-size:14px;font-weight:550}
 .atlas-preferences .ap-field :is(input,select,textarea) {width:100%;font-weight:450}
 .atlas-preferences .ap-field small {font-weight:450}

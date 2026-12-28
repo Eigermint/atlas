@@ -1,5 +1,6 @@
 """Текстовые ответы от подключений, выбранных владельцем этого Mac."""
 import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -99,7 +100,143 @@ def _remaining(deadline, cancel):
     return remaining
 
 
-def _http(cfg, secret, prompt, deadline, cancel, cursor=""):
+_DRAFT_LIMIT = 128 * 1024
+_DRAFT_INTERVAL = .25
+_STREAM_TYPES = {"text/event-stream", "application/x-ndjson", "application/ndjson"}
+_HIDDEN = re.compile(r"<\s*/?\s*(?:think|thinking|reasoning|analysis)\b", re.I)
+
+
+def _events(response, sse, deadline, cancel):
+    """Bound the entire wire response, including metadata and discarded provider fields."""
+    left = _LIMIT
+    pending = bytearray()
+    while True:
+        _remaining(deadline, cancel)
+        line = response.readline(left + 1)
+        if not line:
+            if pending:
+                yield pending
+            break
+        left -= len(line)
+        _require(left >= 0, "Ответ сервиса слишком большой.")
+        line = line.rstrip(b"\r\n")
+        if not sse:
+            if line.strip():
+                yield line
+        elif not line:
+            if pending:
+                yield pending
+                pending = bytearray()
+        elif line.startswith(b"data:"):
+            if pending:
+                pending.extend(b"\n")
+            pending.extend(line[5:].lstrip(b" "))
+
+
+def _visible_fragment(source, secret):
+    """Only HTML in the public text channel can reach the transient preview."""
+    if secret:
+        _require(secret not in source, "Ответ содержит ключ подключения.")
+        # A secret can cross chunk boundaries. Delay only the matching suffix.
+        start = source.find(secret[0], max(0, len(source) - len(secret) + 1))
+        while start >= 0:
+            if secret.startswith(source[start:]):
+                source = source[:start]
+                break
+            start = source.find(secret[0], start + 1)
+    _require("\0" not in source and not _HIDDEN.search(source), _BAD_REPLY)
+    source = source.lstrip()
+    if source.startswith("```"):
+        source = source.partition("\n")[2].removesuffix("```").lstrip()
+    if re.match(r"^<(?:!doctype\b|[a-z][\w-]*(?:\s|/?>))", source, re.I):
+        return source[:_DRAFT_LIMIT]
+    return ""
+
+
+def _openai_chunk(chunk, state):
+    choices = chunk["choices"]
+    if not choices and chunk.get("usage"):
+        return ""
+    _require(isinstance(choices, list) and len(choices) == 1, _BAD_REPLY)
+    choice = choices[0]
+    _require(choice.get("index", 0) == 0 and not state["stop"], _BAD_REPLY)
+    delta = choice.get("delta") or {}
+    _require(not (delta.get("tool_calls") or delta.get("function_call") or delta.get("refusal")), _BAD_REPLY)
+    _require(choice.get("finish_reason") in (None, "stop"), _BAD_REPLY)
+    state["stop"] = choice.get("finish_reason") == "stop"
+    return delta.get("content") or ""
+
+
+def _anthropic_chunk(chunk, state):
+    event = chunk["type"]
+    if event == "message_start":
+        state["usage"].update(chunk["message"].get("usage") or {})
+    elif event == "content_block_start":
+        block = chunk["content_block"]
+        _require(block["type"] not in ("tool_use", "server_tool_use"), _BAD_REPLY)
+        if block["type"] == "text":
+            state["text_index"] = chunk["index"]
+            prefix = "\n" if state["has_text"] else ""
+            state["has_text"] = True
+            return prefix + block.get("text", "")
+    elif event == "content_block_delta":
+        delta = chunk["delta"]
+        if delta["type"] == "text_delta" and chunk["index"] == state["text_index"]:
+            return delta["text"]
+    elif event == "content_block_stop":
+        state["text_index"] = None
+    elif event == "message_delta":
+        _require(chunk["delta"].get("stop_reason") in ("end_turn", "stop_sequence"), _BAD_REPLY)
+        state["stop"] = True
+    elif event == "message_stop":
+        _require(state["stop"], _BAD_REPLY)
+        state["done"] = True
+    return ""
+
+
+def _streamed(kind, response, secret, deadline, cancel, on_html):
+    output = io.StringIO()
+    state = dict(done=False, stop=False, usage={}, text_index=None, has_text=False)
+    next_preview = 0
+    for raw in _events(response, kind != "ollama", deadline, cancel):
+        if kind == "openai" and raw.strip() == b"[DONE]":
+            _require(state["stop"], _BAD_REPLY)
+            state["done"] = True
+            break
+        chunk = json.loads(raw)
+        _require(isinstance(chunk, dict) and "error" not in chunk, _BAD_REPLY)
+        if isinstance(chunk.get("usage"), dict):
+            state["usage"].update(chunk["usage"])
+        if kind == "openai":
+            part = _openai_chunk(chunk, state)
+        elif kind == "anthropic":
+            part = _anthropic_chunk(chunk, state)
+        else:
+            msg = chunk.get("message", {})
+            _require(not msg.get("tool_calls") and not msg.get("function_call"), _BAD_REPLY)
+            _require(chunk.get("done_reason") in (None, "stop"), _BAD_REPLY)
+            part = msg.get("content", "")
+            if chunk.get("done") is True:
+                state["done"] = True
+                state["usage"] = chunk
+        _require(isinstance(part, str), _BAD_REPLY)
+        output.write(part)
+        if part and time.monotonic() >= next_preview:
+            preview = _visible_fragment(output.getvalue(), secret)
+            if preview:
+                _remaining(deadline, cancel)
+                on_html(preview, output.tell())
+            if preview or output.tell() > 256:
+                next_preview = time.monotonic() + _DRAFT_INTERVAL
+        if state["done"]:
+            break
+    _require(state["done"], _BAD_REPLY)
+    body = output.getvalue()
+    _require(not _HIDDEN.search(body), _BAD_REPLY)
+    return _answer(body, state["usage"], secret)
+
+
+def _http(cfg, secret, prompt, deadline, cancel, cursor="", on_html=None):
     kind = cfg["kind"]
     parts = urlsplit(cfg["url"])
     model = cfg["model"]
@@ -126,7 +263,9 @@ def _http(cfg, secret, prompt, deadline, cancel, cursor=""):
     if cursor:
         route += "?after_id=" + quote(cursor, safe="")
     if prompt is not None:
-        body = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
+        body = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": on_html is not None}
+        if on_html is not None:
+            headers["Accept"] = ("application/x-ndjson" if kind == "ollama" else "text/event-stream") + ", application/json"
         if kind == "anthropic":
             body["max_tokens"] = 4096
         payload = json.dumps(body, ensure_ascii=False).encode()
@@ -135,26 +274,38 @@ def _http(cfg, secret, prompt, deadline, cancel, cursor=""):
     # Закрываем соединение при отмене, в том числе во время медленного чтения.
     finished = threading.Event()
     outcome = []
+    connected = None
 
     def send():
+        nonlocal connected
         try:
             conn.connect()
+            # HTTP/1.0 may detach conn.sock while the response is still blocked on a read.
+            connected = conn.sock
             _remaining(deadline, cancel)
             conn.request("GET" if payload is None else "POST", parts.path + route, payload, headers)
             with conn.getresponse() as response:
                 code = response.status
                 _require(not 300 <= code < 400, "Перенаправление запрещено. Укажите конечный адрес API.")
                 _require(200 <= code < 300, f"Сервис отклонил запрос (HTTP {code}).")
+                if on_html is not None and response.headers.get_content_type() in _STREAM_TYPES:
+                    outcome.append(_streamed(kind, response, secret, deadline, cancel, on_html))
+                    return
                 raw = response.read(_LIMIT + 1)
             _require(len(raw) <= _LIMIT, "Ответ сервиса слишком большой.")
-            outcome.append(json.loads(raw))
+            decoded = json.loads(raw)
+            _require(isinstance(decoded, dict), _BAD_REPLY)
+            if on_html is not None:
+                decoded = _parse(kind, decoded, secret)
+                _require(not _HIDDEN.search(decoded["text"]), _BAD_REPLY)
+            outcome.append(decoded)
         except _Failure as error:
             outcome.append(error)
         except ssl.SSLError:
             outcome.append(_Failure("Не удалось проверить защищённое соединение с сервисом."))
         except TimeoutError:
             outcome.append(_Failure(_TIMEOUT))
-        except (ValueError, RecursionError):
+        except (ValueError, RecursionError, AttributeError, KeyError, TypeError, IndexError, OverflowError):
             outcome.append(_Failure(_BAD_REPLY))
         except (OSError, http.client.HTTPException):
             outcome.append(_Failure("Сервис недоступен. Проверьте адрес и состояние запроса."))
@@ -168,7 +319,7 @@ def _http(cfg, secret, prompt, deadline, cancel, cursor=""):
             _remaining(deadline, cancel)
         _remaining(deadline, cancel)
     except _Failure:
-        sock = conn.sock
+        sock = connected or conn.sock
         if sock:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
@@ -431,7 +582,7 @@ def _catalog(cfg, secret, response, deadline, cancel):
     return {"ok": True, "models": list(found)}
 
 
-def _invoke(config, secret, prompt, cancel, on_step):
+def _invoke(config, secret, prompt, cancel, on_step, on_html=None):
     try:
         cfg = validate(config)
         deadline = time.monotonic() + (cfg["timeout"] if prompt is not None else min(15, cfg["timeout"]))
@@ -444,8 +595,10 @@ def _invoke(config, secret, prompt, cancel, on_step):
             result = _cli(cfg, prompt, deadline, cancel, on_step)
         else:
             on_step("Запрашиваю ответ модели")
-            response = _http(cfg, secret, prompt, deadline, cancel)
-            if prompt is None:
+            response = _http(cfg, secret, prompt, deadline, cancel, on_html=on_html)
+            if on_html is not None:
+                result = response
+            elif prompt is None:
                 result = _catalog(cfg, secret, response, deadline, cancel)
             else:
                 result = _parse(cfg["kind"], response, secret)
@@ -462,6 +615,6 @@ def check(config, secret):
     return _invoke(config, secret, None, threading.Event(), lambda message: None)
 
 
-def ask(config, secret, prompt, cancel, on_step):
+def ask(config, secret, prompt, cancel, on_step, *, on_html=None):
     _require(isinstance(prompt, str), "Нужен текстовый запрос.")
-    return _invoke(config, secret, prompt, cancel, on_step)
+    return _invoke(config, secret, prompt, cancel, on_step, on_html)

@@ -120,6 +120,12 @@ async function attachments(page,a,{board}){
   await preview(page,[]);
 }
 
+async function previous(page,name){
+  await btn(page,'К проектам').waitFor();
+  await page.locator('.ws-menu summary').click();
+  await btn(page,name).click();
+}
+
 async function journey(page,a,{personal,board,thread,request}){
   await page.goto(a.origin+'/index.html?item='+personal);
   await page.locator('#atlasBar').waitFor();
@@ -137,6 +143,7 @@ async function journey(page,a,{personal,board,thread,request}){
   assert.ok((await a.team('dashboard')).inbox.some(e=>e.unread&&e.id===thread));
   await shot(page,'dialogues');
   await btn(nav,'Задачи').click();
+  await btn(stream,'К проектам').waitFor();
   const order=btn(tasks,/Проверь переход/);
   await order.waitFor();
   assert.equal(await tasks.locator('.aq-request').count(),2);
@@ -150,7 +157,7 @@ async function journey(page,a,{personal,board,thread,request}){
   await btn(tasks,/Открыть на холсте/).click();
   await page.waitForFunction(()=>window.atlasCanvas?.selection().id==='step1');
   assert.equal(new URL(page.url()).searchParams.get('item'),board);
-  await btn(page,'К задаче').click();
+  await previous(page,'К задаче');
   await tasks.getByRole('heading',{name:question}).waitFor();
   assert.equal(await order.getAttribute('aria-pressed'),'true');
   await btn(nav,'Входящие').click();
@@ -163,16 +170,16 @@ async function journey(page,a,{personal,board,thread,request}){
   assert.ok((await order.getAttribute('data-request')).includes(request));
   await btn(tasks,/Открыть на холсте/).click();
   await page.waitForFunction(()=>window.atlasCanvas?.selection().id==='step1');
-  await btn(page,'К задаче').click();
+  await previous(page,'К задаче');
   await tasks.getByRole('heading',{name:question}).waitFor();
   await page.goForward();
   await page.locator('body[data-mode="canvas"]').waitFor();
   await page.goBack();
   await tasks.getByRole('heading',{name:question}).waitFor();
-  await btn(page,'К диалогу').click();
+  await previous(page,'К диалогу');
   await composer(page).getByRole('textbox').waitFor();
   assert.equal(await composer(page).getByRole('textbox').inputValue(),'Вернусь к этому вопросу');
-  await btn(page,'Ко входящим').click();
+  await previous(page,'Ко входящим');
   await page.getByRole('heading',{name:'Входящие'}).waitFor();
   await stream.locator('.hub-line').first().waitFor();
   const current=await a.team('dashboard');
@@ -209,26 +216,28 @@ async function repeatReplies(page,a,{board,thread,request},calls){
   const ask=page.getByRole('dialog',{name:'Спросить ИИ'});
   assert.equal(await ask.getByLabel('Вопрос или задание').inputValue(),'');
   await btn(ask,'Закрыть').click();
-  await btn(page,'К диалогу').click();
+  await previous(page,'К диалогу');
   assert.equal(await input.inputValue(),'Не переносить в другой вопрос');
   await input.fill('@Аналитик Подведи итог без макета');
   await input.press('Enter');
   await btn(ask,'Проверить запрос').click();
   await ask.getByText('Экранов: 0',{exact:true}).waitFor();
   await btn(ask,'Отправить запрос').click();
-  await page.locator('body[data-mode="jobs"]').waitFor();
+  await ask.waitFor({state:'hidden'});
+  await page.locator('body[data-mode="chat"]').waitFor();
   const state=await waitForRoom(a,board,s=>s.jobs.some(j=>j.request!==request&&j.state==='completed'));
   const last=state.feed.find(e=>e.text==='Подведи итог без макета');
   assert.equal(last.thread,thread);
   assert.equal(calls.length,1);
   assert.ok(!JSON.stringify(calls).includes('<!doctype html>'));
   assert.ok(!JSON.stringify(calls).includes('Не переносить в другой вопрос'));
-  await btn(page,'К диалогу').click();
+  await page.locator('.at-message[data-kind="answer"]').last().waitFor();
   assert.equal(await input.inputValue(),'');
   await input.fill('Какая формулировка понятнее?');
   await btn(area,'Спросить ИИ').click();
   await btn(ask,'Проверить запрос').click();await btn(ask,'Отправить запрос').click();
-  await page.locator('body[data-mode="jobs"]').waitFor();await btn(page,'К диалогу').click();
+  await ask.waitFor({state:'hidden'});
+  await page.locator('body[data-mode="chat"]').waitFor();
   assert.equal(await input.inputValue(),'');
 }
 

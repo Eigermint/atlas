@@ -129,7 +129,9 @@ def execute(db, root, name, args, batch):
         raise ValueError('Холст изменился. Обновите данные через library_read.')
     snap = projects.current(db, root, bid, board['path'])
     snap['title'] = board['title']
-    backup = projects.save_version(db, bid, 'Перед изменением · ' + board['title'][:130], 'backup', snap)
+    from macOS import backups
+    backups.before_ai(db, root, bid)
+    backup = projects.save_version(db, bid, 'Перед изменением · ' + board['title'][:130], 'backup', snap, author='MCP')
     extra = {}
     if name == 'library_rename':
         meta = variants.record(db, 'library-meta', bid) or {'id': bid}

@@ -34,6 +34,7 @@ class Sync:
         self.status={}
         self.outgoing={}
         self.clients={}
+        self.announced=set()
 
     def start(self):
         with self.store.db(False) as db:
@@ -171,15 +172,15 @@ class Sync:
                 notes=args.get('include_notes') is True
                 comments=args.get('include_comments') is True
                 history=args.get('include_history') is True
-                filtered=public_snapshot(snap,notes,comments)
+                filtered=public_snapshot(snap,notes,comments,history)
                 install_snapshot(db,board,filtered)
                 save_local(db,'source:'+board,original)
                 if history:
                     for item in projects.versions(db,original):
                         prev=projects.version(db,original,item['id'])
                         clean=public_snapshot(prev,notes,comments)
-                        db.execute('INSERT INTO project_versions VALUES(?,?,?,?,?,?)',
-                                   (board,item['id'],item['title'],item['kind'],item['created'],packed(clean)))
+                        projects.insert_version(db,board,item['id'],item['title'],item['kind'],item['created'],
+                                                clean,item['author'])
                 db.execute("""INSERT INTO team_rooms(board,project,server,owner,role,state,share_notes,
                               share_comments,share_history) VALUES(?,?,?,?,'owner','inviting',?,?,?)""",
                            (board,project,server,identity,notes,comments,history))
@@ -291,7 +292,13 @@ class Sync:
         if info:self.release_guest(info['server'])
         self.store.point(board)
         self.outgoing.pop(board,None)
+        self.announced.discard(board)
         self.store.notify()
+
+    def announce(self,db,board):
+        if board not in self.announced:
+            team_settings.advertise(self.store,db,board)
+            self.announced.add(board)
 
     def status_for(self,board,client,r):
         with self.store.db() as db:
@@ -313,8 +320,7 @@ class Sync:
                     db.execute("""UPDATE team_rooms SET state='active',peer=?,pending='',invite=NULL
                                   WHERE board=?""",(r['member'],board))
                     self.store.queue(db,board,self.initial(db,info))
-                    if info['peer_role']=='editor' and team_settings.public_models(db,board):
-                        team_settings.advertise(self.store,db,board)
+                    self.announce(db,board)
                     self.store.notify()
                     return True
                 if info['state'] in ('inviting','invited','confirming'):
@@ -329,6 +335,7 @@ class Sync:
                 db.execute("""UPDATE team_rooms SET state='receiving',cursor=?,invite=NULL WHERE board=?""",
                            (r['start'],board))
                 self.store.notify()
+            if info['state']=='active':self.announce(db,board)
             return True
 
     def install(self,db,info,event):
@@ -338,8 +345,8 @@ class Sync:
         install_snapshot(db,board,snap)
         for h in event.get('history',[]):
             projects.checked_snapshot(h['snapshot'])
-            db.execute('INSERT INTO project_versions VALUES(?,?,?,?,?,?)',
-                       (board,text(h['id'],128),text(h['title'],512),text(h['kind'],80),text(h['created'],80),packed(h['snapshot'])))
+            projects.insert_version(db,board,text(h['id'],128),text(h['title'],512),text(h['kind'],80),
+                                    text(h['created'],80),h['snapshot'],h.get('author',''))
         for item in event.get('feed',[]):
             check_event(item)
             require(item['actor']==info['owner'],'Чужое сообщение в исходной копии.')
@@ -348,6 +355,7 @@ class Sync:
         self.team.install_ballots(db,info,snap['package'],event.get('ballots',[]))
         db.execute("""UPDATE team_rooms SET state='active',peer_name=?,share_notes=? WHERE board=?""",
                    (text(event['name'],80),event.get('notes') is True,board))
+        self.announce(db,board)
 
     def receive(self,db,info,packet):
         board=info['board']

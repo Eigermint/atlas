@@ -59,6 +59,12 @@
       const actions=el('div','review-actions'),show=el('button','','Показать элемент');
       actions.append(show);row.append(actions);list.append(row);
       show.onclick=guarded(async()=>{panel.close();await reveal(s,note);});
+      const discuss=()=>window.atlasCollab.openPin({note,number:i+1});
+      if(s&&window.atlasCollab?.openPin){
+        const thread=el('button','','Обсудить на холсте');
+        thread.onclick=guarded(async()=>{panel.close();focusCard(s.id);await discuss();});
+        actions.append(thread);
+      }
       row.onclick=e=>{if(!e.target.closest('button,form,label,textarea,details'))show.click();};
       if(s && note.anchor_changed)row.append(el('small','','Исходный экран изменился с момента замечания.'));
       if(s && note.screen_title!==s.title)row.append(el('small','','Раньше: '+note.screen_title));
@@ -117,7 +123,11 @@
       pin.type='button';pin.dataset.note=note.id;pin.title=note.label+' · '+note.text;
       pin.setAttribute('aria-label','Комментарий '+(i+1)+'. '+pin.title);
       pin.style.left=(note.x*100)+'%';pin.style.top=(note.y*100)+'%';
-      pin.onclick=e=>{e.stopPropagation();openList();show.focus();};
+      pin.onclick=guarded(e=>{
+        e.stopPropagation();
+        if(window.atlasCollab?.openPin)return discuss();
+        openList();show.focus();
+      });
       s.area.append(pin);
     });
   }
@@ -166,19 +176,20 @@
     const submit=editor.querySelector('[type=submit]');
     submit.disabled=true;
     try {
-      if(draft.chat){
-        const result=await window.atlasHost.api('team',{action:'message',board:draft.id,anchor:draft.chat,text:input.value.trim()});
-        editor.close();
-        await window.atlasCollab.reveal(result.id);
-        return;
-      }
       const result=await api(draft.id,{...draft,action:'comment',text:input.value.trim()});
       editor.close();apply(result);tell('Комментарий сохранён');
     }catch(err){editor.querySelector('[role=alert]').textContent=err.message;}
     finally{submit.disabled=false;}
   };
 
-  // This function also runs inside the opaque-origin live frame.
+  // These helpers also run inside the opaque-origin live frame.
+  function reviewLabel(n){
+    const title=n.getAttribute('aria-label')||n.getAttribute('placeholder')||n.getAttribute('alt');
+    const heading=n.matches('html,body,main,section,article,form,div')&&n.querySelector('h1,h2,h3');
+    const text=n.matches('input,textarea,select')?'':heading?.textContent||
+      n.ownerSVGElement?.querySelector('title,text')?.textContent||n.innerText||n.textContent;
+    return (title||text||n.localName).replace(/\s+/g,' ').trim().slice(0,160)||n.localName;
+  }
   function locate(doc,x,y){
     let target=doc.elementFromPoint(x,y);
     if(!target)return null;
@@ -192,18 +203,15 @@
       for(let prev=n.previousElementSibling;prev;prev=prev.previousElementSibling)if(prev.localName===n.localName)index++;
       path.unshift(tag+':nth-of-type('+index+')');
     }
-    const label=target.getAttribute('aria-label')||target.getAttribute('placeholder')||target.getAttribute('alt')||
-      (target.matches('input,textarea,select')?'':target.textContent)||target.localName;
-    return {selector:path.join(' > '),label:label.replace(/\s+/g,' ').trim().slice(0,160)||target.localName};
+    return {selector:path.join(' > '),label:reviewLabel(target)};
   }
   function flash(doc,selector,label){
     let target=doc.querySelector(selector);
     // A structural selector can point to a different sibling after a revision.
     if(target && selector.endsWith(')') && selector.includes(':nth-of-type')){
-      const name=n=>(n.getAttribute('aria-label')||n.getAttribute('placeholder')||n.getAttribute('alt')||
-        (n.matches('input,textarea,select')?'':n.textContent)||n.localName).replace(/\s+/g,' ').trim().slice(0,160);
-      if(name(target)!==label || !target.getClientRects().length){
-        const matches=Array.from(doc.getElementsByTagName(target.localName)).filter(n=>name(n)===label && n.getClientRects().length);
+      const match=n=>reviewLabel(n)===label||n.textContent.replace(/\s+/g,' ').trim().slice(0,160)===label;
+      if(!match(target) || !target.getClientRects().length){
+        const matches=Array.from(doc.getElementsByTagName(target.localName)).filter(n=>match(n) && n.getClientRects().length);
         target=matches.length===1?matches[0]:null;
       }
     }
@@ -270,9 +278,8 @@
         chat.point={x,y};
       }
       mode(false);selectCard(s.id,true,chat?.ids);
-      draft={...context,screen_id:s.id,screen_title:s.title,file:s.file,live:!!s.live,x,y,selector:anchor.selector,label:anchor.label,sha256,chat};
-      editor.querySelector('h2').textContent=chat?'Метка для обсуждения':'Комментарий к элементу';
-      editor.querySelector('[type=submit]').textContent=chat?'Отправить в чат':'Сохранить комментарий';
+      if(chat)return await window.atlasCollab.openPin({anchor:chat});
+      draft={...context,screen_id:s.id,screen_title:s.title,file:s.file,live:!!s.live,x,y,selector:anchor.selector,label:anchor.label,sha256};
       editor.querySelector('p').textContent=s.title+' · '+anchor.label;
       editor.querySelector('[role=alert]').textContent='';input.value='';editor.showModal();input.focus();
     }catch(err){report(err);}
@@ -283,7 +290,7 @@
     if(current.id && current.id===selected)
       selectionQueue=selectionQueue.catch(()=>{}).then(()=>api(current.id,{...current,action:'select_screen'})).catch(report);
   }
-  window.atlasReview={refresh,bridgeLabel,selection,discussPoint,cancelPick:()=>{if(picking)mode(false);},find:(frame,n)=>queryLive(frame,{atlasReview:'find',selector:n.selector,label:n.label}),liveScript:';('+liveListener.toString()+')('+locate.toString()+','+flash.toString()+');'};
+  window.atlasReview={refresh,bridgeLabel,selection,discussPoint,openList,cancelPick:()=>{if(picking)mode(false);},find:(frame,n)=>queryLive(frame,{atlasReview:'find',selector:n.selector,label:n.label}),liveScript:';(()=>{'+reviewLabel.toString()+';('+liveListener.toString()+')('+locate.toString()+','+flash.toString()+');})();'};
   setInterval(()=>{if(panel.open && !panel.querySelector('form') && !document.hidden)refresh(true);},1500);
   window.addEventListener('focus',()=>{if(!panel.querySelector('form'))refresh(true);});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden && !panel.querySelector('form'))refresh(true);});

@@ -17,6 +17,22 @@ Choose **Window → Enable Notifications…** to opt in on this Mac. Only this m
 
 An eligible update can show a generic alert while Atlas is running. Message text is hidden by default. Set quiet hours in **Notifications and data**. If you turn off **Hide notification previews**, an alert for an ordinary incoming chat message can include up to 120 characters. Leave previews hidden if other people can see your lock screen. Clicking it opens the project in a separate window. Access still depends on project membership. Quit Atlas to stop receiving new events or select **Window → Disable Notifications** to keep using the app without alerts. No permission prompts or notifications run in the test profile.
 
+## Personal project backups
+
+Open **Settings → Notifications and data → Backups**. Automatic backups start off. Select **Back up now** for a manual save, or turn on automatic copies for this Mac. The first run captures eligible projects. While Atlas is running, it then checks for changes every 5, 15, 30 or 60 minutes. Choose 5, 10 or 20 copies per project. The default is 10 copies with a 15-minute interval. Turning automatic backups off keeps previous files and leaves manual backup and restore available.
+
+**Before assistant edits** saves an extra personal copy before applying an assistant's change. If a required backup fails, resolve the error and review the change again. In-place edits also save an independent version checkpoint inside the project, even in a shared room or when automatic backups are off.
+
+To recover, open **All backups**, select a saved project and date, choose **Restore** and confirm. Atlas creates a new personal item and leaves the original intact. Check the restored screens and version history before deleting anything. Use the in-app restore for private conversations. Importing the same file through ordinary project import handles the portable project content only.
+
+| Included | Outside the backup |
+|---|---|
+| Personal boards and single artifacts stored in the library | Shared rooms, bundled examples, external workspace and items in Trash |
+| Saved screens, resources, layouts, notes, version history and review comments | Unsaved prototype input, assistant credentials, permissions and task records |
+| Pins, discussion status and human messages | Assistant responses and request context |
+
+Backups are local files in `~/Library/Application Support/AtlasCanvas/Backups/`. They may contain private content. Atlas skips some known secret patterns but cannot identify all sensitive data. The overall limit is 256 MiB or 200 files. A single archive must fit in 63 MiB. Older history can be pruned to stay within the limits. If even the most recent copy of every project cannot fit, Atlas reports the problem and keeps the previous copies. For protection against loss of the device, keep a separate protected backup of the full library and any external files.
+
 ## Update and rollback
 
 For releases from 0.2.0 onward, use **Atlas → Check for Updates…** or the **Update** button. Read [how Atlas verifies updates](updates.md) before publishing a release or running a fork. Update both Macs for the current development-approval protocol. An earlier client can display the conversation but cannot supply proof that its approval belongs to the current vote.

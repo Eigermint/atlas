@@ -35,7 +35,15 @@ def write(db,space,key,value):
     db.execute('INSERT INTO records(space,k,rev,body) VALUES(?,?,1,?) ON CONFLICT(space,k) DO UPDATE SET rev=rev+1,body=excluded.body',
                (space,key,json.dumps(value,ensure_ascii=False).encode()))
 
-def change(pkg,args):
+def check_inplace(pkg,src,html=None):
+    path=src['file']
+    if (sum(s['file']==path for s in pkg['screens'])!=1 or
+            any(r['screen']['file']==path for r in pkg.get('removedScreens',[]))):
+        raise ValueError('Этот файл используется несколькими экранами. Создайте вариант рядом.')
+    if html==pkg['files'][path]:raise ValueError('Изменений в HTML нет.')
+
+
+def change(pkg,args,*,inplace=False):
     import bridge
     sid=args['screen_id']
     screens=pkg['screens'];files=pkg['files']
@@ -52,7 +60,11 @@ def change(pkg,args):
     html=args.get('html',old)
     if not isinstance(html,str) or not html.strip():raise ValueError('Нужен HTML экрана.')
     if args['action']=='edit':
-        if not src.get('variantOf'):raise ValueError('Для редактирования выберите вариант экрана.')
+        if not inplace and not src.get('variantOf'):raise ValueError('Для редактирования выберите вариант экрана.')
+        if inplace:
+            check_inplace(pkg,src,html)
+            src['id']=sid
+            pkg['demo']=False
         files[str(path)]=html
         return {**result,'sha256':digest(html)}
     if args['action']!='create':raise ValueError('Неизвестное действие.')
@@ -103,8 +115,10 @@ def update_pages(manifest,rows,args):
     manifest['pages']=names
     return {'page':page}
 
-def run(db,root,board,path,args):
+def run(db,root,board,path,args,*,inplace=False):
     import bridge,catalog
+    if inplace and (board=='board:atlas-desktop-workspace' or args.get('action')!='edit'):
+        raise ValueError('В рабочей папке можно создать только вариант рядом.')
     marker=record(db,'library-meta',board) or {}
     if marker.get('purged') or marker.get('trashed'):raise ValueError('Холст находится в корзине.')
     loc=urlsplit(path);query=parse_qs(loc.query)
@@ -172,7 +186,7 @@ def run(db,root,board,path,args):
     if args['action']=='package':
         layout_key=('atlas-library-view:'+loc.path+':'+item if item else key.removesuffix(':draft'))+':view:'+pkg['key']
         return pkg,layout_key
-    res=change(pkg,args)
+    res=change(pkg,args,inplace=inplace)
     if args['action']!='read':
         if space=='items':
             row.update(package=pkg,count=len(pkg['screens']),kind='board',time=int(time.time()*1000))

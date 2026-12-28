@@ -31,7 +31,7 @@ Use **Settings → Appearance and controls** to choose English, Russian or syste
 
 Use these keys outside text fields, dialogs and the player. Command-K opens discussion search inside a project. Switch views in the same window to preserve running frames, the selection and the chat draft. Returning to the library leaves the live page. Save work that exists only in a running prototype before leaving it.
 
-Inside a project the three buttons switch views within that project. **All projects** in the project queue opens the library queue. Use the workspace menu in the upper left to reach other sections. The back control returns to the previous view. Command-1 opens Projects.
+Inside a project the three buttons switch views within that project. **All projects** in the project queue opens the library queue. Use the workspace menu in the upper left to reach other sections. **Back to projects** and Command-1 open Projects directly. The workspace menu also offers a return to the previous view, such as a question in Tasks or a conversation with a draft.
 
 In **Discussions**, open **Versions** if the previews are folded. Use A, B or **Both** to focus the preview. **Attach A** and **Attach B** change the screen sent with your draft. Voting is separate. Pick a different screen from its title or use **Add to comparison**. These preview frames are inert. Open **Canvas** or the comparison to interact with the live HTML.
 
@@ -42,6 +42,7 @@ In **Discussions**, open **Versions** if the previews are folded. Use A, B or **
 | Slide two fingers over the canvas or a preview | Move horizontally, vertically or diagonally at the current scale |
 | Pinch or use Control with the wheel | Zoom around the pointer |
 | Drag the background | Pan with a mouse |
+| Press `C`, then click a control | Start a [pinned discussion](collaboration.md#discuss-a-screen) with your teammate or an assistant |
 | Drag a frame by its heading | Move the frame. Use Undo to restore the previous layout |
 | Click a frame in the sidebar | Focus it. Use the return arrow near the zoom control to restore the last view |
 | Shift-click frames or sidebar entries | Build a selection. Compare two frames or discuss the selection |

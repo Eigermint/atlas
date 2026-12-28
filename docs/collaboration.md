@@ -57,15 +57,27 @@ In **Invitations and devices**, the owner can reject a pending device or revoke 
 
 ## Discuss a screen
 
-On **Canvas**, click **Place a pin** in the bottom toolbar. Select the element in the live screen, type your comment and choose **Send to chat**. The numbered marker opens that message. A pin stays attached to the revision you reviewed. If the screen changes, the old marker stays off the new version. Follow the earlier message to compare its snapshot with the current screen when both are available.
+On **Canvas**, press `C` or choose **Place a pin** in the bottom toolbar. Click a control, type your comment and press Enter. Click the numbered marker to read replies or write another. Escape dismisses the card. **Resolve discussion** marks it complete and cancels pending automatic replies. A new message or **Reopen discussion** reopens the thread. A gray marker near the top of a screen points to an earlier revision. Select the current version explicitly before requesting another edit.
+
+Select **Discuss on canvas** on an existing element comment to start a conversation from it. The original review remains in **Comments**. Resolving a conversation leaves the separate review decision intact.
 
 Use **Chat** for a side panel, or switch to **Discussions** for a full conversation with A/B previews. Enter sends a message. Shift-Enter adds a line. **Discuss** opens a thread. Drafts remain separate per project and thread in the current window. Choose **Attach A** or **Attach B** even before typing. You can inspect another version without changing this choice. Detaching a screen leaves its HTML out of the next request. The preview shows what the selected assistants will receive. For a tracked change with a return reason and a code handoff, use [element comments](boards.md) on the canvas.
 
 ![A pinned comment about missing measurements beside two chart previews](images/discussion.png)
 
-Regular messages do not start a model call by default. Choose **Ask assistant** or enter `@` followed by a configured assistant's name to prepare a request. Review its scope before sending. See [model setup and costs](providers.md).
+Regular messages do not start a model call by default. Choose **Ask assistant** or type `@` anywhere in a message. The picker identifies your teammate, assistants and the Mac each one uses. Use the arrow keys and Enter to select a name. Escape closes the list. Mention two assistants to prepare a pair of requests. Check the recipients, materials and permissions before sending. See [model setup and costs](providers.md).
 
-**Tasks** groups work by question. Both assistants and the stages of a joint answer stay in the same row. Starting a new review from two finished answers creates a second request. Choose **Discuss** to jump to the question, even in a long conversation. Compare the assistants' answers and the separate **Team decision** column. **Finished** describes execution. **Undecided** and **Decided** use human votes on the reviewed screen revisions. A task without a screen has no screen vote. **Needs approval** shows requests waiting for you on this Mac.
+### Follow a change
+
+- **Side-by-side variant** is the default for a pin. Use **Edit and feedback** to have one model create a variant and a second model assess the same original. **Two variants** asks both models to create their own proposals.
+- **Reply only** keeps the canvas unchanged. Read individual replies or ask for a joint answer. Model agreement and human approval are separate decisions.
+- **Edit in place** changes just the selected screen. It requires a reviewed request, one writer and an eligible stored screen. A linked workspace can create a separate variant. A shared board requires both Macs to confirm support and an editor on the other end. The remote executor must approve an in-place request explicitly. If a teammate is running an older version, use a separate variant or a reply.
+
+Markers show the selected element when its coordinates and revision match. Otherwise the assistant works at screen level or appears only in Tasks. Select an active assistant to follow the target. A supported [streaming connection](providers.md#live-previews) can display one local draft. Pausing the preview leaves the request running. To stop the request, use **Cancel task**. A result already committed by the other Mac can arrive while a cancellation is in transit.
+
+Follow **Before and after** from a pin, the proposal in Discussions or the task to compare an in-place edit. **Restore original** first saves another checkpoint, then restores that screen only if it still matches the proposal. An edit on another screen stays intact. If the same screen changed again, review the versions in History. Personal automatic backups are independent of this checkpoint.
+
+**Tasks** groups work by question. The stages of a joint answer stay in the same row. In **Edit and feedback**, writing and reviewing have separate task records and a shared discussion. Starting a new review from two finished answers creates a second request. Choose **Discuss** to jump to the question, even in a long conversation. Compare the assistants' answers and the separate **Team decision** column. **Finished** describes execution. **Undecided** and **Decided** use human votes on the reviewed screen revisions. A task without a screen has no screen vote. **Needs approval** shows requests waiting for you on this Mac.
 
 Open an assistant's name to inspect its work, permissions and step history. Add a note to clarify something without cancelling the current request. A note is visible to the team and leaves the in-flight prompt intact. Start another reviewed request if an assistant needs the new information.
 

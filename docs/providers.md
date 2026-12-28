@@ -38,12 +38,14 @@ Open **Tasks → Choose projects to review**. Select the projects and assistants
 
 ## Ask a question
 
-Select one or more screens or inspect an element. The attachment above the composer shows the screens included with your draft. **Detach screen** drops the HTML from that draft even if the canvas selection remains active. You can still include messages and prior decisions. Open **Full context** to inspect the actual request. Use **Ask assistant**, the `@` picker, or a configured assistant name at the start of the message. Choose what to do and how to review it. A pin on one variant initially includes that screen. Select **Include both versions** to compare the displayed pair. Changing the materials clears the previous confirmation. Inspect **Full context** before sending.
+Select one or more screens or inspect an element. The attachment above the composer shows the screens included with your draft. **Detach screen** drops the HTML from that draft even if the canvas selection remains active. You can still include messages and prior decisions. Open **Full context** to inspect the actual request. Use **Ask assistant**, the `@` picker, or an `@name` mention anywhere in a message. If two assistants share a name, choose the specific connection from the list. Choose what to do and how to review it. A pin on one variant initially includes that screen. Select **Include both versions** to compare the displayed pair. Changing the materials clears the previous confirmation. Inspect **Full context** before sending.
 
 | Format | Calls for an uninterrupted question | Outcome |
 |---|---:|---|
 | One assistant | 1 | One reply |
 | Two opinions | 2 | Two separate answers, both based on the same captured context |
+| Edit and feedback | 2 | One writer edits the screen or prepares a separate variant. A second assistant reviews the original |
+| Two variants | 2 | Two independent proposals alongside the original |
 | Joint answer | Up to 5 | Two independent answers, a draft by the first assistant, then one vote from each assistant on that exact draft |
 
 For a joint answer the first connection can make three calls and the second can make two. A one-request approval covers those steps for the same model and request, subject to local permissions and limits. Atlas labels the draft as agreed only when both confirm the same text. Use **Show both opinions** to inspect the inputs to the decision. A disagreement, cancellation or missing reply leaves the result unconfirmed. Two connections can point at the same underlying model. Choose different models if you want distinct perspectives.
@@ -51,6 +53,14 @@ For a joint answer the first connection can make three calls and the second can 
 **Review request** shows the captured context before **Send request**. It contains up to 25 recent messages in the relevant thread, 20 project decisions or votes, selected HTML sources and associated comments. Excerpts can be truncated. The selected element is identified by its selector and screen revision. The overall context must be below 2 MiB. Add adjacent screens or one UTF-8 `.txt`, `.md`, `.csv` or `.json` file up to 64 KiB when each assistant permits it. The question and materials belong to the shared project. Check for secrets first.
 
 Changing a connection, permissions or selected materials can invalidate an open confirmation. Open the request again and inspect it. Changes to a visual revision can invalidate an assistant's proposal even if only a linked stylesheet changed.
+
+## Live previews
+
+For screen proposals Atlas requests streaming text from OpenAI-compatible chat endpoints, Anthropic Messages and Ollama. The same request can return ordinary JSON. An incompatible endpoint can reject streaming. Atlas reports that failure without silently resubmitting a billable request. CLI connections expose task stages and a final result.
+
+Only the executing Mac can read a partial draft. The preview retains at most 131,072 characters of visible HTML in memory and shows a single sandboxed frame with scripts and external resources disabled. An incomplete layout can differ from the final screen. Pausing the preview stops refreshing the frame. Cancelling the task, losing permission or changing the source invalidates the preview. Neither partial HTML nor hidden reasoning enters the shared event stream. The original submitted context and the final approved task output follow the project's regular sharing rules.
+
+The default for a new pin is a separate variant. In a shared project, update both Macs before choosing **Edit in place**. A request on your Mac that originates from your teammate always asks for approval before replacing a screen. A checkpoint is saved even with automatic backups off.
 
 ## Automatic replies and task history
 
