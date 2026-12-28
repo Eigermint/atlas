@@ -205,7 +205,11 @@ def replacement_checkpoint(db,board,actor,event,current,prior):
     return dict(checkpoint=vid,before=remember_version(db,board,prior))
 
 
-def apply_patch(db,root,board,actor,changes,revision=None,replaced=(),replacement=None):
+def apply_patch(store,db,root,board,actor,event):
+    changes=event['changes']
+    revision=event.get('edit_id')
+    replaced=superseded(db,board,'fields',event)
+    replacement=event if event['kind']=='replace' else None
     prior=snapshot(db,root,board)
     pkg=copy.deepcopy(prior['package'])
     current=screen_states(pkg)
@@ -233,6 +237,12 @@ def apply_patch(db,root,board,actor,changes,revision=None,replaced=(),replacemen
         if stale_assets or digest(current_item)!=base:
             if current_item and incoming:
                 other=split_conflict(current,files,key,current_item,incoming,keep_local=stale_assets)
+                if stale_assets:
+                    # Only this peer can see that the stylesheet changed concurrently. The writer
+                    # has already committed the new HTML. Reconcile just this pair, using its base.
+                    pair_changes={key:[digest(incoming),current[key]],other:[digest(None),current[other]]}
+                    correction=dict(fields={},assets={},order=[],screens=pair_changes)
+                    enqueue(store,db,board,dict(kind='patch',changes=correction,split=[key,other]),'fields',())
                 if replacement:
                     proposed_id=key if current[key]==incoming else other
                     pair=[other if proposed_id==key else key,proposed_id]
@@ -243,6 +253,14 @@ def apply_patch(db,root,board,actor,changes,revision=None,replaced=(),replacemen
             continue
         if incoming is None:current.pop(key,None)
         else:current[key]=incoming
+    if 'split' in event:
+        split=event['split']
+        require(not replacement and isinstance(split,list) and len(split)==2 and
+                all(isinstance(sid,str) for sid in split) and set(split)==set(changes['screens']),INVALID)
+        key,other=split
+        require(key!=other and key in current and other in current and
+                current[other]['screen'].get('variantOf')==key,INVALID)
+        conflicts.append(dict(section='screens',key=key,other=other))
     ids=changes['order'] or list(current)
     ordered=list(dict.fromkeys([s for s in ids if s in current]+sorted(set(current)-set(ids))))
     pkg['screens']=[current[i]['screen'] for i in ordered]
@@ -319,12 +337,11 @@ def apply_layout(db,board,actor,event):
     track_incoming(db,board,actor,field,updates,layout[field],event.get('edit_id'),conflicts)
 
 
-def receive_edit(db,root,board,actor,e):
+def receive_edit(store,db,root,board,actor,e):
     kind=e['kind']
     if kind in ('patch','replace'):
         require(('replacement' in e)==(kind=='replace'),INVALID)
-        apply_patch(db,root,board,actor,e['changes'],e.get('edit_id'),superseded(db,board,'fields',e),
-                    e if kind=='replace' else None)
+        apply_patch(store,db,root,board,actor,e)
     elif kind=='layout':
         apply_layout(db,board,actor,e)
     elif kind=='note':

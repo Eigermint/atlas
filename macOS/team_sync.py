@@ -375,7 +375,7 @@ class Sync:
                     if obj['kind']=='snapshot':self.install(db,info,obj)
                     else:
                         require(info['state']=='active' and info['peer_role']!='viewer','Нет прав на изменения.')
-                        if not receive_edit(db,self.team.root,board,info['peer'],obj):
+                        if not receive_edit(self.store,db,self.team.root,board,info['peer'],obj):
                             self.team.remote(db,info,obj)
                     db.execute('DELETE FROM team_parts WHERE board=? AND group_id=?',(board,part['group']))
         else:

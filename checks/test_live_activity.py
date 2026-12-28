@@ -342,6 +342,54 @@ class Replay(unittest.TestCase):
         self.receive(self.models)
         self.assertFalse(self.call('state',board=self.board)['inplace'])
 
+    def test_old_room_can_restore_comments_without_unshared_version_links(self):
+        import projects,team_store
+        self.share()
+        query=dict(board_id=self.board,path=team_store.board_url(self.board))
+        with self.store.db() as db:
+            note=dict(id='old',screen_id='b',screen_title='Оплата',file='b.html',text='Уточнить',
+                      selector='p',label='Сумма',x=.3,y=.4,sha256='a'*64,anchor_version='private',
+                      status='review',proposal=dict(version_id='private'))
+            db.execute('INSERT INTO review_comments(board,body) VALUES(?,?)',(self.board,projects.packed(note)))
+            saved=projects.command(db,self.team.root,dict(query,action='save',title='Старая версия'))
+            archive=projects.command(db,self.team.root,dict(query,action='export'))
+            # A normal portable import must still reject broken links.
+            with self.assertRaisesRegex(ValueError,'отсутствует версия'):
+                projects.command(db,self.team.root,dict(action='import',archive=archive))
+            copy=projects.command(db,self.team.root,dict(query,action='restore',version_id=saved['id']))
+            restored=projects.get_comment(db,copy['id'],'old')[1]
+            self.assertEqual(restored['text'],'Уточнить')
+            self.assertEqual(restored['status'],'open')
+            self.assertNotIn('anchor_version',restored)
+            self.assertNotIn('proposal',restored)
+            self.assertEqual(projects.get_comment(db,self.board,'old')[1],note)
+
+    def test_expired_peer_wait_stops_blocking_the_pin_and_accepts_a_late_result(self):
+        import team_jobs, team_store
+        self.share()
+        self.handshake()
+        opts=dict(self.opts,placement='inplace')
+        preview=self.call('preview',**opts)
+        request=self.call('ask',confirmed=True,version=preview['version'],**opts)
+        job=self.call('state',board=self.board)['jobs'][0]
+        self.assertEqual(job['state'],'waiting')
+        with self.store.db(False) as db:
+            expires=team_jobs.get_job(db,self.board,job['id'])['expires']
+        initial=self.store.serial
+        with patch.object(team_jobs,'now',return_value=expires+1):
+            with self.store.db() as db:self.team.jobs.expire_waits(db)
+            self.assertGreater(self.store.serial,initial)
+            first=self.store.serial
+            with self.store.db() as db:self.team.jobs.expire_waits(db)
+            self.assertEqual(self.store.serial,first)
+            for view in (self.call('state',board=self.board)['jobs'][0],
+                         self.call('result',board=self.board,id=job['id'])['job']):
+                self.assertEqual(view['state'],'expired')
+                self.assertTrue(view['finished'])
+        self.receive(dict(kind='job',id=test_queue.uid(),actor=self.peer,at=team_store.now(),name='Guest',
+                          request=request['id'],job=job['id'],state='declined',text='Declined'))
+        self.assertEqual(self.call('state',board=self.board)['jobs'][0]['state'],'declined')
+
     def test_ambiguous_model_and_untrusted_review_cannot_write(self):
         import team_store
         self.share()
@@ -377,7 +425,7 @@ class Replay(unittest.TestCase):
         change=dict(kind='replace',replacement='b',writer=job['id'],source_version=preview['anchor']['version'],
                     edit_id=test_queue.uid(),changes=team_changes.patch(self.base,after))
         with self.store.db() as db:
-            self.assertTrue(team_changes.receive_edit(db,self.team.root,self.board,self.peer,change))
+            self.assertTrue(team_changes.receive_edit(self.store,db,self.team.root,self.board,self.peer,change))
         message('proposal',anchor=team_store.screen_anchor(after,{'id':'b'}),placement='inplace',
                 text='New',before='untrusted',checkpoint='untrusted')
         message('job',state='completed',text='Done')
@@ -409,6 +457,10 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.final['files']['b.html'],self.base['files']['b.html'])
         self.assertIn('<p>New</p>',self.final['files'].values())
         self.assertEqual(len(result['published']['anchor']['ids']),2)
+        repair=self.packets.call_args.args[-1]
+        self.assertEqual(repair['kind'],'patch')
+        self.assertEqual(set(repair['changes']['screens']),set(result['published']['anchor']['ids']))
+        self.assertFalse(any(repair['changes'][k] for k in ('fields','order','assets')))
         self.assertIn('Совпали изменения',result['job']['step'])
         self.assertEqual(result['steps'][-1]['text'],result['job']['step'])
 
@@ -421,7 +473,7 @@ class Pair(unittest.TestCase):
     wait=test_exchange.Exchange.wait
     share=test_exchange.Exchange.share
 
-    def test_peer_must_consent_to_inplace_and_keeps_stream_local(self):
+    def start_peer_writer(self):
         self.share()
         service=ThreadingHTTPServer(('127.0.0.1',0),Model)
         service.calls=[]
@@ -456,6 +508,10 @@ class Pair(unittest.TestCase):
         live=dict(board=self.board,job=job['id'])
         self.assertIn('html',eventually(lambda:self.a.call('live',**live),lambda s:s['revision']))
         self.assertEqual(self.b.call('live',**live),dict(revision=0,chars=0))
+        return service,ids,job
+
+    def test_peer_must_consent_to_inplace_and_keeps_stream_local(self):
+        service,ids,job=self.start_peer_writer()
         # A local edit on B has not yet reached A. Keep the two packages deliberately divergent.
         independent='<p>Only on the guest</p>'
         with closing(sqlite3.connect(self.b.path/'library.sqlite3')) as db,db:
@@ -490,6 +546,39 @@ class Pair(unittest.TestCase):
         self.assertIn('Только для друзей',self.a.api('items')[0]['package']['files']['one.html'])
         self.assertEqual(self.b.api('items')[0]['package']['files']['two.html'],independent)
         self.assertNotEqual(self.a.api('items')[0]['package']['files']['two.html'],independent)
+
+    def test_offline_style_change_and_inplace_edit_converge_on_both_macs(self):
+        import team_changes,team_store
+        initial=self.a.api('items?id='+self.left)
+        pkg=initial['value']['package']
+        pkg['files']['base.css']='p {color: red}'
+        pkg['css']=['base.css']
+        self.a.api('items?id='+self.left,initial)
+        service,ids,job=self.start_peer_writer()
+        self.b.close()
+        # Use the actual durable outbox and the fixture keys, with B's sync worker offline.
+        with patch.dict(os.environ,ATLAS_TESTING='1'):
+            store=team_store.Store(self.b.path/'library.sqlite3')
+            with store.db() as db:
+                original=test_queue.variants.record(db,'items',self.board)['package']
+                edited=dict(original,files={**original['files'],'base.css':'p {color: navy}'})
+                team_store.save_package(db,self.board,edited)
+                team_changes.after_package(store,db,self.board,original,edited)
+        service.release.set()
+        self.wait(self.a,lambda s:s['jobs'][0]['finished'] and not s['room']['queued'])
+        self.b.open()
+        def settled(pair):
+            return (all(s['inplace'] and s['jobs'][0]['finished'] and not s['room']['queued']
+                        for s in pair) and pair[0]['room']['cursor']==pair[1]['room']['cursor'])
+        states=eventually(lambda:[p.call('state',board=self.board) for p in (self.a,self.b)],settled)
+        packages=[p.api('items?id='+self.board)['value']['package'] for p in (self.a,self.b)]
+        self.assertEqual(len(packages[1]['screens']),3)
+        self.assertEqual(packages[0]['screens'],packages[1]['screens'])
+        self.assertEqual(packages[0]['files'],packages[1]['files'])
+        self.assertEqual(packages[0]['files']['base.css'],'p {color: navy}')
+        self.assertEqual(packages[0]['files']['one.html'],original['files']['one.html'])
+        self.assertIn('<p>peer</p>',packages[0]['files'].values())
+        self.assertTrue(all(any(e['kind']=='conflict' for e in s['feed']) for s in states))
 
 
 if __name__=='__main__':

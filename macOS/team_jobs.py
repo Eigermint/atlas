@@ -62,7 +62,7 @@ def get_job(db,board,identifier):
 JOB_FIELDS=('id','request','board','actor','executor','model','label','state','step',
             'task','phase','updated','screen','title')
 # A completed review can also be a disagreement. Only the verified event means consensus.
-JOB_LIST=f"""SELECT {','.join('j.'+k for k in JOB_FIELDS)},
+JOB_LIST=f"""SELECT {','.join('j.'+k for k in JOB_FIELDS)},j.expires,
     json_extract(CAST(a.body AS TEXT),'$.thread','$.anchor.title') AS origin, EXISTS(
     SELECT 1 FROM team_feed f WHERE f.board=j.board AND f.kind='consensus'
     AND json_extract(CAST(f.body AS TEXT),'$.request')=j.request) AS consensus
@@ -88,8 +88,11 @@ def decision_state(frames,ballots):
 
 
 def display(job):
-    return {**{k:job[k] for k in JOB_FIELDS},
-            'finished':job['state'] in FINAL,'source':job['label']+' · '+job['step'],'action':'job'}
+    item={k:job[k] for k in JOB_FIELDS}
+    if (item['task']=='variant' and item['state'] in ('waiting','cancelling')
+            and job['expires'] is not None and job['expires']<=now()):
+        item.update(state='expired',step='Истёк срок запроса.')
+    return dict(item,finished=item['state'] in FINAL,source=item['label']+' · '+item['step'],action='job')
 
 
 def model_for(db,identifier):
@@ -216,12 +219,14 @@ class Jobs:
             (json_extract(CAST(r.body AS TEXT),'$.purged')=1 OR json_extract(CAST(r.body AS TEXT),'$.trashed')=1))
             AND NOT EXISTS(SELECT 1 FROM team_rooms r WHERE r.board=j.board AND r.state IN ('revoked','denied'))"""
         # Bound history before expanding each selected question to all its participants and phases.
+        finished="""(j.state IN final OR (j.task='variant' AND j.state IN ('waiting','cancelling')
+                     AND j.expires IS NOT NULL AND j.expires<=:at))"""
         wanted=f"""WITH final AS (SELECT value FROM json_each(:final)), wanted AS (
-            SELECT j.board,j.request FROM team_jobs j WHERE {scope} AND j.state NOT IN final
+            SELECT j.board,j.request FROM team_jobs j WHERE {scope} AND NOT {finished}
             UNION
-            SELECT * FROM (SELECT j.board,j.request FROM team_jobs j WHERE {scope} AND j.state IN final
+            SELECT * FROM (SELECT j.board,j.request FROM team_jobs j WHERE {scope} AND {finished}
                            ORDER BY j.updated DESC,j.rowid LIMIT :history)) """
-        rows=db.execute(wanted+JOB_LIST,dict(board=board,final=json.dumps(sorted(FINAL)),
+        rows=db.execute(wanted+JOB_LIST,dict(board=board,final=json.dumps(sorted(FINAL)),at=now(),
                                              history=BOARD_HISTORY if board is not None else DASHBOARD_HISTORY))
         items=[]
         for row in rows:
@@ -614,12 +619,22 @@ class Jobs:
         _,stamp=self.permission(db,job)
         db.execute('UPDATE team_jobs SET grant=? WHERE board=? AND id=?',(stamp,job['board'],job['id']))
 
+    def expire_waits(self,db):
+        # A peer can be offline past our deadline. Wake the UI once, keeping the wire state
+        # intact so an already committed result can still pass the normal revision checks.
+        changed=db.execute("""UPDATE team_jobs SET updated=expires
+            WHERE task='variant' AND state IN ('waiting','cancelling') AND updated<expires
+            AND expires<=? AND EXISTS (SELECT 1 FROM team_rooms r
+              WHERE r.board=team_jobs.board AND r.peer=team_jobs.executor)""",(now(),))
+        if changed.rowcount:self.store.notify()
+
     def worker(self):
         while not self.stopped.is_set():
             serial=self.store.serial
             try:
                 with self.store.db() as db:
                     self.auto(db)
+                    self.expire_waits(db)
                     expired=db.execute('SELECT j.* FROM team_keys k JOIN team_jobs j ON j.board=k.board AND j.id=k.job WHERE k.expires<=?',(now(),)).fetchall()
                     for row in expired:
                         if row['state'] not in FINAL:
